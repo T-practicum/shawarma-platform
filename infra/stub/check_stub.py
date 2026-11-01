@@ -1,16 +1,16 @@
-"""Contract checks without Docker; run: python -B sre/check_stub.py."""
+"""Contract checks without Docker; run: python3 -B infra/stub/check_stub.py."""
 import importlib.util
 import io
 import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-spec = importlib.util.spec_from_file_location("stub", Path(__file__).parent / "stub/server.py")
+spec = importlib.util.spec_from_file_location("stub", Path(__file__).parent / "server.py")
 stub = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stub)
 
 
-def check(path, expected, available=True):
+def check(path, expected, available=True, reply=b"N"):
     handler = object.__new__(stub.Handler)
     handler.path = path
     handler.wfile = io.BytesIO()
@@ -18,6 +18,7 @@ def check(path, expected, available=True):
     handler.send_header = MagicMock()
     handler.end_headers = MagicMock()
     connection = MagicMock()
+    connection.return_value.__enter__.return_value.recv.return_value = reply
     with patch.object(stub.socket, "create_connection", connection):
         if not available:
             connection.side_effect = OSError("database unavailable")
@@ -38,3 +39,6 @@ check('/actuator/health/readiness', 200)
 check('/actuator/health/readiness', 503, available=False)
 check('/actuator/health', 503, available=False)
 check('/actuator/health/liveness', 200, available=False)
+check('/actuator/health/readiness', 200, reply=b'S')
+check('/actuator/health/readiness', 503, reply=b'')
+check('/actuator/health/readiness', 503, reply=b'X')

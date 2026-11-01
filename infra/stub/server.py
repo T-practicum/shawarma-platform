@@ -2,6 +2,7 @@
 import json
 import os
 import socket
+import struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -17,12 +18,15 @@ class Handler(BaseHTTPRequestHandler):
                 with socket.create_connection(
                     (os.environ.get("DB_HOST", "db"), int(os.environ.get("DB_PORT", "5432"))),
                     timeout=2,
-                ):
-                    pass
-                body = {"status": "UP", "databaseCheck": "tcp-only"}
+                ) as connection:
+                    # PostgreSQL SSLRequest: require a server reply, not just an open TCP socket.
+                    connection.sendall(struct.pack("!II", 8, 80877103))
+                    if connection.recv(1) not in (b"S", b"N"):
+                        raise OSError("invalid PostgreSQL response")
+                body = {"status": "UP", "databaseCheck": "postgres-handshake"}
             except OSError:
                 status = 503
-                body = {"status": "DOWN", "databaseCheck": "tcp-only"}
+                body = {"status": "DOWN", "databaseCheck": "postgres-handshake"}
         else:
             status = 404
             body = {"error": "not_found"}
