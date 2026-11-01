@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-shawarma}
       POSTGRES_USER: ${DB_USER:-shawarma}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in sre/.env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
@@ -17,7 +17,7 @@ services:
       retries: 12
       start_period: 10s
   app:
-    build: ./stub
+    build: .
     environment:
       DB_HOST: db
       DB_PORT: "5432"

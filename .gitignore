@@ -35,3 +35,9 @@ out/
 
 ### VS Code ###
 .vscode/
+
+# Local settings and Python cache
+.env
+.env.*
+!.env.example
+__pycache__/
