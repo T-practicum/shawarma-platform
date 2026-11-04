@@ -81,12 +81,12 @@
 {
   "status": "CANCELLED",
   "cancellation_reason": "OUT_OF_STOCK",
-  "comment": "Закончился фирменный соус"
+  "cancellation_comment": "Закончился фирменный соус"
 }
 ```
 * **Валидация DTO:**
   * `status` — обязательное, допустимые значения: `COOKING`, `READY`, `COMPLETED`, `CANCELLED`.
-  * Если `status == 'CANCELLED'`, поле `cancellation_reason` обязательно (`OUT_OF_STOCK`, `KITCHEN_OVERLOADED`, `TECHNICAL_FAILURE`, `CLIENT_NO_SHOW`).
+  * Если `status == 'CANCELLED'`, поле `cancellation_reason` обязательно (`OUT_OF_STOCK`, `KITCHEN_OVERLOADED`, `TECHNICAL_FAILURE`, `CLIENT_NO_SHOW`); поле `cancellation_comment` опционально (пояснение от кухни).
 * **Коды ответов:**
   * `200 OK` — статус успешно обновлен.
   * `400 Bad Request` — передано недопустимое значение статуса или не указана причина отмены.
