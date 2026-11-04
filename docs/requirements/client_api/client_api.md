@@ -225,7 +225,7 @@
   ]
 }
 ```
-* **Допустимые значения `status`:** `CREATED`, `PAID`, `COOKING`, `READY`, `COMPLETED`, `CANCELLED`.
+* **Допустимые значения `status`:** `CREATED`, `ACCEPTED`, `COOKING`, `READY`, `COMPLETED`, `CANCELLED`.
 
 ---
 
@@ -249,7 +249,7 @@
      * ни одна позиция и ни один модификатор заказа не попали в стоп-лист;
      * до закрытия точки осталось не менее 15 минут.
   3. Создание платежа (`PENDING`), проведение тестового списания, платёж `SUCCEEDED`.
-  4. Заказ переходит в статус `PAID`.
+  4. Заказ переходит в статус `ACCEPTED`.
   5. Передача заказа на кухню: `POST /kitchen/orders` (раздел 7.1).
   6. Очистка корзины клиента.
 * **Ответ `201 Created`:**
@@ -261,7 +261,7 @@
   "amount": 300.00,
   "payment_method": "CARD",
   "transaction_id": "mock-7f3a91",
-  "order_status": "PAID",
+  "order_status": "ACCEPTED",
   "created_at": "2026-10-21T12:10:00Z"
 }
 ```

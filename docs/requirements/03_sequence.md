@@ -12,7 +12,7 @@ sequenceDiagram
     rect rgb(44, 96, 148)
     note right of Client: 1. Оформление заказа
     Client->>C1: Оформление корзины и заказа
-    C1->>C1: Mock-оплата (SUCCEEDED)
+    Client->>C1: Mock-оплата (SUCCEEDED)
     C1->>DB: INSERT: Создание заказа (статус ACCEPTED)
     C1-->>Client: Заказ успешно оформлен
     end
