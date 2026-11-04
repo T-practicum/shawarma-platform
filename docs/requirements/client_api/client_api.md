@@ -1,10 +1,17 @@
-# Спецификация REST API Клиентского контура
+﻿# Спецификация REST API Клиентского контура
+
+**Базовый URL:** `http://localhost:8080/api/v1`  
+**Формат данных:** `application/json; charset=utf-8`  
+**Версия документа:** 1.1 (04.11.2026)
+
+> Все пути в документе указаны **относительно базового URL**. Полный путь запроса: `/api/v1<путь>`.  
+> Пример: `POST /auth/register` → `POST http://localhost:8080/api/v1/auth/register`.
 
 ## 1. Модуль авторизации (`AuthController`)
 
 ### 1.1. Регистрация клиента
 * **Метод:** `POST /auth/register`
-* **Тело запроса:**
+  * **Тело запроса:**
 ```json
 {
   "name": "Иван",
@@ -69,6 +76,24 @@
 ]
 ```
 * **Коды ответов:** `200 OK`.
+
+### 2.1а. Получение карточки точки
+* **Метод:** `GET /business/places/{placeId}`
+* **Доступ:** публичный.
+* **Path-параметр:** `placeId` (Long) — идентификатор точки питания.
+* **Ответ `200 OK`:**
+```json
+{
+  "id": 1,
+  "name": "Шаурма у Вуза",
+  "address": "ул. Заки Валиди, 32",
+  "status": "OPEN",
+  "paused_until": null,
+  "opening_time": "10:00",
+  "closing_time": "22:00"
+}
+```
+* **Коды ответов:** `200 OK`, `404 Not Found` (точка с указанным `placeId` не существует).
 
 ### 2.2. Получение меню точки
 * **Метод:** `GET /business/places/{placeId}/menu`
@@ -305,7 +330,7 @@
 {
   "status": "CANCELLED",
   "cancellation_reason": "OUT_OF_STOCK",
-  "comment": "Закончился фирменный соус"
+  "cancellation_comment": "Закончился фирменный соус"
 }
 ```
 * **Валидация DTO:** `status`: `@NotNull`, значения `COOKING`, `READY`, `COMPLETED`, `CANCELLED`. При `CANCELLED` поле `cancellation_reason` обязательно.
