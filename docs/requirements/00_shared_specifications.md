@@ -123,6 +123,10 @@
 | `email` | `VARCHAR(255)`| YES | Email для отправки чеков. |
 | `created_at` | `TIMESTAMPTZ` | NO | Дата регистрации. |
 
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `UNIQUE (phone)` — уникальность номера телефона для регистрации и входа.
+
 #### Таблица `carts` (Корзина клиента)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -130,6 +134,12 @@
 | `user_id` | `BIGINT` | NO | FK на `users.id` (один клиент — одна активная корзина). |
 | `place_id` | `BIGINT` | NO | FK на `places.id` (нельзя смешивать блюда из разных точек). |
 | `updated_at` | `TIMESTAMPTZ` | NO | Время последнего изменения корзины. |
+
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (user_id) REFERENCES users(id)`
+  * `FOREIGN KEY (place_id) REFERENCES places(id)`
+  * `UNIQUE (user_id)` — один клиент может иметь не более одной активной корзины.
 
 #### Таблица `cart_items` (Позиции в корзине)
 | Поле | Тип данных | Nullable | Описание |
@@ -139,6 +149,12 @@
 | `menu_item_id` | `BIGINT` | NO | FK на `menu_items.id`. |
 | `quantity` | `INT` | NO | Количество порций (минимум 1). |
 | `selected_modifiers` | `JSONB` | YES | Список выбранных модификаторов и добавок. |
+
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE` — каскадное удаление позиций корзины при удалении корзины.
+  * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)`
+  * `CHECK (quantity >= 1)` — количество порций не может быть меньше 1 (`quantity >= 1`).
 
 #### Таблица `payments` (Транзакции оплаты)
 | Поле | Тип данных | Nullable | Описание |
@@ -151,6 +167,12 @@
 | `transaction_id` | `VARCHAR(100)`| YES | Внешний ID транзакции шлюза. |
 | `created_at` | `TIMESTAMPTZ` | NO | Время проведения транзакции. |
 
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE RESTRICT` — запрет удаления заказа при наличии зарегистрированных финансовых транзакций (платежей).
+  * `UNIQUE (order_id)` — одна оплата на один заказ.
+  * `CHECK (amount > 0)` — сумма транзакции должна быть строго больше нуля (`amount > 0`).
+
 #### Таблица `reviews` (Отзывы)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -162,6 +184,14 @@
 | `comment` | `TEXT` | YES | Текст отзыва клиента. |
 | `created_at` | `TIMESTAMPTZ` | NO | Дата публикации. |
 
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (order_id) REFERENCES orders(id)`
+  * `FOREIGN KEY (user_id) REFERENCES users(id)`
+  * `FOREIGN KEY (place_id) REFERENCES places(id)`
+  * `UNIQUE (order_id)` — не более одного отзыва на заказ.
+  * `CHECK (rating BETWEEN 1 AND 5)` — допустимый рейтинг от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
+
 #### Таблица `favorites` (Избранные точки)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -169,6 +199,12 @@
 | `user_id` | `BIGINT` | NO | FK на `users.id`. |
 | `place_id` | `BIGINT` | NO | FK на `places.id`. |
 | `created_at` | `TIMESTAMPTZ` | NO | Дата добавления. |
+
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (user_id) REFERENCES users(id)`
+  * `FOREIGN KEY (place_id) REFERENCES places(id)`
+  * `UNIQUE (user_id, place_id)` — составное ограничение для запрета дублирования точек в избранном у пользователя.
 
 ---
 
@@ -187,6 +223,10 @@
 | `closing_time` | `TIME` | NO | Время закрытия (например, `22:00`). |
 | `created_at` | `TIMESTAMPTZ` | NO | Дата создания точки. |
 
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `CHECK (rating BETWEEN 1 AND 5)` — базовый рейтинг точки питания от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
+
 #### Таблица `menu_items` (Блюда меню)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -199,6 +239,12 @@
 | `is_available` | `BOOLEAN` | NO | Флаг доступности (стоп-лист). По умолчанию `true`. |
 | `cooking_time` | `INT` | NO | Базовое время приготовления в минутах (для расчета очереди). |
 
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных позиций меню.
+  * `CHECK (base_price >= 0)` — неотрицательная базовая цена блюда (`base_price >= 0`).
+  * `CHECK (cooking_time > 0)` — базовое время приготовления должно быть строго больше 0 минут (`cooking_time > 0`).
+
 #### Таблица `modifiers` (Модификаторы и добавки)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -208,6 +254,12 @@
 | `price` | `NUMERIC(10,2)`| NO | Добавочная стоимость (0.00 для исключений). |
 | `type` | `VARCHAR(30)` | NO | Тип модификатора (`ModifierType`). |
 | `is_available` | `BOOLEAN` | NO | Доступность модификатора в стоп-листе точки. |
+
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE CASCADE` — каскадное удаление всех модификаторов при удалении блюда меню.
+  * `CHECK (price >= 0)` — неотрицательная цена модификатора (`price >= 0`).
+  * `CHECK ((type = 'EXCLUSION' AND price = 0) OR (type = 'ADDON' AND price >= 0))` — для `type = 'EXCLUSION'` цена `price = 0`; для `type = 'ADDON'` цена `price >= 0`.
 
 #### Таблица `employees` (Сотрудники точек питания)
 | Поле | Тип данных | Nullable | Описание |
@@ -238,7 +290,7 @@
 | Поле | Тип данных | Nullable | Контур-источник | Описание |
 |---|---|---|---|---|
 | `id` | `BIGINT` | NO | Команда 1 | Первичный ключ (PK), номер заказа. |
-| `customer_id` | `BIGINT` | NO | Команда 1 | FK на `users.id`. |
+| `user_id` | `BIGINT` | NO | Команда 1 | FK на `users.id`. |
 | `customer_name` | `VARCHAR(100)` | NO | Команда 1 | Имя клиента для выдачи поваром. |
 | `place_id` | `BIGINT` | NO | Команда 1 | FK на `places.id`. |
 | `total_amount` | `NUMERIC(10,2)` | NO | Команда 1 | Итоговая стоимость чека. |
@@ -250,11 +302,13 @@
 | `cooking_started_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время взятия поваром в работу. |
 | `ready_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время завершения приготовления. |
 | `completed_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время выдачи заказа клиенту. |
+| `cancelled_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время перехода заказа в статус CANCELLED (фиксируется вместе с `cancellation_reason` и `cancellation_comment`). |
 
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
-  * `FOREIGN KEY (customer_id) REFERENCES users(id)`
-  * `FOREIGN KEY (place_id) REFERENCES places(id)`
+  * `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT` — запрет удаления пользователя при наличии оформленных заказов.
+  * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных заказов.
+  * `CHECK (total_amount >= 0)` — неотрицательная общая стоимость заказа (`total_amount >= 0`).
   * `order_type VARCHAR(20) NOT NULL DEFAULT 'PICKUP'` — тип заказа (в рамках MVP допустимо только значение `'PICKUP'`).
   * `INDEX idx_orders_place_status (place_id, status)` — составной индекс для быстрой выборки активных заказов кухни конкретной точки.
 
@@ -265,11 +319,20 @@
 |---|---|---|---|---|
 | `id` | `BIGINT` | NO | Команда 1 | Первичный ключ (PK). |
 | `order_id` | `BIGINT` | NO | Команда 1 | FK на `orders.id`. |
+| `menu_item_id` | `BIGINT` | YES | Команда 1 | Опциональная ссылка на `menu_items.id` (для аналитики и отчетов продаж по блюдам). |
 | `dish_name` | `VARCHAR(150)` | NO | Команда 1 | Снимок названия блюда на момент покупки. |
 | `base_price` | `NUMERIC(10,2)` | NO | Команда 1 | Снимок базовой цены на момент покупки. |
 | `quantity` | `INT` | NO | Команда 1 | Количество порций. |
 | `subtotal` | `NUMERIC(10,2)` | NO | Команда 1 | Итоговая сумма позиции с учетом модификаторов. |
 | `modifiers_snapshot` | `JSONB` | YES | Команда 1 | Полный список выбранных допов/исключений с их ценами на момент заказа. |
+
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE` — каскадное удаление позиций заказа при удалении заказа.
+  * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE SET NULL` — опциональная привязка к позиции меню для аналитики (при удалении блюда связь обнуляется, снимок цен и названий остается неизменяемым).
+  * `CHECK (base_price >= 0)` — неотрицательная базовая стоимость блюда (`base_price >= 0`).
+  * `CHECK (subtotal >= 0)` — неотрицательная итоговая сумма позиции (`subtotal >= 0`).
+  * `CHECK (quantity >= 1)` — количество порций не может быть меньше 1 (`quantity >= 1`).
 
 ---
 
@@ -381,7 +444,7 @@ erDiagram
 
     ORDERS {
         bigint id PK
-        bigint customer_id FK "Ссылка на клиента"
+        bigint user_id FK "Ссылка на клиента"
         bigint place_id FK "Ссылка на точку"
         varchar customer_name "Имя для выдачи"
         numeric total_amount "Итоговая сумма чека"
@@ -393,11 +456,13 @@ erDiagram
         timestamptz cooking_started_at "Взятие в работу"
         timestamptz ready_at "Готов к выдаче"
         timestamptz completed_at "Фактическая выдача"
+        timestamptz cancelled_at "Время отмены заказа"
     }
 
     ORDER_ITEMS {
         bigint id PK
         bigint order_id FK "Привязка к чеку"
+        bigint menu_item_id FK "Опционально (NULL) для аналитики"
         varchar dish_name "Исторический снимок названия"
         numeric base_price "Исторический снимок цены"
         int quantity "Количество"
@@ -440,8 +505,20 @@ erDiagram
 4. **`MENU_ITEMS` $\rightarrow$ `MODIFIERS` (1 : 0..N):** К блюду может быть привязано несколько опций и добавок (или ни одной, например, для бутилированных напитков).
 5. **`ORDERS` $\rightarrow$ `ORDER_ITEMS` (1 : 1..N):** В заказе обязана присутствовать хотя бы одна позиция.
 6. **`ORDERS` $\rightarrow$ `PAYMENTS` (1 : 0..1):** Заказ связан с одной платежной транзакцией (оплата всей суммы целиком).
-7. **`ORDERS` $\rightarrow$ `ORDER_ITEMS` (Изоляция через Snapshot):** `ORDER_ITEMS` не ссылается внешним ключом напрямую на `MENU_ITEMS`, а копирует название и цены в момент оплаты. Это гарантирует неизменяемость финансовых отчетов при последующем редактировании или удалении блюд менеджером точки.
+7. **`ORDERS` $\rightarrow$ `ORDER_ITEMS` (Изоляция через Snapshot):** Состав заказа (`dish_name`, `base_price`, `subtotal`, `modifiers_snapshot`) сохраняется неизменяемым снимком на момент оплаты. Наличие опционального поля `menu_item_id` (`BIGINT, NULL`, `ON DELETE SET NULL`) связывает позицию с блюдом для аналитики и отчетов продаж без нарушения неизменяемости исторических финансовых данных.
 8. **`PLACES` $\rightarrow$ `EMPLOYEES` (1 : 0..N):** К одной точке питания может быть привязано несколько сотрудников (повара, менеджеры). Каждый сотрудник привязан строго к одной точке (`place_id NOT NULL`, `ON DELETE RESTRICT`), что обеспечивает жесткую изоляцию прав и заказов между заведениями.
+
+### 5.2. Правила внешних ключей (`ON DELETE`)
+1. **Каскадное удаление (`ON DELETE CASCADE`) для дочерних позиций:**
+   * `menu_items` $\rightarrow$ `modifiers`: при удалении блюда автоматически удаляются все его модификаторы.
+   * `carts` $\rightarrow$ `cart_items`: при удалении или сбросе корзины удаляются все ее позиции.
+   * `orders` $\rightarrow$ `order_items`: при удалении заказа каскадно удаляются все позиции его снимка.
+2. **Запрет удаления (`ON DELETE RESTRICT`) для критических сущностей:**
+   * `places` $\rightarrow$ `orders`: запрещено удалять точку питания при наличии связанных заказов.
+   * `places` $\rightarrow$ `menu_items`: запрещено удалять точку питания при наличии привязанных блюд меню.
+   * `users` $\rightarrow$ `orders`: запрещено удалять профиль клиента при наличии связанных заказов.
+   * `orders` $\rightarrow$ `payments`: запрещено удалять заказ при наличии зарегистрированных финансовых транзакций (платежей).
+
 
 ---
 
