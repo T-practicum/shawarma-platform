@@ -17,6 +17,8 @@
 * `COMPLETED` — блюдо физически выдано клиенту (Финальный успешный статус).
 * `CANCELLED` — заказ отменен клиентом, кухней или системой по таймауту (Финальный неуспешный статус).
 
+> Примечание для MVP: Создание: Заказы создаются сразу в статусе ACCEPTED. Статус CREATED пока не используется (он зарезервирован под будущую интеграцию реального платежного шлюза). Отмена: Отмена клиентом или по таймауту не реализована. Заказ отменяет только повар (Команда 2).
+
 ### 1.2. Причины отмены заказа (`CancellationReason`)
 * `OUT_OF_STOCK` — на кухне закончились заготовки/ингредиенты.
 * `KITCHEN_OVERLOADED` — пиковая нагрузка, кухня не успевает приготовить заказ вовремя.
@@ -47,9 +49,21 @@
 ### 1.7. Типы заказа (`OrderType`)
 * `PICKUP` — самовывоз клиентом у окна точки питания (в рамках MVP единственный поддерживаемый тип со значением по умолчанию `'PICKUP'`).
 
+### 1.8. Категории блюд (`MenuCategory`)
+* `SHAWARMA` — шаурма.
+* `DRINKS` — напитки.
+* `SNACKS` — закуски.
+
+### 1.9. Способы оплаты (`PaymentMethod`)
+* `SBP` — система быстрых платежей.
+* `CARD` — банковская карта.
+* `CASH` — оплата наличными на кассе точки.
+
 ---
 
 ## 2. Детальная спецификация всех сущностей (Data Dictionary)
+
+Первичные ключи всех таблиц — `BIGINT` с автоинкрементом (`IDENTITY`).
 
 ### 2.1. Сущности Клиентского контура (Владелец: Команда №1)
 
@@ -93,7 +107,7 @@
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
   * `FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE` — каскадное удаление позиций корзины при удалении корзины.
-  * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)`
+  * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)` — без каскада (`NO ACTION`): блюдо, лежащее в корзине, нельзя удалить физически; из меню блюда убираются архивацией (п. 3.3).
   * `CHECK (quantity >= 1)` — количество порций не может быть меньше 1 (`quantity >= 1`).
   * `INDEX idx_cart_items_cart_id (cart_id)` — индекс на `cart_id` для загрузки позиций корзины и ускорения каскадного удаления.
 
@@ -104,7 +118,7 @@
 | `order_id` | `BIGINT` | NO | FK на `orders.id`. |
 | `amount` | `NUMERIC(10,2)`| NO | Сумма к оплате в рублях. |
 | `status` | `VARCHAR(30)` | NO | Статус транзакции (`PaymentStatus`). |
-| `payment_method` | `VARCHAR(50)` | NO | Метод оплаты (`SBP`, `CARD`, `CASH`). |
+| `payment_method` | `VARCHAR(50)` | NO | Метод оплаты (`PaymentMethod`: `SBP`, `CARD`, `CASH`). |
 | `transaction_id` | `VARCHAR(100)`| YES | Внешний ID транзакции шлюза. |
 | `created_at` | `TIMESTAMPTZ` | NO | Время проведения транзакции. |
 
@@ -114,8 +128,11 @@
   * `UNIQUE (order_id)` — одна оплата на один заказ.
   * `CHECK (amount > 0)` — сумма транзакции должна быть строго больше нуля (`amount > 0`).
   * `CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED'))` — допустимые значения `PaymentStatus` (п. 1.5).
+  * `CHECK (payment_method IN ('SBP', 'CARD', 'CASH'))` — допустимые значения `PaymentMethod` (п. 1.9).
 
-#### Таблица `reviews` (Отзывы)
+#### Таблица `reviews` (Отзывы) — Post-MVP
+> Вне объема MVP (`00_shared_specifications.md`, п. 2.1). Описана для целостности модели данных.
+
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
 | `id` | `BIGINT` | NO | Первичный ключ (PK). |
@@ -134,7 +151,9 @@
   * `UNIQUE (order_id)` — не более одного отзыва на заказ.
   * `CHECK (rating BETWEEN 1 AND 5)` — допустимый рейтинг от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
 
-#### Таблица `favorites` (Избранные точки)
+#### Таблица `favorites` (Избранные точки) — Post-MVP
+> Вне объема MVP (`00_shared_specifications.md`, п. 2.1). Описана для целостности модели данных.
+
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
 | `id` | `BIGINT` | NO | Первичный ключ (PK). |
@@ -178,8 +197,9 @@
 | `name` | `VARCHAR(150)`| NO | Наименование позиции. |
 | `description` | `TEXT` | YES | Состав, вес, описание блюда. |
 | `base_price` | `NUMERIC(10,2)`| NO | Базовая стоимость позиции. |
-| `category` | `VARCHAR(50)` | NO | Категория (`SHAWARMA`, `DRINKS`, `SNACKS`). |
+| `category` | `VARCHAR(50)` | NO | Категория (`MenuCategory`: `SHAWARMA`, `DRINKS`, `SNACKS`). |
 | `is_available` | `BOOLEAN` | NO | Флаг доступности (стоп-лист). По умолчанию `true`. |
+| `is_archived` | `BOOLEAN` | NO | Мягкое удаление (архивация): блюда больше нет в меню. По умолчанию `false`. См. п. 3.3. |
 | `cooking_time` | `INT` | NO | Базовое время приготовления в минутах (для расчета очереди). |
 
 * **Индексы и ограничения:**
@@ -187,6 +207,7 @@
   * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных позиций меню.
   * `CHECK (base_price >= 1.00)` — базовая цена блюда не меньше 1.00 (`base_price >= 1.00`); гарантирует, что сумма заказа всегда больше нуля.
   * `CHECK (cooking_time > 0)` — базовое время приготовления должно быть строго больше 0 минут (`cooking_time > 0`).
+  * `CHECK (category IN ('SHAWARMA', 'DRINKS', 'SNACKS'))` — допустимые значения `MenuCategory` (п. 1.8).
   * `INDEX idx_menu_items_place_id (place_id)` — индекс на `place_id` для выборки меню конкретной точки и ускорения валидации внешнего ключа.
 
 #### Таблица `modifiers` (Модификаторы и добавки)
@@ -260,7 +281,8 @@
   * `CHECK (status <> 'CANCELLED' OR (cancelled_at IS NOT NULL AND cancellation_reason IS NOT NULL))` — отменённый заказ всегда содержит время и причину отмены.
   * `order_type VARCHAR(20) NOT NULL DEFAULT 'PICKUP'` — тип заказа (в рамках MVP допустимо только значение `'PICKUP'`).
   * `CHECK (order_type = 'PICKUP')` — в рамках MVP допустим только самовывоз (п. 1.7).
-  * `INDEX idx_orders_place_status (place_id, status)` — составной индекс для быстрой выборки активных заказов кухни конкретной точки.
+  * `INDEX idx_orders_place_status_created (place_id, status, created_at)` — очередь кухни конкретной точки: активные заказы по статусу в порядке поступления.
+  * `INDEX idx_orders_user_created (user_id, created_at DESC)` — заказы клиента: поиск текущего заказа для экрана статуса (MVP) и история заказов (Post-MVP); заодно ускоряет проверку внешнего ключа по `user_id`.
 
 #### Таблица `order_items` (Снимок состава заказа / Snapshot)
 > **Важное архитектурное правило:** Состав оформленного заказа сохраняется в виде неизменяемого снимка (snapshot). Если владелец точки изменит цену шаурмы в `menu_items` через час после заказа, исторические данные и сумма чека в `order_items` не должны измениться.
@@ -300,18 +322,19 @@
 | `reviews` (Post-MVP) | К1 | SELECT, INSERT | — |
 | `favorites` (Post-MVP) | К1 | SELECT, INSERT, DELETE | — |
 | `places` | К2 | SELECT | SELECT, INSERT, UPDATE |
-| `menu_items` | К2 | SELECT | SELECT, INSERT, UPDATE, DELETE |
+| `menu_items` | К2 | SELECT | SELECT, INSERT, UPDATE |
 | `modifiers` | К2 | SELECT | SELECT, INSERT, UPDATE, DELETE |
 | `employees` | К2 | — | SELECT, INSERT, UPDATE |
 | `orders` | Сквозная | SELECT, INSERT | SELECT, UPDATE |
 | `order_items` | Сквозная | SELECT, INSERT | SELECT |
 
 **Пояснения:**
-1. **`orders`:** К1 создаёт заказ (`INSERT`), К2 ведёт его жизненный цикл (`UPDATE`) и меняет только поля с источником «Команда 2»: `status`, `cancellation_reason`, `cancellation_comment`, `cooking_started_at`, `ready_at`, `completed_at`, `cancelled_at`. Остальные поля после создания заказа не изменяются. Физическое удаление заказов (`DELETE`) не выполняет ни один контур.
-2. **`order_items`:** состав заказа — неизменяемый снимок, поэтому `UPDATE` и `DELETE` не выполняет ни один контур. Единственное исключение — обнуление `menu_item_id` ссылочным действием `ON DELETE SET NULL` при удалении блюда (п. 3.2).
+1. **`orders`:** К1 создаёт заказ (`INSERT`), К2 ведёт его жизненный цикл (`UPDATE`) и меняет только поля с источником «Команда 2»: `status`, `cancellation_reason`, `cancellation_comment`, `cooking_started_at`, `ready_at`, `completed_at`, `cancelled_at`. Остальные поля после создания заказа не изменяются. Физическое удаление заказов (`DELETE`) не выполняет ни один контур. Как это работает для статусов `CREATED` / `ACCEPTED` в MVP — см. примечание в п. 1.1.
+2. **`order_items`:** состав заказа — неизменяемый снимок, поэтому `UPDATE` и `DELETE` не выполняет ни один контур. Единственное исключение — обнуление `menu_item_id` ссылочным действием `ON DELETE SET NULL` при физическом удалении блюда (п. 3.2); в штатной работе блюда не удаляются, а архивируются (п. 3.3), так что это лишь страховка.
 3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), К2 — только заказы своей точки (`orders.place_id`).
 4. **Таблицы К2 для К1 — только чтение** (каталог, стоп-лист, статус точки; интеграционные точки 1–2 общей спецификации). Способ чтения (прямой запрос к общей БД или через API Контура 2) матрица не регламентирует.
 5. **К2 не обращается к `users`:** имя клиента для выдачи берётся из `orders.customer_name`.
+6. **`menu_items`:** у К2 нет `DELETE` — блюдо убирается из меню мягким удалением (`is_archived = true`, п. 3.3).
 
 ---
 
@@ -408,8 +431,9 @@ erDiagram
         varchar name "Наименование блюда"
         text description "Состав блюда"
         numeric base_price "Базовая цена"
-        varchar category "SHAWARMA | DRINKS | etc"
+        varchar category "SHAWARMA | DRINKS | SNACKS"
         boolean is_available "Флаг стоп-листа"
+        boolean is_archived "Мягкое удаление, DEFAULT false"
         int cooking_time "Время готовки, мин"
     }
 
@@ -498,4 +522,13 @@ erDiagram
    * `places` $\rightarrow$ `menu_items`: запрещено удалять точку питания при наличии привязанных блюд меню.
    * `users` $\rightarrow$ `orders`: запрещено удалять профиль клиента при наличии связанных заказов.
    * `orders` $\rightarrow$ `payments`: запрещено удалять заказ при наличии зарегистрированных финансовых транзакций (платежей).
+3. **Без каскада (`NO ACTION`):**
+   * `menu_items` $\rightarrow$ `cart_items`: блюдо, лежащее в чьей-либо корзине, нельзя удалить физически. Из меню блюдо убирается архивацией (п. 3.3).
 
+### 3.3. Мягкое удаление (архивация) блюд
+1. Блюдо убирается из меню установкой `menu_items.is_archived = true` (действие менеджера, п. 1.6). Физически блюда приложением не удаляются — у К2 нет `DELETE` на `menu_items` (п. 2.4).
+2. `is_available` и `is_archived` — независимые флаги: `is_available = false` — блюдо временно в стоп-листе (его включает и выключает повар), `is_archived = true` — блюда в меню больше нет.
+3. Архивные блюда не показываются в каталоге: запросы меню для К1 фильтруют `is_archived = false`. Если блюдо заархивировали, пока оно лежало в корзине, при валидации заказа (`00_shared_specifications.md`, п. 4, событие 2) оно считается недоступным — так же, как позиция в стоп-листе.
+4. Архивация не влияет на историю: снимки в `order_items` не меняются, `menu_item_id` в них остаётся заполненным.
+5. Модификаторы можно удалять физически (`modifiers` — `DELETE` у К2). Корзина и заказ хранят модификаторы в JSONB без внешнего ключа, поэтому при валидации отсутствующий модификатор считается недоступным.
+6. По аналогии для сотрудников: увольнение — `employees.is_active = false`, запись не удаляется.
