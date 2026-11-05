@@ -14,7 +14,7 @@
 ### 1.1. Аутентификация и безопасность
 
 #### 1.1.1. Модель аутентификации сотрудников (`employees`)
-Для строгой изоляции учетных записей персонала от клиентской базы (`users`) сотрудники точек питания выделены в отдельную сущность `employees` (см. `00_shared_specifications.md`, раздел 4.2).
+Для строгой изоляции учетных записей персонала от клиентской базы (`users`) сотрудники точек питания выделены в отдельную сущность `employees` (см. [Спецификацию базы данных](../db/database_specification.md#таблица-employees-сотрудники-точек-питания)).
 * **Вход в систему:** Сотрудники (повара и менеджеры) аутентифицируются по логину (`username`) и паролю (`password`) через эндпоинт `POST /api/v1/business/auth/login` (раздел 6.1).
 * **Хранение паролей:** Пароли сотрудников в БД хранятся строго в виде BCrypt-хэша (`password_hash VARCHAR(255) NOT NULL`).
 * **Проверка активности (`is_active`):** При аутентификации проверяется флаг `is_active`. Если сотрудник уволен или деактивирован (`is_active = false`), сервер отклоняет вход с кодом `401 Unauthorized`.
@@ -72,6 +72,7 @@
     "order_id": 105,
     "created_at": "2026-10-19T14:20:00Z",
     "status": "ACCEPTED",
+    "order_type": "PICKUP",
     "customer_name": "Иван",
     "total_amount": 300.00,
     "items": [
@@ -130,6 +131,7 @@
 {
   "order_id": 105,
   "place_id": 1,
+  "order_type": "PICKUP",
   "customer_name": "Иван",
   "total_amount": 300.00,
   "items": [
@@ -340,10 +342,11 @@
   * `is_active`: `Boolean` — признак активности учетной записи (`true` — работает, `false` — уволен / деактивирован).
   * `created_at`: `String (ISO 8601 / TIMESTAMPTZ)` — дата и время создания учетной записи.
 
-> **Безопасность:** Поле `password_hash` (хэш BCrypt) хранится строго в базе данных (в таблице `employees`) и никогда не сериализуется и не возвращается в JSON-ответах API. Реляционная спецификация таблицы БД `employees` приведена в [00_shared_specifications.md](../requirements/00_shared_specifications.md#таблица-employees-сотрудники-точек-питания).
+> **Безопасность:** Поле `password_hash` (хэш BCrypt) хранится строго в базе данных (в таблице `employees`) и никогда не сериализуется и не возвращается в JSON-ответах API. Реляционная спецификация таблицы БД `employees` приведена в [Спецификации базы данных](../db/database_specification.md#таблица-employees-сотрудники-точек-питания).
 
 ---
 
 ## Ссылки
 * [Client API](../api/client_api.md) — спецификация Клиентского контура
-* [Shared Specifications](../requirements/00_shared_specifications.md) — общие перечисления, схемы БД, интеграционные точки
+* [Database Specification](../db/database_specification.md) — реляционная модель, схемы таблиц, перечисления и ограничения БД
+* [Shared Specifications](../requirements/00_shared_specifications.md) — глоссарий, границы MVP и точки интеграции контуров

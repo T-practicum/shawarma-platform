@@ -27,7 +27,7 @@
 - **Spring Boot 4.1.1** 
 - **Gradle (Groovy DSL)** 
 - **PostgreSQL** — запускается локально через Docker Compose; подключение Java-приложения ещё не настроено.
-- **Spring Data JPA**; **Flyway или Liquibase** для миграций после согласования.
+- **Spring Data JPA**; **Liquibase** — система версий схемы БД (миграции в `src/main/resources/db/changelog`).
 
 ## Быстрый старт
 
