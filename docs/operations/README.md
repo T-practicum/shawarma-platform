@@ -74,7 +74,7 @@ Readiness заглушки отправляет [PostgreSQL SSLRequest](https://
 Для подключения настоящего Backend:
 
 - Заменить заглушку Java-приложением и multi-stage Dockerfile. В Compose передать `SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/shawarma`, `SPRING_DATASOURCE_USERNAME` и `SPRING_DATASOURCE_PASSWORD` из настроек БД; при другом `DB_NAME` изменить URL. С хоста использовать `localhost` и внешний `DB_PORT`. Spring Boot сам не читает `.env`.
-- Удалить исключение `DataSourceAutoConfiguration`, подключить Actuator и миграции. В прежнем контракте указан Flyway; окончательный выбор согласовать с Backend. SQL-миграции пишет Backend, `ddl-auto=validate` — после их появления.
+- Удалить исключение `DataSourceAutoConfiguration`, подключить Actuator и Liquibase. SQL-миграции пишет Backend, `ddl-auto=validate` — после их появления.
 - Для readiness включить `readinessState,db`, для liveness — только `livenessState`; скрыть детали health. Проверить БД через настоящий DataSource.
 - При отдельном запуске Java освободить порт 8080: остановить заглушку через `docker compose --env-file .env -f docker-compose.yaml stop app` либо изменить её `APP_PORT`.
 
