@@ -72,6 +72,7 @@
     "order_id": 105,
     "created_at": "2026-10-19T14:20:00Z",
     "status": "ACCEPTED",
+    "order_type": "PICKUP",
     "customer_name": "Иван",
     "total_amount": 300.00,
     "items": [
@@ -130,6 +131,7 @@
 {
   "order_id": 105,
   "place_id": 1,
+  "order_type": "PICKUP",
   "customer_name": "Иван",
   "total_amount": 300.00,
   "items": [

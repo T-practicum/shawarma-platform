@@ -104,6 +104,9 @@
 * `COOK` — повар точки питания: доступ к кухонному терминалу, очереди кухни своей точки, перевод заказов по этапам приготовления и оперативное управление стоп-листом блюд.
 * `MANAGER` — управляющий / менеджер точки питания: управление меню заведения, графиком работы, временной приостановкой работы (пауза) и просмотр операционных данных своей точки.
 
+### 3.7. Типы заказа (`OrderType`)
+* `PICKUP` — самовывоз клиентом у окна точки питания (в рамках MVP единственный поддерживаемый тип со значением по умолчанию `'PICKUP'`).
+
 ---
 
 ## 4. Детальная спецификация всех сущностей (Data Dictionary)
@@ -240,12 +243,20 @@
 | `place_id` | `BIGINT` | NO | Команда 1 | FK на `places.id`. |
 | `total_amount` | `NUMERIC(10,2)` | NO | Команда 1 | Итоговая стоимость чека. |
 | `status` | `VARCHAR(30)` | NO | К1 $\rightarrow$ К2 | Статус заказа (`OrderStatus`). |
+| `order_type` | `VARCHAR(20)` | NO | Команда 1 | Способ получения / тип заказа (`OrderType`). В MVP строго `PICKUP`. Значение по умолчанию: `'PICKUP'`. |
 | `cancellation_reason`| `VARCHAR(50)` | YES | Команда 2 | Причина отмены (`CancellationReason`). |
 | `cancellation_comment`| `TEXT` | YES | Команда 2 | Пояснение кухни при отмене. |
 | `created_at` | `TIMESTAMPTZ` | NO | Команда 1 | Время оформления/подтверждения заказа. |
 | `cooking_started_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время взятия поваром в работу. |
 | `ready_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время завершения приготовления. |
 | `completed_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время выдачи заказа клиенту. |
+
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `FOREIGN KEY (customer_id) REFERENCES users(id)`
+  * `FOREIGN KEY (place_id) REFERENCES places(id)`
+  * `order_type VARCHAR(20) NOT NULL DEFAULT 'PICKUP'` — тип заказа (в рамках MVP допустимо только значение `'PICKUP'`).
+  * `INDEX idx_orders_place_status (place_id, status)` — составной индекс для быстрой выборки активных заказов кухни конкретной точки.
 
 #### Таблица `order_items` (Снимок состава заказа / Snapshot)
 > **Важное архитектурное правило:** Состав оформленного заказа сохраняется в виде неизменяемого снимка (snapshot). Если владелец точки изменит цену шаурмы в `menu_items` через час после заказа, исторические данные и сумма чека в `order_items` не должны измениться.
@@ -374,8 +385,8 @@ erDiagram
         bigint place_id FK "Ссылка на точку"
         varchar customer_name "Имя для выдачи"
         numeric total_amount "Итоговая сумма чека"
-        varchar status "ACCEPTED | COOKING | READY | COMPLETED | CANCELLED"
-        varchar order_type "Строго PICKUP"
+        varchar status "CREATED | ACCEPTED | COOKING | READY | COMPLETED | CANCELLED"
+        varchar order_type "NOT NULL, DEFAULT 'PICKUP'"
         varchar cancellation_reason "OUT_OF_STOCK | OVERLOADED | etc"
         text cancellation_comment "Комментарий кухни"
         timestamptz created_at "Время оформления"

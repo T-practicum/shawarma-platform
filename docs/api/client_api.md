@@ -235,13 +235,14 @@
 * **Тело запроса:**
 ```json
 {
-  "receiving_method": "PICKUP"
+  "order_type": "PICKUP"
 }
 ```
-* **Валидация DTO:** `receiving_method`: необязательное, единственное допустимое значение в MVP — `PICKUP` (самовывоз).
+* **Валидация DTO:** `order_type` (или `receiving_method`): опциональное, тип заказа (`OrderType`), значение по умолчанию `'PICKUP'`. В MVP поддерживается строго `PICKUP` (самовывоз).
 * **Логика бэкенда:**
   * `customer_id` и `customer_name` берутся из профиля авторизованного клиента.
   * `place_id` и состав берутся из корзины.
+  * `order_type` устанавливается в `PICKUP` (по умолчанию).
   * `total_amount` рассчитывается на сервере. Цены фиксируются на момент оформления (снимок).
 * **Ответ `201 Created`:**
 ```json
@@ -249,6 +250,7 @@
   "order_id": 105,
   "place_id": 1,
   "status": "CREATED",
+  "order_type": "PICKUP",
   "customer_name": "Иван",
   "total_amount": 300.00,
   "created_at": "2026-10-21T12:08:00Z",
@@ -277,6 +279,7 @@
   "order_id": 105,
   "place_id": 1,
   "status": "COOKING",
+  "order_type": "PICKUP",
   "customer_name": "Иван",
   "total_amount": 300.00,
   "cancellation_reason": null,
@@ -352,6 +355,7 @@
 {
   "order_id": 105,
   "place_id": 1,
+  "order_type": "PICKUP",
   "customer_name": "Иван",
   "total_amount": 300.00,
   "items": [
