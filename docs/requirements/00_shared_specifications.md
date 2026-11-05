@@ -21,6 +21,7 @@
 | **Стоп-лист (`Stop-list`)** | Команда 2 | Оперативный список позиций или модификаторов точки, временно недоступных для заказа (`is_available = false`). |
 | **Заказ (`Order`)** | **Сквозная (Общая)** | Основная сущность бизнес-процесса, связывающая клиента, способы оплаты и процесс приготовления на кухне. |
 | **Очередь кухни (`KitchenQueue`)** | Команда 2 | Упорядоченный список принятых заказов, подлежащих приготовлению поваром. |
+| **Сотрудник (`Employee`)** | Команда 2 | Персонал точки питания (повар, менеджер), имеющий учетную запись для работы с кухонным терминалом или панелью управления. |
 
 ---
 
@@ -99,6 +100,10 @@
 * `FAILED` — ошибка списания (недостаточно средств, отказ банка).
 * `REFUNDED` — выполнен возврат средств клиенту.
 
+### 3.6. Роли сотрудников (`EmployeeRole`)
+* `COOK` — повар точки питания: доступ к кухонному терминалу, очереди кухни своей точки, перевод заказов по этапам приготовления и оперативное управление стоп-листом блюд.
+* `MANAGER` — управляющий / менеджер точки питания: управление меню заведения, графиком работы, временной приостановкой работы (пауза) и просмотр операционных данных своей точки.
+
 ---
 
 ## 4. Детальная спецификация всех сущностей (Data Dictionary)
@@ -108,58 +113,59 @@
 #### Таблица `users` (Профиль клиента)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
+| `id` | `BIGINT` | NO | Первичный ключ (PK), автоинкремент (IDENTITY). |
 | `phone` | `VARCHAR(20)` | NO | Номер телефона (логин, уникальный). |
+| `password_hash` | `VARCHAR(255)` | NO | Хэш пароля клиента (BCrypt). |
 | `name` | `VARCHAR(100)`| NO | Имя клиента (отображается повару при выдаче). |
 | `email` | `VARCHAR(255)`| YES | Email для отправки чеков. |
-| `created_at` | `TIMESTAMP` | NO | Дата регистрации. |
+| `created_at` | `TIMESTAMPTZ` | NO | Дата регистрации. |
 
 #### Таблица `carts` (Корзина клиента)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
-| `user_id` | `BIGINT / UUID` | NO | FK на `users.id` (один клиент — одна активная корзина). |
-| `place_id` | `BIGINT / UUID` | NO | FK на `places.id` (нельзя смешивать блюда из разных точек). |
-| `updated_at` | `TIMESTAMP` | NO | Время последнего изменения корзины. |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
+| `user_id` | `BIGINT` | NO | FK на `users.id` (один клиент — одна активная корзина). |
+| `place_id` | `BIGINT` | NO | FK на `places.id` (нельзя смешивать блюда из разных точек). |
+| `updated_at` | `TIMESTAMPTZ` | NO | Время последнего изменения корзины. |
 
 #### Таблица `cart_items` (Позиции в корзине)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
-| `cart_id` | `BIGINT / UUID` | NO | FK на `carts.id`. |
-| `menu_item_id` | `BIGINT / UUID` | NO | FK на `menu_items.id`. |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
+| `cart_id` | `BIGINT` | NO | FK на `carts.id`. |
+| `menu_item_id` | `BIGINT` | NO | FK на `menu_items.id`. |
 | `quantity` | `INT` | NO | Количество порций (минимум 1). |
 | `selected_modifiers` | `JSONB` | YES | Список выбранных модификаторов и добавок. |
 
 #### Таблица `payments` (Транзакции оплаты)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
-| `order_id` | `BIGINT / UUID` | NO | FK на `orders.id`. |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
+| `order_id` | `BIGINT` | NO | FK на `orders.id`. |
 | `amount` | `NUMERIC(10,2)`| NO | Сумма к оплате в рублях. |
 | `status` | `VARCHAR(30)` | NO | Статус транзакции (`PaymentStatus`). |
 | `payment_method` | `VARCHAR(50)` | NO | Метод оплаты (`SBP`, `CARD`, `CASH`). |
 | `transaction_id` | `VARCHAR(100)`| YES | Внешний ID транзакции шлюза. |
-| `created_at` | `TIMESTAMP` | NO | Время проведения транзакции. |
+| `created_at` | `TIMESTAMPTZ` | NO | Время проведения транзакции. |
 
 #### Таблица `reviews` (Отзывы)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
-| `order_id` | `BIGINT / UUID` | NO | FK на `orders.id` (1 заказ — максимум 1 отзыв). |
-| `user_id` | `BIGINT / UUID` | NO | FK на `users.id`. |
-| `place_id` | `BIGINT / UUID` | NO | FK на `places.id`. |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
+| `order_id` | `BIGINT` | NO | FK на `orders.id` (1 заказ — максимум 1 отзыв). |
+| `user_id` | `BIGINT` | NO | FK на `users.id`. |
+| `place_id` | `BIGINT` | NO | FK на `places.id`. |
 | `rating` | `INT` | NO | Оценка от 1 до 5. |
 | `comment` | `TEXT` | YES | Текст отзыва клиента. |
-| `created_at` | `TIMESTAMP` | NO | Дата публикации. |
+| `created_at` | `TIMESTAMPTZ` | NO | Дата публикации. |
 
 #### Таблица `favorites` (Избранные точки)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
-| `user_id` | `BIGINT / UUID` | NO | FK на `users.id`. |
-| `place_id` | `BIGINT / UUID` | NO | FK на `places.id`. |
-| `created_at` | `TIMESTAMP` | NO | Дата добавления. |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
+| `user_id` | `BIGINT` | NO | FK на `users.id`. |
+| `place_id` | `BIGINT` | NO | FK на `places.id`. |
+| `created_at` | `TIMESTAMPTZ` | NO | Дата добавления. |
 
 ---
 
@@ -168,21 +174,21 @@
 #### Таблица `places` (Точки питания)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
 | `name` | `VARCHAR(150)`| NO | Название точки («Шаурма на Ленина»). |
 | `address` | `VARCHAR(255)`| NO | Адрес точки. |
 | `status` | `VARCHAR(30)` | NO | Текущий статус работы (`PlaceStatus`). |
 | `rating` | `NUMERIC(2,1)`| YES | Базовый рейтинг (например 4.8). |
-| `paused_until` | `TIMESTAMP` | YES | До какого времени точка на паузе (если `PAUSED`). |
+| `paused_until` | `TIMESTAMPTZ` | YES | До какого времени точка на паузе (если `PAUSED`). |
 | `opening_time` | `TIME` | NO | Время планового открытия (например, `10:00`). |
 | `closing_time` | `TIME` | NO | Время закрытия (например, `22:00`). |
-| `created_at` | `TIMESTAMP` | NO | Дата создания точки. |
+| `created_at` | `TIMESTAMPTZ` | NO | Дата создания точки. |
 
 #### Таблица `menu_items` (Блюда меню)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
-| `place_id` | `BIGINT / UUID` | NO | FK на `places.id`. |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
+| `place_id` | `BIGINT` | NO | FK на `places.id`. |
 | `name` | `VARCHAR(150)`| NO | Наименование позиции. |
 | `description` | `TEXT` | YES | Состав, вес, описание блюда. |
 | `base_price` | `NUMERIC(10,2)`| NO | Базовая стоимость позиции. |
@@ -193,12 +199,30 @@
 #### Таблица `modifiers` (Модификаторы и добавки)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Первичный ключ (PK). |
-| `menu_item_id` | `BIGINT / UUID` | NO | FK на `menu_items.id` (к какому блюду привязан). |
+| `id` | `BIGINT` | NO | Первичный ключ (PK). |
+| `menu_item_id` | `BIGINT` | NO | FK на `menu_items.id` (к какому блюду привязан). |
 | `name` | `VARCHAR(100)`| NO | Название опции («Сырный соус», «Халапеньо»). |
 | `price` | `NUMERIC(10,2)`| NO | Добавочная стоимость (0.00 для исключений). |
 | `type` | `VARCHAR(30)` | NO | Тип модификатора (`ModifierType`). |
 | `is_available` | `BOOLEAN` | NO | Доступность модификатора в стоп-листе точки. |
+
+#### Таблица `employees` (Сотрудники точек питания)
+| Поле | Тип данных | Nullable | Описание |
+|---|---|---|---|
+| `id` | `BIGINT` | NO | Первичный ключ (PK), автоинкремент (IDENTITY). |
+| `place_id` | `BIGINT` | NO | FK на `places.id` (ON DELETE RESTRICT, NOT NULL) — привязка сотрудника к его точке. |
+| `username` | `VARCHAR(50)` | NO | Логин сотрудника для входа в терминал кухни или панель менеджера (UNIQUE). |
+| `password_hash` | `VARCHAR(255)` | NO | Хэш пароля сотрудника (BCrypt). |
+| `full_name` | `VARCHAR(100)` | NO | ФИО / имя сотрудника для смены. |
+| `role` | `VARCHAR(30)` | NO | Перечисление роли (`COOK`, `MANAGER`). |
+| `is_active` | `BOOLEAN` | NO | Флаг активности (работает / уволен). По умолчанию `true`. |
+| `created_at` | `TIMESTAMPTZ` | NO | Время создания учетной записи. |
+
+* **Индексы и ограничения:**
+  * `PRIMARY KEY (id)`
+  * `UNIQUE (username)` — запрет дублирования логинов сотрудников.
+  * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных сотрудников.
+  * `INDEX idx_employees_place_id (place_id)` — индекс на `place_id` для быстрого поиска сотрудников заведения и ускорения валидации внешнего ключа.
 
 ---
 
@@ -210,26 +234,26 @@
 
 | Поле | Тип данных | Nullable | Контур-источник | Описание |
 |---|---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Команда 1 | Первичный ключ (PK), номер заказа. |
-| `customer_id` | `BIGINT / UUID` | NO | Команда 1 | FK на `users.id`. |
+| `id` | `BIGINT` | NO | Команда 1 | Первичный ключ (PK), номер заказа. |
+| `customer_id` | `BIGINT` | NO | Команда 1 | FK на `users.id`. |
 | `customer_name` | `VARCHAR(100)` | NO | Команда 1 | Имя клиента для выдачи поваром. |
-| `place_id` | `BIGINT / UUID` | NO | Команда 1 | FK на `places.id`. |
+| `place_id` | `BIGINT` | NO | Команда 1 | FK на `places.id`. |
 | `total_amount` | `NUMERIC(10,2)` | NO | Команда 1 | Итоговая стоимость чека. |
 | `status` | `VARCHAR(30)` | NO | К1 $\rightarrow$ К2 | Статус заказа (`OrderStatus`). |
 | `cancellation_reason`| `VARCHAR(50)` | YES | Команда 2 | Причина отмены (`CancellationReason`). |
 | `cancellation_comment`| `TEXT` | YES | Команда 2 | Пояснение кухни при отмене. |
-| `created_at` | `TIMESTAMP` | NO | Команда 1 | Время оформления/подтверждения заказа. |
-| `cooking_started_at` | `TIMESTAMP` | YES | Команда 2 | Время взятия поваром в работу. |
-| `ready_at` | `TIMESTAMP` | YES | Команда 2 | Время завершения приготовления. |
-| `completed_at` | `TIMESTAMP` | YES | Команда 2 | Время выдачи заказа клиенту. |
+| `created_at` | `TIMESTAMPTZ` | NO | Команда 1 | Время оформления/подтверждения заказа. |
+| `cooking_started_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время взятия поваром в работу. |
+| `ready_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время завершения приготовления. |
+| `completed_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время выдачи заказа клиенту. |
 
 #### Таблица `order_items` (Снимок состава заказа / Snapshot)
 > **Важное архитектурное правило:** Состав оформленного заказа сохраняется в виде неизменяемого снимка (snapshot). Если владелец точки изменит цену шаурмы в `menu_items` через час после заказа, исторические данные и сумма чека в `order_items` не должны измениться.
 
 | Поле | Тип данных | Nullable | Контур-источник | Описание |
 |---|---|---|---|---|
-| `id` | `BIGINT / UUID` | NO | Команда 1 | Первичный ключ (PK). |
-| `order_id` | `BIGINT / UUID` | NO | Команда 1 | FK на `orders.id`. |
+| `id` | `BIGINT` | NO | Команда 1 | Первичный ключ (PK). |
+| `order_id` | `BIGINT` | NO | Команда 1 | FK на `orders.id`. |
 | `dish_name` | `VARCHAR(150)` | NO | Команда 1 | Снимок названия блюда на момент покупки. |
 | `base_price` | `NUMERIC(10,2)` | NO | Команда 1 | Снимок базовой цены на момент покупки. |
 | `quantity` | `INT` | NO | Команда 1 | Количество порций. |
@@ -262,6 +286,7 @@ erDiagram
     PLACES ||--o{ CARTS : "привязана к"
     PLACES ||--o{ REVIEWS : "получает"
     PLACES ||--o{ FAVORITES : "сохранена в"
+    PLACES ||--o{ EMPLOYEES : "работает в"
 
     MENU_ITEMS ||--o{ MODIFIERS : "имеет"
     MENU_ITEMS ||--o{ CART_ITEMS : "выбирается в"
@@ -279,16 +304,17 @@ erDiagram
     USERS {
         bigint id PK
         varchar phone "UK, не пустой"
+        varchar password_hash "Хэш пароля (BCrypt)"
         varchar name "Имя клиента"
         varchar email "Опционально"
-        timestamp created_at
+        timestamptz created_at
     }
 
     CARTS {
         bigint id PK
         bigint user_id FK "Один клиент - одна корзина"
         bigint place_id FK "Привязка к точке"
-        timestamp updated_at
+        timestamptz updated_at
     }
 
     CART_ITEMS {
@@ -307,8 +333,19 @@ erDiagram
         numeric rating "Базовый рейтинг (например 4.8)"
         time opening_time "Время открытия"
         time closing_time "Время закрытия"
-        timestamp paused_until "Окончание паузы"
-        timestamp created_at
+        timestamptz paused_until "Окончание паузы"
+        timestamptz created_at
+    }
+
+    EMPLOYEES {
+        bigint id PK
+        bigint place_id FK "Привязка к точке"
+        varchar username "UK, логин сотрудника"
+        varchar password_hash "Хэш пароля (BCrypt)"
+        varchar full_name "ФИО / имя сотрудника"
+        varchar role "COOK | MANAGER"
+        boolean is_active "DEFAULT true"
+        timestamptz created_at
     }
 
     MENU_ITEMS {
@@ -341,10 +378,10 @@ erDiagram
         varchar order_type "Строго PICKUP"
         varchar cancellation_reason "OUT_OF_STOCK | OVERLOADED | etc"
         text cancellation_comment "Комментарий кухни"
-        timestamp created_at "Время оформления"
-        timestamp cooking_started_at "Взятие в работу"
-        timestamp ready_at "Готов к выдаче"
-        timestamp completed_at "Фактическая выдача"
+        timestamptz created_at "Время оформления"
+        timestamptz cooking_started_at "Взятие в работу"
+        timestamptz ready_at "Готов к выдаче"
+        timestamptz completed_at "Фактическая выдача"
     }
 
     ORDER_ITEMS {
@@ -364,7 +401,7 @@ erDiagram
         varchar status "PENDING | SUCCEEDED | FAILED | REFUNDED"
         varchar payment_method "CARD | SBP | CASH"
         varchar transaction_id "ID платежного шлюза"
-        timestamp created_at
+        timestamptz created_at
     }
 
     REVIEWS {
@@ -374,14 +411,14 @@ erDiagram
         bigint place_id FK
         int rating "Оценка 1-5"
         text comment "Текст отзыва"
-        timestamp created_at
+        timestamptz created_at
     }
 
     FAVORITES {
         bigint id PK
         bigint user_id FK "(Post-MVP)"
         bigint place_id FK
-        timestamp created_at
+        timestamptz created_at
     }
 ```
 
@@ -393,6 +430,7 @@ erDiagram
 5. **`ORDERS` $\rightarrow$ `ORDER_ITEMS` (1 : 1..N):** В заказе обязана присутствовать хотя бы одна позиция.
 6. **`ORDERS` $\rightarrow$ `PAYMENTS` (1 : 0..1):** Заказ связан с одной платежной транзакцией (оплата всей суммы целиком).
 7. **`ORDERS` $\rightarrow$ `ORDER_ITEMS` (Изоляция через Snapshot):** `ORDER_ITEMS` не ссылается внешним ключом напрямую на `MENU_ITEMS`, а копирует название и цены в момент оплаты. Это гарантирует неизменяемость финансовых отчетов при последующем редактировании или удалении блюд менеджером точки.
+8. **`PLACES` $\rightarrow$ `EMPLOYEES` (1 : 0..N):** К одной точке питания может быть привязано несколько сотрудников (повара, менеджеры). Каждый сотрудник привязан строго к одной точке (`place_id NOT NULL`, `ON DELETE RESTRICT`), что обеспечивает жесткую изоляцию прав и заказов между заведениями.
 
 ---
 
