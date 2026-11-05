@@ -99,7 +99,7 @@
   * `email`: `String` (nullable) — адрес электронной почты для отправки чеков.
   * `created_at`: `String (ISO 8601 / TIMESTAMPTZ)` — дата и время регистрации.
 
-> **Безопасность:** Поле `password_hash` (хэш BCrypt) сохраняется в базе данных при регистрации и проверяется при входе, но строго исключено из сериализации и никогда не возвращается в ответах API. Спецификация таблицы БД `users` зафиксирована в [00_shared_specifications.md](../requirements/00_shared_specifications.md#таблица-users-профиль-клиента).
+> **Безопасность:** Поле `password_hash` (хэш BCrypt) сохраняется в базе данных при регистрации и проверяется при входе, но строго исключено из сериализации и никогда не возвращается в ответах API. Спецификация таблицы БД `users` зафиксирована в [Спецификации базы данных](../db/database_specification.md#таблица-users-профиль-клиента).
 
 ---
 
@@ -410,4 +410,5 @@
 
 ## Ссылки
 * [Backend API](../api/backend_api.md) — спецификация Бизнес-контура
-* [Shared Specifications](../requirements/00_shared_specifications.md) — общие перечисления, схемы БД, интеграционные точки
+* [Database Specification](../db/database_specification.md) — реляционная модель, схемы таблиц, перечисления и ограничения БД
+* [Shared Specifications](../requirements/00_shared_specifications.md) — глоссарий, границы MVP и точки интеграции контуров
