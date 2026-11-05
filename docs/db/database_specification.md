@@ -95,6 +95,7 @@
   * `FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE` — каскадное удаление позиций корзины при удалении корзины.
   * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)`
   * `CHECK (quantity >= 1)` — количество порций не может быть меньше 1 (`quantity >= 1`).
+  * `INDEX idx_cart_items_cart_id (cart_id)` — индекс на `cart_id` для загрузки позиций корзины и ускорения каскадного удаления.
 
 #### Таблица `payments` (Транзакции оплаты)
 | Поле | Тип данных | Nullable | Описание |
@@ -112,6 +113,7 @@
   * `FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE RESTRICT` — запрет удаления заказа при наличии зарегистрированных финансовых транзакций (платежей).
   * `UNIQUE (order_id)` — одна оплата на один заказ.
   * `CHECK (amount > 0)` — сумма транзакции должна быть строго больше нуля (`amount > 0`).
+  * `CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED'))` — допустимые значения `PaymentStatus` (п. 1.5).
 
 #### Таблица `reviews` (Отзывы)
 | Поле | Тип данных | Nullable | Описание |
@@ -166,6 +168,7 @@
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
   * `CHECK (rating BETWEEN 1 AND 5)` — базовый рейтинг точки питания от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
+  * `CHECK (status IN ('OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED'))` — допустимые значения `PlaceStatus` (п. 1.3).
 
 #### Таблица `menu_items` (Блюда меню)
 | Поле | Тип данных | Nullable | Описание |
@@ -182,8 +185,9 @@
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
   * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных позиций меню.
-  * `CHECK (base_price >= 0)` — неотрицательная базовая цена блюда (`base_price >= 0`).
+  * `CHECK (base_price >= 1.00)` — базовая цена блюда не меньше 1.00 (`base_price >= 1.00`); гарантирует, что сумма заказа всегда больше нуля.
   * `CHECK (cooking_time > 0)` — базовое время приготовления должно быть строго больше 0 минут (`cooking_time > 0`).
+  * `INDEX idx_menu_items_place_id (place_id)` — индекс на `place_id` для выборки меню конкретной точки и ускорения валидации внешнего ключа.
 
 #### Таблица `modifiers` (Модификаторы и добавки)
 | Поле | Тип данных | Nullable | Описание |
@@ -200,6 +204,7 @@
   * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE CASCADE` — каскадное удаление всех модификаторов при удалении блюда меню.
   * `CHECK (price >= 0)` — неотрицательная цена модификатора (`price >= 0`).
   * `CHECK ((type = 'EXCLUSION' AND price = 0) OR (type = 'ADDON' AND price >= 0))` — для `type = 'EXCLUSION'` цена `price = 0`; для `type = 'ADDON'` цена `price >= 0`.
+  * `INDEX idx_modifiers_menu_item_id (menu_item_id)` — индекс на `menu_item_id` для загрузки модификаторов блюда и ускорения каскадного удаления.
 
 #### Таблица `employees` (Сотрудники точек питания)
 | Поле | Тип данных | Nullable | Описание |
@@ -218,6 +223,7 @@
   * `UNIQUE (username)` — запрет дублирования логинов сотрудников.
   * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных сотрудников.
   * `INDEX idx_employees_place_id (place_id)` — индекс на `place_id` для быстрого поиска сотрудников заведения и ускорения валидации внешнего ключа.
+  * `CHECK (role IN ('COOK', 'MANAGER'))` — допустимые значения `EmployeeRole` (п. 1.6).
 
 ---
 
@@ -248,8 +254,12 @@
   * `PRIMARY KEY (id)`
   * `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT` — запрет удаления пользователя при наличии оформленных заказов.
   * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных заказов.
-  * `CHECK (total_amount >= 0)` — неотрицательная общая стоимость заказа (`total_amount >= 0`).
+  * `CHECK (total_amount > 0)` — общая стоимость заказа строго больше нуля (`total_amount > 0`), согласовано с `CHECK (amount > 0)` в `payments`.
+  * `CHECK (status IN ('CREATED', 'ACCEPTED', 'COOKING', 'READY', 'COMPLETED', 'CANCELLED'))` — допустимые значения `OrderStatus` (п. 1.1).
+  * `CHECK (cancellation_reason IS NULL OR cancellation_reason IN ('OUT_OF_STOCK', 'KITCHEN_OVERLOADED', 'TECHNICAL_FAILURE', 'CLIENT_CANCELLED', 'CLIENT_NO_SHOW'))` — допустимые значения `CancellationReason` (п. 1.2).
+  * `CHECK (status <> 'CANCELLED' OR (cancelled_at IS NOT NULL AND cancellation_reason IS NOT NULL))` — отменённый заказ всегда содержит время и причину отмены.
   * `order_type VARCHAR(20) NOT NULL DEFAULT 'PICKUP'` — тип заказа (в рамках MVP допустимо только значение `'PICKUP'`).
+  * `CHECK (order_type = 'PICKUP')` — в рамках MVP допустим только самовывоз (п. 1.7).
   * `INDEX idx_orders_place_status (place_id, status)` — составной индекс для быстрой выборки активных заказов кухни конкретной точки.
 
 #### Таблица `order_items` (Снимок состава заказа / Snapshot)
@@ -270,9 +280,38 @@
   * `PRIMARY KEY (id)`
   * `FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE` — каскадное удаление позиций заказа при удалении заказа.
   * `FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE SET NULL` — опциональная привязка к позиции меню для аналитики (при удалении блюда связь обнуляется, снимок цен и названий остается неизменяемым).
-  * `CHECK (base_price >= 0)` — неотрицательная базовая стоимость блюда (`base_price >= 0`).
+  * `CHECK (base_price >= 1.00)` — базовая цена блюда в снимке не меньше 1.00 (`base_price >= 1.00`).
   * `CHECK (subtotal >= 0)` — неотрицательная итоговая сумма позиции (`subtotal >= 0`).
   * `CHECK (quantity >= 1)` — количество порций не может быть меньше 1 (`quantity >= 1`).
+  * `INDEX idx_order_items_order_id (order_id)` — индекс на `order_id` для загрузки состава заказа и ускорения каскадного удаления.
+
+---
+
+### 2.4. Разграничение доступа по таблицам между контурами
+
+Базовое правило: **записывать в таблицу вправе только её владелец** (раздел 2.1 — Команда №1, раздел 2.2 — Команда №2). Чужие таблицы контур при необходимости только читает. Для сквозных таблиц `orders` и `order_items` права разделены по этапам жизненного цикла заказа.
+
+| Таблица | Владелец | Клиентский контур (К1) | Бизнес-контур (К2) |
+|---|---|---|---|
+| `users` | К1 | SELECT, INSERT, UPDATE | — |
+| `carts` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
+| `cart_items` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
+| `payments` | К1 | SELECT, INSERT, UPDATE | — |
+| `reviews` (Post-MVP) | К1 | SELECT, INSERT | — |
+| `favorites` (Post-MVP) | К1 | SELECT, INSERT, DELETE | — |
+| `places` | К2 | SELECT | SELECT, INSERT, UPDATE |
+| `menu_items` | К2 | SELECT | SELECT, INSERT, UPDATE, DELETE |
+| `modifiers` | К2 | SELECT | SELECT, INSERT, UPDATE, DELETE |
+| `employees` | К2 | — | SELECT, INSERT, UPDATE |
+| `orders` | Сквозная | SELECT, INSERT | SELECT, UPDATE |
+| `order_items` | Сквозная | SELECT, INSERT | SELECT |
+
+**Пояснения:**
+1. **`orders`:** К1 создаёт заказ (`INSERT`), К2 ведёт его жизненный цикл (`UPDATE`) и меняет только поля с источником «Команда 2»: `status`, `cancellation_reason`, `cancellation_comment`, `cooking_started_at`, `ready_at`, `completed_at`, `cancelled_at`. Остальные поля после создания заказа не изменяются. Физическое удаление заказов (`DELETE`) не выполняет ни один контур.
+2. **`order_items`:** состав заказа — неизменяемый снимок, поэтому `UPDATE` и `DELETE` не выполняет ни один контур. Единственное исключение — обнуление `menu_item_id` ссылочным действием `ON DELETE SET NULL` при удалении блюда (п. 3.2).
+3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), К2 — только заказы своей точки (`orders.place_id`).
+4. **Таблицы К2 для К1 — только чтение** (каталог, стоп-лист, статус точки; интеграционные точки 1–2 общей спецификации). Способ чтения (прямой запрос к общей БД или через API Контура 2) матрица не регламентирует.
+5. **К2 не обращается к `users`:** имя клиента для выдачи берётся из `orders.customer_name`.
 
 ---
 
@@ -285,12 +324,12 @@ erDiagram
     %% ==========================================
     %% КОМАНДА 1: Клиентский контур
     %% ==========================================
-    USERS ||--o{ CARTS : "имеет"
+    USERS ||--o| CARTS : "имеет"
     USERS ||--o{ ORDERS : "оформляет"
     USERS ||--o{ REVIEWS : "пишет"
     USERS ||--o{ FAVORITES : "добавляет"
 
-    CARTS ||--|{ CART_ITEMS : "содержит"
+    CARTS ||--o{ CART_ITEMS : "содержит"
     
     %% ==========================================
     %% КОМАНДА 2: Бизнес-контур
@@ -304,6 +343,7 @@ erDiagram
 
     MENU_ITEMS ||--o{ MODIFIERS : "имеет"
     MENU_ITEMS ||--o{ CART_ITEMS : "выбирается в"
+    MENU_ITEMS |o--o{ ORDER_ITEMS : "ссылка для аналитики"
 
     %% ==========================================
     %% СКВОЗНОЙ УЗЕЛ: Заказ и оплата
@@ -390,7 +430,7 @@ erDiagram
         numeric total_amount "Итоговая сумма чека"
         varchar status "CREATED | ACCEPTED | COOKING | READY | COMPLETED | CANCELLED"
         varchar order_type "NOT NULL, DEFAULT 'PICKUP'"
-        varchar cancellation_reason "OUT_OF_STOCK | OVERLOADED | etc"
+        varchar cancellation_reason "OUT_OF_STOCK | KITCHEN_OVERLOADED | etc"
         text cancellation_comment "Комментарий кухни"
         timestamptz created_at "Время оформления"
         timestamptz cooking_started_at "Взятие в работу"
@@ -459,10 +499,3 @@ erDiagram
    * `users` $\rightarrow$ `orders`: запрещено удалять профиль клиента при наличии связанных заказов.
    * `orders` $\rightarrow$ `payments`: запрещено удалять заказ при наличии зарегистрированных финансовых транзакций (платежей).
 
-
----
-
-### Навигация по спецификациям проекта
-* [Shared Specifications](../requirements/00_shared_specifications.md) — глоссарий предметной области, границы MVP и точки интеграции контуров
-* [Client API](../api/client_api.md) — спецификация REST API Клиентского контура
-* [Backend API](../api/backend_api.md) — спецификация REST API Бизнес-контура
