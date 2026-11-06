@@ -26,7 +26,7 @@
 - **Java 25 LTS** 
 - **Spring Boot 4.1.1** 
 - **Gradle (Groovy DSL)** 
-- **PostgreSQL** — запускается локально через Docker Compose; подключение Java-приложения ещё не настроено.
+- **PostgreSQL** — запускается через Docker Compose; Java-приложение получает настройки подключения из переменных окружения.
 - **Spring Data JPA**; **Liquibase** — система версий схемы БД (миграции в `src/main/resources/db/changelog`).
 
 ## Быстрый старт
@@ -41,9 +41,9 @@ make test
 make run
 ```
 
-Команды вызывают `./gradlew build`, `./gradlew test` и `./gradlew bootRun`. Сейчас Java-тестов в проекте ещё нет. Прямые команды Gradle Wrapper для macOS/Linux и Windows сохранены ниже; без Make используйте их.
+Команды вызывают `./gradlew build`, `./gradlew test` и `./gradlew bootRun`. В проекте есть тест `contextLoads`: он поднимает Spring-контекст и требует доступной PostgreSQL. Для тестов и `make run` передайте процессу Java переменные `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Spring Boot сам не читает Compose-файл `.env`. Подробности — в [документации SRE](docs/operations/README.md). Прямые команды Gradle Wrapper для macOS/Linux и Windows сохранены ниже; без Make используйте их.
 
-**Контейнерный стенд:** нужны Docker Engine/Desktop с Compose v2.20+ и GNU Make. Сейчас он запускает **PostgreSQL и HTTP-заглушку**, Java-приложение в Compose пока не подключено.
+**Контейнерный стенд:** нужны Docker Engine/Desktop с Compose v2.20+ и GNU Make. Он запускает **Java-приложение и PostgreSQL**. JDK 25 используется внутри этапа сборки Docker; для этого способа локальная JDK не требуется.
 
 ```bash
 make init
@@ -52,9 +52,9 @@ make check
 make up
 ```
 
-Заглушка доступна на `http://localhost:8080`. `make status` показывает контейнеры, `make logs` — логи, `make down` останавливает стенд с сохранением БД. `make image` только собирает Docker-образ заглушки. `make init` не перезаписывает существующий `.env`; локальный `.env` исключён из Git.
+Readiness доступна на `http://localhost:8080/actuator/health/readiness`. `make status` показывает контейнеры, `make logs` — логи, `make down` останавливает стенд с сохранением БД. `make image` собирает multi-stage образ Java. `make init` не перезаписывает существующий `.env`; локальный `.env` исключён из Git.
 
-Java и заглушка по умолчанию занимают порт 8080. Для отдельного запуска Java остановите заглушку или измените её `APP_PORT` в `.env` перед запуском стенда. Параметры подключения, диагностика и прямые команды Compose без Make — в [документации SRE](docs/operations/README.md).
+Java из IDE и Java в контейнере по умолчанию используют порт 8080. Перед отдельным запуском Java остановите контейнер `app` или измените его `APP_PORT` в `.env`. Для `app` и `db` задана политика `restart: unless-stopped`: Docker перезапускает завершившийся контейнер, но сохраняет ручную остановку. Она не реагирует на статус unhealthy и не заменяет мониторинг. Параметры подключения, диагностика и прямые команды Compose без Make — в [документации SRE](docs/operations/README.md).
 
 На Windows команды Make рассчитаны на Git Bash/WSL с установленным GNU Make; для PowerShell используйте Gradle Wrapper ниже и прямые команды Compose из документации SRE.
 
@@ -71,7 +71,7 @@ Java и заглушка по умолчанию занимают порт 8080.
 │   │   │     ├── order/                    # Общая логика заказов, после согласования
 │   │   │     └── common/                   # Общие технические компоненты
 │   │   │     
-│   │   └── resources/                      # Настройки, будущие миграции
+│   │   └── resources/                      # Настройки и миграции Liquibase
 │   └── test/                               # Тесты
 ├── docs/
 │   ├── requirements/                       # MVP, роли, сценарии, backlog
@@ -79,9 +79,9 @@ Java и заглушка по умолчанию занимают порт 8080.
 │   ├── diagrams/                           # ER и архитектурные схемы
 │   ├── qa/                                 # Тест-план, кейсы, шаблон баг-репорта
 │   └── operations/                         # Документация SRE
-├── infra/                                  # Заглушка и настройки инфраструктуры
-├── Dockerfile                              # Пока сборка заглушки
-├── docker-compose.yaml                     # Локальный стенд с PostgreSQL
+├── infra/                                  # Заготовки мониторинга и логирования
+├── Dockerfile                              # Multi-stage сборка Java
+├── docker-compose.yaml                     # Локальный стенд Java + PostgreSQL
 ├── Makefile                                # Управление стендом
 ├── .env.example                            # Образец переменных без секретов
 ├── build.gradle                            # Зависимости и задачи Gradle
