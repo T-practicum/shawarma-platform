@@ -117,19 +117,28 @@ paths:
       description: |
         Доступ: `COOK`, `MANAGER`; `orders.place_id` должен совпадать с точкой в JWT.
         Переходы: `ACCEPTED` → `COOKING` → `READY` → `COMPLETED`.
-        Из `ACCEPTED`, `COOKING`, `READY` допустима отмена в `CANCELLED`.
+        Отмена доступна и повару, и менеджеру своей точки:
+        - `OUT_OF_STOCK`, `KITCHEN_OVERLOADED`, `TECHNICAL_FAILURE` — из `ACCEPTED`, `COOKING`, `READY`;
+        - `CLIENT_CANCELLED` — только из `ACCEPTED`: сотрудник фиксирует просьбу клиента до готовки;
+        - `CLIENT_NO_SHOW` — только из `READY`, при заполненном `ready_at` и
+          времени сервера >= `ready_at + 30 минут`. Ровно 30 минут достаточно.
+        Клиентский эндпоинт отмены и автоматическая отмена по таймауту в MVP отсутствуют.
+        Известная причина, не подходящая статусу или сроку, — `409` без изменений.
         `COMPLETED` и `CANCELLED` — финальные статусы. Пропуск этапа, обратный
-        переход или переход из финального статуса — `409`.
+        переход, повтор текущего статуса или переход из финального статуса — `409`.
         Установить `CREATED` или `ACCEPTED` этой операцией нельзя.
 
-        Сервер в одной транзакции сохраняет `orders.status` и время перехода:
+        Сервер согласует проверку текущего статуса и условий отмены с записью в одной
+        транзакции: конкурирующий переход не может обойти эти условия.
+        Вместе сохраняет `orders.status` и время перехода:
         `COOKING` — `cooking_started_at`, `READY` — `ready_at`,
         `COMPLETED` — `completed_at`, `CANCELLED` — `cancelled_at`.
         Предыдущие метки сохраняются, метки недостигнутых этапов — `null`.
         При отмене обязательна `cancellation_reason`, `cancellation_comment` необязателен.
         Статус, время и сведения об отмене сохраняются вместе
         (`chk_orders_cancellation_fields`). Клиент передает статус и сведения об отмене;
-        время задает сервер.
+        время задает сервер. Для других целевых статусов поля `cancellation_reason`
+        и `cancellation_comment` не передаются; их присутствие, включая `null`, — `400`.
 
         К1 читает результат из общей БД при `GET /orders/{orderId}`;
         при `READY` клиент видит «Заберите заказ». Вызовов и событий между контурами нет.
@@ -143,6 +152,8 @@ paths:
           Для `COOKING`, `READY`, `COMPLETED` достаточно `status`.
           При `CANCELLED` обязательна `cancellation_reason` из перечисления БД, без `null`;
           `cancellation_comment` необязателен. `cancelled_at` задает сервер.
+          Допустимость причины зависит от текущего заказа и проверяется сервером
+          по правилам операции. Для других целевых статусов сведения об отмене запрещены.
         content:
           application/json:
             schema:
@@ -157,7 +168,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/KitchenOrder'
         '400':
-          description: Недопустимый статус или причина отмены; при `CANCELLED` причина отсутствует или равна `null`.
+          description: |
+            Недопустимый статус или неизвестная причина; при `CANCELLED` причина
+            отсутствует или равна `null`; сведения об отмене переданы для другого статуса.
           content:
             application/json:
               schema:
@@ -181,7 +194,11 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '409':
-          description: 'Недопустимый переход: пропуск этапа, возврат назад или выход из финального статуса.'
+          description: |
+            Недопустимый переход (включая повтор текущего статуса) либо известная причина
+            отмены не подходит текущему статусу или сроку. Например, `CLIENT_CANCELLED`
+            после начала готовки или `CLIENT_NO_SHOW` до истечения 30 минут в `READY`.
+            Заказ не изменён.
           content:
             application/json:
               schema:
@@ -257,10 +274,21 @@ paths:
       tags: [PlaceManagement]
       summary: Техперерыв
       description: |
-        Приостанавливает прием заказов: `places.status = PAUSED`.
-        `places.paused_until` (`TIMESTAMPTZ`) — текущее время плюс `pause_minutes`.
-        Без длительности — `null`, пауза снимается через `/resume`.
-        `status` и `paused_until` обновляются вместе. Доступ: `MANAGER` своей точки.
+        Доступ: `MANAGER` своей точки. Разрешён только переход `OPEN` → `PAUSED`
+        в интервале приёма заказов: не раньше открытия и не менее 15 минут до закрытия.
+        Перед проверкой К2 актуализирует статус по расписанию и сроку паузы.
+        Из актуальных `PAUSED`, `CLOSING_SOON`, `CLOSED` — `409`;
+        повтор не продлевает действующую паузу.
+
+        `places.paused_until` (`TIMESTAMPTZ`) — время сервера плюс `pause_minutes`.
+        Без длительности — `null`. Пауза снимается через `/resume`, автоматически
+        при наступлении `paused_until` или завершении интервала приёма, что раньше.
+        Без длительности она также заканчивается с интервалом приёма и не переносится
+        на следующий рабочий день. Расписание имеет приоритет над паузой.
+        При завершении паузы статус определяется расписанием, `paused_until = null`.
+
+        Проверка и изменение `status`/`paused_until` согласованы в одной транзакции.
+        Отказ команды не отменяет актуализацию по времени. Ранее принятые заказы не меняются.
       operationId: pausePlace
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -301,19 +329,35 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            Актуальный статус не `OPEN` или время вне интервала приёма заказов.
+            Новая пауза не устанавливается, действующая не продлевается.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
   /business/places/{placeId}/resume:
     post:
       tags: [PlaceManagement]
-      summary: Возобновление работы точки
+      summary: Снятие паузы точки
       description: |
-        Одновременно устанавливает `places.status = OPEN` и `places.paused_until = null`.
-        Доступ: `MANAGER` своей точки.
+        Доступ: `MANAGER` своей точки. Снимает паузу и одновременно очищает `paused_until`.
+        Итоговый статус определяется текущим расписанием:
+        - `OPEN` — приём уже начался и до закрытия не менее 15 минут;
+        - `CLOSING_SOON` — точка ещё работает, до закрытия меньше 15 минут;
+        - `CLOSED` — вне рабочего времени.
+        Поэтому снятие паузы не гарантирует `OPEN` и не позволяет обойти расписание.
+        Если паузы уже нет (в том числе после её автоматического завершения), возвращает
+        `200` с актуальным статусом по расписанию и `paused_until = null`.
+        Повтор безопасен. Актуализация времени и запись полей согласованы в одной транзакции.
+        Ранее принятые заказы не меняются.
       operationId: resumePlace
       parameters:
         - $ref: '#/components/parameters/PlaceId'
       responses:
         '200':
-          description: 'Работа возобновлена: `status = OPEN`, `paused_until = null`.'
+          description: 'Паузы нет: статус по расписанию (`OPEN`, `CLOSING_SOON` или `CLOSED`), `paused_until = null`.'
           content:
             application/json:
               schema:
@@ -910,6 +954,8 @@ components:
       description: |
         Целевой статус и сведения об отмене. При `CANCELLED` обязательна
         `cancellation_reason` без `null`; сервер одновременно задает `cancelled_at`.
+        Текущий статус и срок для выбранной причины проверяются по БД (описание операции).
+        При другом целевом статусе оба поля сведений об отмене должны отсутствовать.
       required: [status]
       properties:
         status:
@@ -925,7 +971,11 @@ components:
           description: Необязательное пояснение кухни при отмене.
           example: Закончился фирменный соус
       oneOf:
-        - properties:
+        - not:
+            anyOf:
+              - required: [cancellation_reason]
+              - required: [cancellation_comment]
+          properties:
             status:
               type: string
               enum: [COOKING, READY, COMPLETED]
@@ -987,7 +1037,9 @@ components:
     # ---------- Точка ----------
     PlacePauseRequest:
       type: object
-      description: Включение паузы. Снятие — через `/resume`.
+      description: |
+        Пауза из OPEN в интервале приёма. Снятие — через `/resume`, по сроку
+        или при завершении интервала приёма. Повтор действующей паузы — `409`.
       required: [is_paused]
       properties:
         is_paused:
