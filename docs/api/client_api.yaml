@@ -6,6 +6,8 @@ info:
     Клиентский API: регистрация, каталог точек и меню, корзина, оформление и отслеживание заказов.
     Ответственная команда — №1. Формат данных — `application/json; charset=utf-8`.
     Пути указаны относительно базового URL `http://localhost:8080/api/v1`.
+    Ответы об ошибках содержат обязательный `code`; значения и соответствие HTTP-статусам
+    определены в `_common.yaml`, схемы `ErrorCode` и `ErrorResponse`.
 
     Черновик: контракт требует переработки и пока не подходит для реализации.
 
@@ -192,6 +194,8 @@ paths:
         возвращает пустую: `cart_id`, `place_id`, `updated_at` — `null`,
         `items = []`, `total_amount = 0.00`.
         GET не создает запись в БД; она появляется при первом успешном добавлении блюда.
+        При каждом чтении пересчитывает цены и доступность по правилам схемы `Cart`.
+        Недоступные позиции сохраняются и возвращаются с пометкой; чтение не меняет `updated_at`.
       operationId: getCart
       responses:
         '200':
@@ -239,6 +243,9 @@ paths:
         на `quantity`, сохраняя `item_id` (`200`). Имена и цены не участвуют
         в сравнении; сохраненные `null` и `[]` в `selected_modifiers` равнозначны.
         Иначе создает отдельную позицию (`201`).
+
+        Для каждого выбранного модификатора сохраняет в `selected_modifiers` его
+        `modifier_id`, `type`, `name`, `price` из БД — для отображения, если модификатор удалят.
 
         Создание корзины, поиск совпадения и добавление атомарны для клиента,
         включая одновременные запросы. Количество после объединения больше
@@ -700,11 +707,11 @@ components:
           example: null
         opening_time:
           type: string
-          description: Время планового открытия.
+          description: Местное время открытия в Asia/Yekaterinburg (Уфа, UTC+05:00).
           example: '10:00'
         closing_time:
           type: string
-          description: Время закрытия.
+          description: Местное время закрытия в Asia/Yekaterinburg; в MVP позже opening_time в тот же день.
           example: '22:00'
     PublicMenuItem:
       type: object
@@ -777,6 +784,22 @@ components:
       type: object
       description: |
         Пустая корзина без записи в `carts` либо сохраненная непустая корзина одной точки.
+        Все операции, возвращающие `Cart`, читают текущие имена, цены и доступность
+        из `menu_items` и `modifiers`; сохранённые в JSONB цены не фиксируют стоимость.
+        Для доступной позиции `subtotal = quantity * (base_price + сумма цен модификаторов)`.
+        `total_amount` — сумма `subtotal`, если доступны все позиции; для пустой корзины — 0.00.
+        Расчёт выполняется в точной десятичной арифметике.
+
+        Блюдо в стоп-листе/архиве либо позиция с недоступным, удалённым или чужим
+        модификатором остаётся в `items` с `is_available = false` и `subtotal = null`.
+        При наличии такой позиции `total_amount = null`: частичная сумма не выдаётся за итог.
+        Выбранные модификаторы возвращаются с собственным `is_available`; для удалённого
+        `type`, `name`, `price` берутся из JSONB только для отображения, `is_available = false`.
+        Доступность состава не учитывает расписание и паузу точки: они проверяются при оформлении.
+        Чтение не меняет состав, JSONB и `updated_at`; позиции не удаляются автоматически.
+        Клиент может удалить недоступную позицию и добавить блюдо заново с другими опциями.
+        При оформлении сервер снова проверяет состав и цены; недоступный состав —
+        `409` с `code = ITEM_UNAVAILABLE`. Сумма корзины до оформления предварительная.
       required: [cart_id, place_id, items, total_amount, updated_at]
       properties:
         cart_id:
@@ -798,9 +821,10 @@ components:
         total_amount:
           type: number
           format: double
+          nullable: true
           minimum: 0
           multipleOf: 0.01
-          description: 0.00 для пустой корзины.
+          description: Сумма позиций, когда весь состав доступен; 0.00 для пустой корзины. Если хотя бы одна позиция недоступна — null.
           example: 300.00
         updated_at:
           type: string
@@ -849,7 +873,7 @@ components:
         updated_at: null
     CartItem:
       type: object
-      required: [item_id, menu_item_id, dish_name, quantity, subtotal]
+      required: [item_id, menu_item_id, dish_name, quantity, selected_modifiers, is_available, subtotal]
       properties:
         item_id:
           type: integer
@@ -873,20 +897,44 @@ components:
           nullable: true
           items:
             $ref: '#/components/schemas/SelectedModifier'
+        is_available:
+          type: boolean
+          description: Блюдо доступно, не архивировано и все выбранные модификаторы существуют, принадлежат ему и доступны.
         subtotal:
           type: number
           format: double
+          nullable: true
           minimum: 0
           multipleOf: 0.01
+          description: Сумма по текущим ценам; null при is_available = false.
           example: 300.00
+      oneOf:
+        - properties:
+            is_available:
+              type: boolean
+              enum: [true]
+            subtotal:
+              type: number
+        - properties:
+            is_available:
+              type: boolean
+              enum: [false]
+            subtotal:
+              type: number
+              nullable: true
+              enum: [null]
     SelectedModifier:
       type: object
-      required: [modifier_id, type, name, price]
+      description: Актуальные данные модификатора; для удалённого — сохранённые в JSONB данные с is_available = false.
+      required: [modifier_id, type, name, price, is_available]
       properties:
         modifier_id:
           type: integer
           format: int64
           example: 102
+        is_available:
+          type: boolean
+          description: Модификатор существует, принадлежит блюду позиции и доступен. Для удалённого — false.
         type:
           $ref: './_common.yaml#/components/schemas/ModifierType'
         name:
