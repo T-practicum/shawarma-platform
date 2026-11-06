@@ -7,8 +7,8 @@ info:
     Клиентского контура (client_api.yaml) и Бизнес-контура (backend_api.yaml).
 
     Файл не является самостоятельной спецификацией REST API и подключается через $ref
-    из обоих контрактов. Перечисления обязаны совпадать со значениями в миграциях
-    Liquibase (src/main/resources/db/changelog).
+    из обоих контрактов. Доменные перечисления обязаны совпадать со значениями в миграциях
+    Liquibase (src/main/resources/db/changelog). ErrorCode используется только в ответах API.
 paths: {}
 components:
   schemas:
@@ -62,6 +62,8 @@ components:
         Статус работы точки питания. OPEN — интервал приёма заказов; PAUSED — ручная
         пауза внутри этого интервала; CLOSING_SOON — точка ещё работает, до закрытия меньше 15 минут;
         CLOSED — вне рабочего времени. Ровно за 15 минут приём ещё разрешён.
+        Расписание — по времени Уфы, Asia/Yekaterinburg (UTC+05:00), независимо от настроек
+        сервера. В MVP opening_time < closing_time; ночной и круглосуточный график не поддерживаются.
         Снятие паузы возвращает статус по расписанию. Пауза автоматически заканчивается
         при наступлении paused_until или завершении интервала приёма, что наступит раньше.
     MenuCategory:
@@ -108,13 +110,62 @@ components:
         - MANAGER — менеджер: меню, график, пауза точки, а также очередь, стоп-лист
           и переходы заказов своей точки, включая отмену на тех же условиях, что и COOK.
     # ---------- Единый формат ошибки ----------
+    ErrorCode:
+      type: string
+      description: |
+        Стабильный код причины ошибки для обоих контуров. Клиент и тесты используют
+        `code`, а не текст `message`. Коды не меняют HTTP-статусы и правила операций.
+
+        | Код | HTTP | Когда возвращается |
+        |---|---|---|
+        | VALIDATION_ERROR | 400 | Некорректные параметры или тело: неизвестные значения, пропущенные обязательные поля, дубли идентификаторов, недопустимая цена или количество. Также модификатор другого блюда при добавлении в корзину. |
+        | AUTHENTICATION_FAILED | 401 | Нет действительного JWT, неверные учётные данные или отключённая учётная запись при входе. |
+        | ACCESS_DENIED | 403 | Недостаточно прав или обращение сотрудника к чужой точке. |
+        | RESOURCE_NOT_FOUND | 404 | Ресурс не найден; также чужой заказ или позиция корзины при клиентском чтении/изменении. |
+        | PHONE_ALREADY_REGISTERED | 409 | Телефон уже занят при регистрации. |
+        | CART_EMPTY | 400 | Оформление пустой корзины. |
+        | CART_PLACE_CONFLICT | 409 | Добавление блюда другой точки в непустую корзину. |
+        | ITEM_UNAVAILABLE | 409 | Добавление архивного/недоступного блюда или недоступного модификатора; при оформлении — отсутствующий, недоступный или не принадлежащий точке/блюду состав. |
+        | CART_QUANTITY_LIMIT_EXCEEDED | 409 | Количество после объединения позиций корзины больше 2147483647. |
+        | PLACE_NOT_ACCEPTING_ORDERS | 409 | Оформление заказа при неподходящем статусе точки или вне интервала приёма. |
+        | ORDER_AMOUNT_LIMIT_EXCEEDED | 409 | При оформлении subtotal позиции или total_amount превышает 99999999.99. |
+        | ORDER_STATUS_TRANSITION_NOT_ALLOWED | 409 | Пропуск этапа, обратный переход, повтор статуса или переход из финального статуса заказа. |
+        | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
+        | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
+        | INTERNAL_ERROR | 5xx | Внутренняя ошибка сервера. |
+
+        Для 400 используется VALIDATION_ERROR, кроме явно указанного CART_EMPTY.
+        Для 409 выбирается код соответствующего условия. Если одновременно нарушено
+        несколько независимых условий, допускается любой из применимых кодов.
+        Несуществующий модификатор при добавлении — RESOURCE_NOT_FOUND (404),
+        а уже удалённый модификатор в оформляемой корзине — ITEM_UNAVAILABLE (409).
+      enum:
+        - VALIDATION_ERROR
+        - AUTHENTICATION_FAILED
+        - ACCESS_DENIED
+        - RESOURCE_NOT_FOUND
+        - PHONE_ALREADY_REGISTERED
+        - CART_EMPTY
+        - CART_PLACE_CONFLICT
+        - ITEM_UNAVAILABLE
+        - CART_QUANTITY_LIMIT_EXCEEDED
+        - PLACE_NOT_ACCEPTING_ORDERS
+        - ORDER_AMOUNT_LIMIT_EXCEEDED
+        - ORDER_STATUS_TRANSITION_NOT_ALLOWED
+        - CANCELLATION_NOT_ALLOWED
+        - PLACE_PAUSE_NOT_ALLOWED
+        - INTERNAL_ERROR
     ErrorResponse:
       type: object
-      description: Унифицированное тело ответа при ошибках 4xx/5xx.
+      description: |
+        Унифицированное тело ответа при ошибках 4xx/5xx. `code` — стабильная причина
+        из ErrorCode; `status` — HTTP-статус, `error` — его название.
+        `message` предназначен для человека и может меняться без изменения `code`.
       required:
         - timestamp
         - status
         - error
+        - code
         - message
         - path
       properties:
@@ -128,9 +179,18 @@ components:
         error:
           type: string
           example: Conflict
+        code:
+          $ref: '#/components/schemas/ErrorCode'
         message:
           type: string
           example: Невозможно перевести заказ из статуса COMPLETED в COOKING
         path:
           type: string
           example: /api/v1/kitchen/orders/105/status
+      example:
+        timestamp: '2026-10-19T14:32:00Z'
+        status: 409
+        error: Conflict
+        code: ORDER_STATUS_TRANSITION_NOT_ALLOWED
+        message: Невозможно перевести заказ из статуса COMPLETED в COOKING
+        path: /api/v1/kitchen/orders/105/status

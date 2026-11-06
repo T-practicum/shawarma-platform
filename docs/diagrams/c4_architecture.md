@@ -1,4 +1,5 @@
-**Версия документа:** 1.0 (02.11.2026) 
+# Архитектура платформы (C4)
+
 ```mermaid
 flowchart TD
     %% Стилизация под стандарт C4 Model
@@ -34,3 +35,4 @@ flowchart TD
 
     ClientModule -- "Чтение / Запись<br/>[JDBC/JPA]" --> DB
     BusinessModule -- "Чтение / Запись<br/>[JDBC/JPA]" --> DB
+```
