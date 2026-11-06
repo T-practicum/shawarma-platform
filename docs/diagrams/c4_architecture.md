@@ -33,6 +33,6 @@ flowchart TD
     Client -- "Оформляет заказы<br/>[HTTPS/REST]" --> ClientModule
     Staff -- "Управляет очередью и меню<br/>[HTTPS/REST]" --> BusinessModule
 
-    ClientModule -- "Чтение / Запись<br/>[JDBC/JPA]" --> DB
+    ClientModule -- "Создание / Чтение<br/>[JDBC/JPA]" --> DB
     BusinessModule -- "Чтение / Запись<br/>[JDBC/JPA]" --> DB
 ```
