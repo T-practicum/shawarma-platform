@@ -14,7 +14,7 @@ info:
     К2 читает очередь из `orders` и `order_items` и обновляет заказ в БД;
     К1 читает его состояние оттуда же.
     Взаимодействие — только через БД, без межконтурных вызовов, HTTP-операций,
-    callback и событий (см. `03_C4_model.md` и `03_sequence.md`).
+    callback и событий (см. `../diagrams/c4_architecture.md` и `../diagrams/order_sequence.md`).
 
     ## Аутентификация
     Сотрудники хранятся в `employees` отдельно от клиентов (`users`),

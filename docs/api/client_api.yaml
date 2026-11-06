@@ -24,7 +24,7 @@ info:
     К1 создает `orders` и `order_items`, К2 читает очередь и обновляет заказ,
     К1 читает его состояние при `GET /orders/{orderId}`.
     Взаимодействие — только через БД, без межконтурных вызовов, HTTP-эндпоинтов,
-    callback и событий (см. `03_C4_model.md` и `03_sequence.md`).
+    callback и событий (см. `../diagrams/c4_architecture.md` и `../diagrams/order_sequence.md`).
 servers:
   - url: http://localhost:8080/api/v1
     description: Локальная разработка
