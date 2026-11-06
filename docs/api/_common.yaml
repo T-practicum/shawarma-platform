@@ -1,0 +1,124 @@
+openapi: 3.0.3
+info:
+  title: Shawarma Platform — общие компоненты контракта
+  version: 1.0.0
+  description: |
+    Общие перечисления (enums) и единая схема ошибки, разделяемые спецификациями
+    Клиентского контура (client_api.yaml) и Бизнес-контура (backend_api.yaml).
+
+    Файл не является самостоятельной спецификацией REST API и подключается через $ref
+    из обоих контрактов. Перечисления обязаны совпадать со значениями в миграциях
+    Liquibase (src/main/resources/db/changelog).
+paths: {}
+components:
+  schemas:
+    # ---------- Статусы и типы заказа ----------
+    OrderStatus:
+      type: string
+      enum:
+        - CREATED
+        - ACCEPTED
+        - COOKING
+        - READY
+        - COMPLETED
+        - CANCELLED
+      description: |
+        Статус заказа.
+        - CREATED — сформирован клиентом, ожидает оплаты (в MVP не используется, резерв под интеграцию шлюза);
+        - ACCEPTED — начальный статус в текущем MVP: заказ создан в общей БД и виден в очереди кухни, оплата на кассе при получении;
+        - COOKING — готовится поваром;
+        - READY — готов, клиент уведомлён;
+        - COMPLETED — выдан клиенту (финальный успешный);
+        - CANCELLED — отменён (финальный неуспешный).
+    CancellationReason:
+      type: string
+      enum:
+        - OUT_OF_STOCK
+        - KITCHEN_OVERLOADED
+        - TECHNICAL_FAILURE
+        - CLIENT_CANCELLED
+        - CLIENT_NO_SHOW
+      description: Причина отмены заказа.
+    OrderType:
+      type: string
+      enum:
+        - PICKUP
+      description: Тип заказа. В MVP поддерживается строго самовывоз (PICKUP) со значением по умолчанию.
+    # ---------- Статусы точки и меню ----------
+    PlaceStatus:
+      type: string
+      enum:
+        - OPEN
+        - PAUSED
+        - CLOSING_SOON
+        - CLOSED
+      description: Статус работы точки питания.
+    MenuCategory:
+      type: string
+      enum:
+        - SHAWARMA
+        - DRINKS
+        - SNACKS
+      description: Категория блюда.
+    ModifierType:
+      type: string
+      enum:
+        - ADDON
+        - EXCLUSION
+      description: |
+        Тип модификатора:
+        - ADDON — платная добавка (цена >= 0);
+        - EXCLUSION — исключение ингредиента (цена всегда 0).
+    # ---------- Оплата ----------
+    PaymentStatus:
+      type: string
+      enum:
+        - PENDING
+        - SUCCEEDED
+        - FAILED
+        - REFUNDED
+      description: Статус платежа.
+    PaymentMethod:
+      type: string
+      enum:
+        - SBP
+        - CARD
+        - CASH
+      description: Способ оплаты.
+    # ---------- Персонал ----------
+    EmployeeRole:
+      type: string
+      enum:
+        - COOK
+        - MANAGER
+      description: |
+        Роль сотрудника:
+        - COOK — повар: очередь кухни, статусы приготовления, стоп-лист;
+        - MANAGER — менеджер: меню, график, пауза точки.
+    # ---------- Единый формат ошибки ----------
+    ErrorResponse:
+      type: object
+      description: Унифицированное тело ответа при ошибках 4xx/5xx.
+      required:
+        - timestamp
+        - status
+        - error
+        - message
+        - path
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-10-19T14:32:00Z'
+        status:
+          type: integer
+          example: 409
+        error:
+          type: string
+          example: Conflict
+        message:
+          type: string
+          example: Невозможно перевести заказ из статуса COMPLETED в COOKING
+        path:
+          type: string
+          example: /api/v1/kitchen/orders/105/status
