@@ -41,7 +41,7 @@ make test
 make run
 ```
 
-Команды вызывают `./gradlew build`, `./gradlew test` и `./gradlew bootRun`. В проекте есть тест `contextLoads`: он поднимает Spring-контекст и требует доступной PostgreSQL. Для тестов и `make run` передайте процессу Java переменные `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Spring Boot сам не читает Compose-файл `.env`. Подробности — в [документации SRE](docs/operations/README.md). Прямые команды Gradle Wrapper для macOS/Linux и Windows сохранены ниже; без Make используйте их.
+Команды вызывают `./gradlew build`, `./gradlew test` и `./gradlew bootRun`. Для тестов нужен работающий Docker с Linux-контейнерами: Testcontainers сам запускает PostgreSQL 17.11 и убирает контейнеры после прогона. Первому запуску нужен доступ к реестру образов; при недоступном Docker тесты с БД завершаются ошибкой. Для `make run` передайте `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Spring Boot сам не читает Compose-файл `.env`. Подробности — в [документации SRE](docs/operations/README.md). Прямые команды Gradle Wrapper для macOS/Linux и Windows сохранены ниже; без Make используйте их.
 
 **Контейнерный стенд:** нужны Docker Engine/Desktop с Compose v2.20+ и GNU Make. Он запускает **Java-приложение и PostgreSQL**. JDK 25 используется внутри этапа сборки Docker; для этого способа локальная JDK не требуется.
 
@@ -141,7 +141,7 @@ Linux/macOS:
 
 Логины сотрудников: `dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`. Телефон клиента: `+79000000001`. Общий пароль: `shawarma-dev` (в БД — BCrypt).
 
-Для `BusinessPersistenceTest` задайте `TEST_DATABASE_URL`, `TEST_DATABASE_USER` и при необходимости `TEST_DATABASE_PASSWORD` для отдельной пустой PostgreSQL 17. Запуск: `./gradlew test --tests 'shawarma.integration.BusinessPersistenceTest'` (Windows: `./gradlew.bat`). Тест сам применяет миграции и dev-данные; без `TEST_DATABASE_URL` пропускается.
+`BusinessPersistenceTest` сам применяет миграции и dev-данные в контейнере. Запуск: `./gradlew test --tests 'shawarma.integration.BusinessPersistenceTest'` (Windows: `./gradlew.bat`). Параметры подключения к БД задавать не нужно.
 
 ## Договорённости по Git (предложение)
 

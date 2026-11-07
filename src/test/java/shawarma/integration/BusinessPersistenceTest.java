@@ -16,18 +16,16 @@ import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.ClassLoaderResourceAccessor;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.liquibase.autoconfigure.LiquibaseAutoConfiguration;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.util.Assert;
 import shawarma.business.auth.domain.EmployeeRole;
 import shawarma.business.auth.persistence.EmployeeRepository;
 import shawarma.business.kitchen.persistence.KitchenOrderEntity;
@@ -40,6 +38,7 @@ import shawarma.business.place.persistence.PlaceRepository;
 import shawarma.shared.menu.ModifierType;
 import shawarma.shared.order.ModifierSnapshot;
 import shawarma.shared.order.OrderStatus;
+import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,8 +47,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DataJpaTest(showSql = false)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ImportAutoConfiguration(LiquibaseAutoConfiguration.class)
+@Import(PostgresTestConfiguration.class)
 @ActiveProfiles("persistence-test")
-@EnabledIfEnvironmentVariable(named = "TEST_DATABASE_URL", matches = "jdbc:postgresql:.*")
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 class BusinessPersistenceTest {
 
@@ -61,26 +60,7 @@ class BusinessPersistenceTest {
 	private final KitchenOrderItemRepository items;
 	private final EntityManager entityManager;
 	private final JdbcTemplate jdbc;
-
-	@DynamicPropertySource
-	static void testDatabase(DynamicPropertyRegistry properties) {
-		String url = System.getenv("TEST_DATABASE_URL");
-		String user = System.getenv("TEST_DATABASE_USER");
-		String password = System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", "");
-		Assert.hasText(url, "Задайте TEST_DATABASE_URL для отдельной тестовой БД");
-		Assert.hasText(user, "Задайте TEST_DATABASE_USER для отдельной тестовой БД");
-
-		// Настройки тестовой БД имеют приоритет над окружением приложения.
-		properties.add("spring.datasource.url", () -> url);
-		properties.add("spring.datasource.username", () -> user);
-		properties.add("spring.datasource.password", () -> password);
-		properties.add("spring.datasource.hikari.jdbc-url", () -> url);
-		properties.add("spring.datasource.hikari.username", () -> user);
-		properties.add("spring.datasource.hikari.password", () -> password);
-		properties.add("spring.liquibase.url", () -> url);
-		properties.add("spring.liquibase.user", () -> user);
-		properties.add("spring.liquibase.password", () -> password);
-	}
+	private final JdbcConnectionDetails connectionDetails;
 
 	@Test
 	void readsEmployeesPlacesAndFullMenu() {
@@ -187,8 +167,8 @@ class BusinessPersistenceTest {
 	@Test
 	void devFixturesRequireExplicitContextAndRunOnce() throws Exception {
 		String schema = "fixtures_" + UUID.randomUUID().toString().replace("-", "");
-		try (var connection = DriverManager.getConnection(System.getenv("TEST_DATABASE_URL"),
-				System.getenv("TEST_DATABASE_USER"), System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", ""));
+		try (var connection = DriverManager.getConnection(connectionDetails.getJdbcUrl(),
+				connectionDetails.getUsername(), connectionDetails.getPassword());
 			 var statement = connection.createStatement()) {
 			statement.execute("CREATE SCHEMA " + schema);
 			try {
