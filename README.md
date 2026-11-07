@@ -119,6 +119,8 @@ Linux/macOS:
 
 ## Запуск
 
+`bootRun` и тесты работают в UTC. Для прямого запуска из IDE или JAR задайте `-Duser.timezone=UTC`.
+
 Windows:
 
 ```powershell

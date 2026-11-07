@@ -1,0 +1,54 @@
+package shawarma.common.error;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+@RestControllerAdvice
+@RequiredArgsConstructor
+@Slf4j
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+	private final ErrorResponseFactory errors;
+
+	@ExceptionHandler(ApiException.class)
+	public ResponseEntity<ErrorResponse> handleApiException(ApiException exception, ServletWebRequest request) {
+		ErrorResponse body = errors.create(exception, request.getRequest().getRequestURI());
+		if (body.status() >= 500) {
+			log.error("Ошибка обработки запроса", exception);
+		}
+		return ResponseEntity.status(body.status()).contentType(MediaType.APPLICATION_JSON).body(body);
+	}
+
+	@Override
+	protected @Nullable ResponseEntity<Object> handleExceptionInternal(
+			Exception exception, @Nullable Object body, HttpHeaders headers,
+			HttpStatusCode status, WebRequest request) {
+		if (status.is5xxServerError()) {
+			log.error("Ошибка обработки запроса", exception);
+		}
+		ErrorResponse error = errors.create(status, ((ServletWebRequest) request).getRequest().getRequestURI());
+		HttpHeaders responseHeaders = new HttpHeaders();
+		responseHeaders.putAll(headers);
+		// Формат ошибок един для всех запросов, включая неподдерживаемый Accept.
+		responseHeaders.setContentType(MediaType.APPLICATION_JSON);
+		return super.handleExceptionInternal(exception, error, responseHeaders, status, request);
+	}
+
+	@ExceptionHandler(Exception.class)
+	public ResponseEntity<ErrorResponse> handleUnexpectedException(Exception exception, ServletWebRequest request) {
+		log.error("Ошибка обработки запроса", exception);
+		ErrorResponse body = errors.create(HttpStatus.INTERNAL_SERVER_ERROR, request.getRequest().getRequestURI());
+		return ResponseEntity.internalServerError().contentType(MediaType.APPLICATION_JSON).body(body);
+	}
+}
