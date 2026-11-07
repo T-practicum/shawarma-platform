@@ -5,6 +5,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.webmvc.error.ErrorController;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +30,10 @@ public class ApiErrorController implements ErrorController {
 			log.error("Ошибка обработки запроса", exception);
 		}
 		ErrorResponse body = errors.create(HttpStatusCode.valueOf(status), path);
-		return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body);
+		var response = ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
+		if (status == HttpStatus.UNAUTHORIZED.value()) {
+			response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+		}
+		return response.body(body);
 	}
 }

@@ -7,7 +7,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import shawarma.business.auth.persistence.EmployeeRepository;
 import shawarma.common.security.JwtTokenIssuer;
 
@@ -22,7 +21,6 @@ public class EmployeeLoginService {
 	private final PasswordEncoder passwords;
 	private final JwtTokenIssuer tokens;
 
-	@Transactional(readOnly = true)
 	public String login(String username, String password) {
 		var employee = employees.findByUsername(username).orElse(null);
 		String hash = employee == null ? DUMMY_HASH : employee.getPasswordHash();

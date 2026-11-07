@@ -46,7 +46,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 		if (body.status() >= 500) {
 			log.error("Ошибка обработки запроса", exception);
 		}
-		return ResponseEntity.status(body.status()).contentType(MediaType.APPLICATION_JSON).body(body);
+		var response = ResponseEntity.status(body.status()).contentType(MediaType.APPLICATION_JSON);
+		if (body.status() == HttpStatus.UNAUTHORIZED.value()) {
+			response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+		}
+		return response.body(body);
 	}
 
 	@Override
@@ -61,6 +65,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 		responseHeaders.putAll(headers);
 		// Формат ошибок един для всех запросов, включая неподдерживаемый Accept.
 		responseHeaders.setContentType(MediaType.APPLICATION_JSON);
+		if (status.value() == HttpStatus.UNAUTHORIZED.value() && responseHeaders.getFirst(HttpHeaders.WWW_AUTHENTICATE) == null) {
+			responseHeaders.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+		}
 		return super.handleExceptionInternal(exception, error, responseHeaders, status, request);
 	}
 

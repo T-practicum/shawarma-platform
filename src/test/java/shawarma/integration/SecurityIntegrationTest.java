@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import lombok.RequiredArgsConstructor;
@@ -28,13 +29,17 @@ import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -54,6 +59,10 @@ import shawarma.common.security.JwtTokenIssuer;
 import shawarma.support.PostgresTestConfiguration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -80,6 +89,22 @@ class SecurityIntegrationTest {
 	@Autowired private JdbcClient jdbc;
 	@Autowired private JwtDecoder decoder;
 	@Autowired private JwtTokenIssuer tokens;
+	@Autowired private HikariDataSource dataSource;
+	@MockitoSpyBean private PasswordEncoder passwords;
+
+	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	void passwordCheckDoesNotHoldTransactionOrDatabaseConnection() throws Exception {
+		doAnswer(invocation -> {
+			assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+			assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero();
+			return invocation.callRealMethod();
+		}).when(passwords).matches(any(), any());
+
+		login("dev_vuz_cook", "shawarma-dev");
+		error(loginRequest("missing", "shawarma-dev"), 401);
+		verify(passwords, times(2)).matches(any(), any());
+	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"dev_vuz_cook", "dev_vuz_manager"})

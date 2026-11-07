@@ -109,6 +109,24 @@ class ApiExceptionHandlerTest {
 	}
 
 	@ParameterizedTest
+	@MethodSource("unauthorizedRequests")
+	void unauthorizedResponsesIncludeBearerChallenge(MockHttpServletRequestBuilder request, String path) throws Exception {
+		assertError(request, 401, ErrorCode.AUTHENTICATION_FAILED, path)
+				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+	}
+
+	static Stream<Arguments> unauthorizedRequests() {
+		return Stream.of(
+				Arguments.of(get("/probe/scenario/AUTHENTICATION_FAILED"), "/probe/scenario/AUTHENTICATION_FAILED"),
+				Arguments.of(get("/probe/unauthorized"), "/probe/unauthorized"),
+				Arguments.of(get("/error").with(request -> {
+					request.setDispatcherType(DispatcherType.ERROR);
+					return request;
+				}).requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 401)
+						.requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/original"), "/original"));
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = {"/probe/bug/argument", "/probe/bug/database", "/probe/invalid-return"})
 	void programmingErrorsRemainInternal(String path) throws Exception {
 		assertError(get(path), 500, ErrorCode.INTERNAL_ERROR, path)
@@ -193,6 +211,11 @@ class ApiExceptionHandlerTest {
 		@GetMapping("/unavailable")
 		void unavailable() {
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "private details");
+		}
+
+		@GetMapping("/unauthorized")
+		void unauthorized() {
+			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "private details");
 		}
 	}
 
