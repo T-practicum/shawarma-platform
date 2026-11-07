@@ -202,6 +202,21 @@ class SecurityIntegrationTest {
 	}
 
 	@Test
+	void managedMenuRequiresManagerOfOwnPlace() throws Exception {
+		Long own = placeId("dev_vuz");
+		var path = "/api/v1/business/places/{id}/menu";
+		String manager = login("dev_vuz_manager", "shawarma-dev");
+		String cook = login("dev_vuz_cook", "shawarma-dev");
+		String customer = tokens.issue("customer", Map.of("user_id", 7L, "name", "Клиент", "role", "ROLE_CUSTOMER"));
+		mvc.perform(bearer(get(path, own), manager)).andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].place_id").value(own));
+		error(get(path, own), 401);
+		error(bearer(get(path, own), "broken"), 401);
+		error(bearer(get(path, own), cook), 403);
+		error(bearer(get(path, own), customer), 403);
+	}
+
+	@Test
 	void methodSecurityDistinguishesAnonymousAndForbiddenRequests() throws Exception {
 		String place = placeId("dev_vuz").toString();
 		// URL публичный: отказ здесь должен дать именно @PreAuthorize сервиса.
@@ -314,9 +329,6 @@ class SecurityIntegrationTest {
 
 		@PostMapping("/api/v1/business/places/{placeId}/stop-list")
 		void stopList(@PathVariable long placeId) { scenarios.kitchen(placeId); }
-
-		@GetMapping("/api/v1/business/places/{placeId}/menu")
-		void menu(@PathVariable long placeId) { scenarios.manager(placeId); }
 
 		@PatchMapping("/api/v1/kitchen/orders/{orderId}/status")
 		void order(@PathVariable long orderId) { scenarios.order(orderId); }
