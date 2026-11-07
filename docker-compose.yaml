@@ -25,6 +25,7 @@ services:
     environment:
       # db — имя сервиса во внутренней сети; localhost указывал бы на сам app.
       DB_HOST: db
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-shawarma}
       DB_USER: ${DB_USER:-shawarma}

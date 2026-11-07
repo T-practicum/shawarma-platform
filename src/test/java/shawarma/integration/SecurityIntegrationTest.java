@@ -1,0 +1,342 @@
+package shawarma.integration;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
+import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
+import shawarma.business.auth.application.PlaceAccessGuard;
+import shawarma.business.auth.persistence.EmployeeRepository;
+import shawarma.business.auth.security.EmployeePrincipal;
+import shawarma.common.error.ApiException;
+import shawarma.common.error.ErrorCode;
+import shawarma.common.security.JwtClaims;
+import shawarma.common.security.JwtPrincipalConverter;
+import shawarma.common.security.JwtTokenIssuer;
+import shawarma.support.PostgresTestConfiguration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles({"persistence-test", "security-test"})
+@Import({PostgresTestConfiguration.class, SecurityIntegrationTest.ProbeController.class,
+		SecurityIntegrationTest.ProtectedScenarios.class, SecurityIntegrationTest.TestSecurityConfiguration.class})
+@Transactional
+class SecurityIntegrationTest {
+
+	private static final Instant NOW = Instant.parse("2026-11-07T12:00:00Z");
+	private static final String LOGIN = "/api/v1/business/auth/login";
+
+	@Autowired private MockMvc mvc;
+	@Autowired private ObjectMapper json;
+	@Autowired private EmployeeRepository employees;
+	@Autowired private JdbcClient jdbc;
+	@Autowired private JwtDecoder decoder;
+	@Autowired private JwtTokenIssuer tokens;
+
+	@ParameterizedTest
+	@ValueSource(strings = {"dev_vuz_cook", "dev_vuz_manager"})
+	void loginIssuesContractClaimsAndAuthenticatesEmployee(String username) throws Exception {
+		var employee = employees.findByUsername(username).orElseThrow();
+		String token = login(username, "shawarma-dev");
+		Jwt jwt = decoder.decode(token);
+		assertThat(jwt.getClaims()).containsExactlyInAnyOrderEntriesOf(Map.of(
+				"sub", username, "employee_id", employee.getId(), "role", employee.getRole().name(),
+				"place_id", employee.getPlaceId(), "full_name", employee.getFullName(),
+				"iat", NOW, "exp", NOW.plusSeconds(3600)));
+		mvc.perform(bearer(get("/api/v1/kitchen/orders").param("place_id", employee.getPlaceId().toString()), token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.employeeId").value(employee.getId()))
+				.andExpect(jsonPath("$.role").value(employee.getRole().name()))
+				.andExpect(jsonPath("$.placeId").value(employee.getPlaceId()))
+				.andExpect(jsonPath("$.fullName").value(employee.getFullName()));
+	}
+
+	@Test
+	void rejectedCredentialsAndInactiveEmployeeHaveTheSameResponse() throws Exception {
+		String expected = error(loginRequest("missing", "shawarma-dev"), 401).andReturn().getResponse().getContentAsString();
+		for (String password : List.of("wrong", " shawarma-dev ", "я".repeat(40))) {
+			assertThat(error(loginRequest("dev_vuz_cook", password), 401).andReturn().getResponse().getContentAsString())
+					.isEqualTo(expected);
+		}
+		jdbc.sql("UPDATE employees SET is_active = false WHERE username = 'dev_vuz_manager'").update();
+		assertThat(error(loginRequest("dev_vuz_manager", "shawarma-dev"), 401).andReturn().getResponse().getContentAsString())
+				.isEqualTo(expected);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{", "{}", "{\"username\":\"\",\"password\":\"x\"}",
+			"{\"username\":\"dev_vuz_cook\",\"password\":\"\"}"})
+	void invalidLoginBodyUsesValidationError(String body) throws Exception {
+		error(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(body), 400);
+	}
+
+	@Test
+	void publicRoutesAndHealthWorkWithoutToken() throws Exception {
+		for (String path : List.of("/api/v1/business/places", "/api/v1/business/places/1",
+				"/api/v1/places/1/menu", "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness")) {
+			mvc.perform(get(path)).andExpect(status().isOk());
+		}
+		for (String path : List.of("/api/v1/auth/login", "/api/v1/auth/register")) {
+			mvc.perform(post(path)).andExpect(status().isOk());
+		}
+		error(get("/error").with(request -> {
+			request.setDispatcherType(DispatcherType.ERROR);
+			return request;
+		})
+				.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+				.requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/missing"), 404);
+	}
+
+	@Test
+	void bearerIsRequiredAndSessionsDoNotAuthenticateFollowingRequests() throws Exception {
+		String path = "/api/v1/kitchen/orders";
+		error(get(path).accept(MediaType.APPLICATION_XML), 401).andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+		error(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer broken"), 401);
+		var response = mvc.perform(bearer(get(path).param("place_id", placeId("dev_vuz").toString()),
+				login("dev_vuz_cook", "shawarma-dev"))).andExpect(status().isOk()).andReturn();
+		assertThat(response.getRequest().getSession(false)).isNull();
+		error(get(path), 401);
+	}
+
+	@Test
+	void invalidEmployeeClaimsUseAuthenticationError() throws Exception {
+		for (String role : List.of("ADMIN", "COOK")) {
+			String token = tokens.issue("cook", Map.of("role", role));
+			error(bearer(kitchenRequest(), token), 401);
+		}
+	}
+
+	@Test
+	void roleAndPlaceChecksProtectPathQueryAndDatabaseResource() throws Exception {
+		String cook = login("dev_vuz_cook", "shawarma-dev");
+		String manager = login("dev_vuz_manager", "shawarma-dev");
+		Long own = placeId("dev_vuz");
+		Long foreign = placeId("dev_hub");
+		mvc.perform(bearer(post("/api/v1/business/places/{id}/stop-list", own), cook)).andExpect(status().isOk());
+		error(bearer(post("/api/v1/business/places/{id}/stop-list", foreign), cook), 403);
+		error(bearer(get("/api/v1/kitchen/orders").param("place_id", foreign.toString()), cook), 403);
+		error(bearer(post("/api/v1/business/places/{id}/pause", own), cook), 403);
+		mvc.perform(bearer(post("/api/v1/business/places/{id}/pause", own), manager)).andExpect(status().isOk());
+		error(bearer(get("/api/v1/business/places/{id}/menu", foreign), manager), 403);
+		long foreignOrder = jdbc.sql("SELECT id FROM orders WHERE place_id = :place").param("place", foreign).query(Long.class).single();
+		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", foreignOrder), cook), 403);
+		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", Long.MAX_VALUE), cook), 404);
+	}
+
+	@Test
+	void methodSecurityDistinguishesAnonymousAndForbiddenRequests() throws Exception {
+		String place = placeId("dev_vuz").toString();
+		// URL публичный: отказ здесь должен дать именно @PreAuthorize сервиса.
+		error(get("/api/v1/business/places").param("managerOnly", place).accept(MediaType.APPLICATION_XML), 401)
+				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+		error(bearer(get("/api/v1/business/places").param("managerOnly", place), login("dev_vuz_cook", "shawarma-dev")), 403)
+				.andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
+		mvc.perform(bearer(get("/api/v1/business/places").param("managerOnly", place), login("dev_vuz_manager", "shawarma-dev")))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void customerConverterKeepsCustomerAndEmployeeIdentitiesSeparate() throws Exception {
+		String customer = tokens.issue("customer", Map.of("user_id", 7L, "name", "Клиент", "role", "ROLE_CUSTOMER"));
+		mvc.perform(bearer(get("/api/v1/cart"), customer)).andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(7));
+		error(bearer(kitchenRequest(), customer), 403);
+		error(bearer(get("/api/v1/cart"), login("dev_vuz_cook", "shawarma-dev")), 403);
+		String confused = tokens.issue("customer", Map.of("employee_id", 7L, "name", "Клиент", "role", "ROLE_CUSTOMER"));
+		error(bearer(get("/api/v1/cart"), confused), 401);
+	}
+
+	@Test
+	void remainingRoutesUseExactMethodAndRoleAndUnknownRoutesAreClosed() throws Exception {
+		String manager = login("dev_vuz_manager", "shawarma-dev");
+		String cook = login("dev_vuz_cook", "shawarma-dev");
+		String customer = tokens.issue("customer", Map.of("user_id", 7L, "name", "Клиент", "role", "ROLE_CUSTOMER"));
+		List<String> managerRoutes = List.of("POST /api/v1/business/places/1/resume", "POST /api/v1/business/places/1/menu",
+				"PATCH /api/v1/business/places/1/menu/2", "POST /api/v1/business/places/1/menu/2/modifiers",
+				"PATCH /api/v1/business/places/1/menu/2/modifiers/3", "DELETE /api/v1/business/places/1/menu/2/modifiers/3");
+		List<String> customerRoutes = List.of("DELETE /api/v1/cart", "POST /api/v1/cart/items", "PATCH /api/v1/cart/items/1",
+				"DELETE /api/v1/cart/items/1", "POST /api/v1/orders", "GET /api/v1/orders/active",
+				"GET /api/v1/orders/latest", "GET /api/v1/orders/1");
+		for (var routes : List.of(managerRoutes, customerRoutes)) {
+			for (String route : routes) {
+				String[] parts = route.split(" ");
+				HttpMethod method = HttpMethod.valueOf(parts[0]);
+				String allowed = routes == managerRoutes ? manager : customer;
+				String denied = routes == managerRoutes ? customer : manager;
+				mvc.perform(bearer(request(method, parts[1]), allowed)).andExpect(status().isOk());
+				error(bearer(request(method, parts[1]), denied), 403);
+				error(bearer(request(method, parts[1]), cook), 403);
+				error(request(method, parts[1]), 401);
+			}
+		}
+		error(bearer(post("/api/v1/business/places"), manager), 403);
+		error(bearer(get("/api/v1/not-in-contract"), manager), 403);
+	}
+
+	private String login(String username, String password) throws Exception {
+		var result = mvc.perform(loginRequest(username, password)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.token_type").value("Bearer")).andExpect(jsonPath("$.expires_in").value(3600))
+				.andReturn();
+		var body = json.readTree(result.getResponse().getContentAsString());
+		assertThat(body.size()).isEqualTo(3);
+		return body.get("access_token").asString();
+	}
+
+	private MockHttpServletRequestBuilder loginRequest(String username, String password) {
+		return post(LOGIN).contentType(MediaType.APPLICATION_JSON)
+				.content(json.writeValueAsString(Map.of("username", username, "password", password)));
+	}
+
+	private MockHttpServletRequestBuilder kitchenRequest() {
+		return get("/api/v1/kitchen/orders").param("place_id", placeId("dev_vuz").toString());
+	}
+
+	private Long placeId(String prefix) {
+		return employees.findByUsername(prefix + "_cook").orElseThrow().getPlaceId();
+	}
+
+	private MockHttpServletRequestBuilder bearer(MockHttpServletRequestBuilder request, String token) {
+		return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+	}
+
+	private ResultActions error(MockHttpServletRequestBuilder request, int status) throws Exception {
+		String code = switch (status) {
+			case 400 -> "VALIDATION_ERROR";
+			case 401 -> "AUTHENTICATION_FAILED";
+			case 403 -> "ACCESS_DENIED";
+			case 404 -> "RESOURCE_NOT_FOUND";
+			default -> throw new IllegalArgumentException();
+		};
+		return mvc.perform(request).andExpect(status().is(status)).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+				.andExpect(jsonPath("$.timestamp").value(NOW.toString())).andExpect(jsonPath("$.status").value(status))
+				.andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.path").isString())
+				.andExpect(jsonPath("$.error").isString()).andExpect(jsonPath("$.message").isString());
+	}
+
+	// Контроллеры и клиентский principal существуют только в этом тесте.
+	@RestController
+	@RequiredArgsConstructor
+	static class ProbeController {
+		private final ProtectedScenarios scenarios;
+
+		// Для маршрутов без бизнес-обработчика проверяем только прохождение фильтров.
+		@RequestMapping("/api/v1/**")
+		Map<String, Object> allowedRoute() { return Map.of(); }
+
+		@GetMapping(value = "/api/v1/business/places", params = "managerOnly")
+		Map<String, Object> methodSecurity(@RequestParam long managerOnly) {
+			scenarios.manager(managerOnly);
+			return Map.of();
+		}
+
+		@GetMapping("/api/v1/kitchen/orders")
+		EmployeePrincipal kitchen(@RequestParam("place_id") long placeId, @AuthenticationPrincipal EmployeePrincipal employee) {
+			scenarios.kitchen(placeId);
+			return employee;
+		}
+
+		@PostMapping("/api/v1/business/places/{placeId}/stop-list")
+		void stopList(@PathVariable long placeId) { scenarios.kitchen(placeId); }
+
+		@PostMapping("/api/v1/business/places/{placeId}/pause")
+		void pause(@PathVariable long placeId) { scenarios.manager(placeId); }
+
+		@GetMapping("/api/v1/business/places/{placeId}/menu")
+		void menu(@PathVariable long placeId) { scenarios.manager(placeId); }
+
+		@PatchMapping("/api/v1/kitchen/orders/{orderId}/status")
+		void order(@PathVariable long orderId) { scenarios.order(orderId); }
+
+		@GetMapping("/api/v1/cart")
+		TestCustomerPrincipal cart(@AuthenticationPrincipal TestCustomerPrincipal customer) { return customer; }
+	}
+
+	@RequiredArgsConstructor
+	static class ProtectedScenarios {
+		private final PlaceAccessGuard guard;
+		private final JdbcClient jdbc;
+
+		@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
+		public void kitchen(long placeId) { guard.checkAccess(placeId); }
+
+		@PreAuthorize("hasRole('MANAGER')")
+		public void manager(long placeId) { guard.checkAccess(placeId); }
+
+		@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
+		public void order(long orderId) {
+			long placeId = jdbc.sql("SELECT place_id FROM orders WHERE id = :id").param("id", orderId)
+					.query(Long.class).optional().orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден"));
+			guard.checkAccess(placeId);
+		}
+	}
+
+	record TestCustomerPrincipal(long userId, String name) { }
+
+	@TestConfiguration(proxyBeanMethods = false)
+	static class TestSecurityConfiguration {
+		@Bean
+		@Primary
+		Clock testClock() { return Clock.fixed(NOW, ZoneOffset.UTC); }
+
+		@Bean
+		JwtPrincipalConverter customerConverter() {
+			return new JwtPrincipalConverter() {
+				@Override
+				public Set<String> roles() { return Set.of("ROLE_CUSTOMER"); }
+
+				@Override
+				public AbstractAuthenticationToken convert(Jwt jwt) {
+					var principal = new TestCustomerPrincipal(JwtClaims.requiredId(jwt, "user_id"), JwtClaims.requiredText(jwt, "name"));
+					return UsernamePasswordAuthenticationToken.authenticated(principal, null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
+				}
+			};
+		}
+	}
+}

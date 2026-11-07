@@ -8,6 +8,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationTrustResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -20,6 +25,20 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
 	private final ErrorResponseFactory errors;
+	private final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
+
+	@ExceptionHandler({AuthenticationException.class, AccessDeniedException.class})
+	public ResponseEntity<ErrorResponse> handleSecurityException(Exception exception, ServletWebRequest request) {
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		// Отказ @PreAuthorize у анонимного пользователя тоже означает 401.
+		HttpStatus status = exception instanceof AuthenticationException || !trustResolver.isAuthenticated(authentication)
+				? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
+		var response = ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
+		if (status == HttpStatus.UNAUTHORIZED) {
+			response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+		}
+		return response.body(errors.create(status, request.getRequest().getRequestURI()));
+	}
 
 	@ExceptionHandler(ApiException.class)
 	public ResponseEntity<ErrorResponse> handleApiException(ApiException exception, ServletWebRequest request) {

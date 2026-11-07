@@ -1,0 +1,64 @@
+package shawarma.common.security;
+
+import java.util.List;
+import jakarta.servlet.DispatcherType;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+
+/** Настраивает Bearer JWT и доступ по HTTP-методу, маршруту и роли. */
+@Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
+public class SecurityConfiguration {
+
+	@Bean
+	SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorHandler errors,
+			List<JwtPrincipalConverter> converters) throws Exception {
+		return http
+				.csrf(AbstractHttpConfigurer::disable)
+				.formLogin(AbstractHttpConfigurer::disable)
+				.httpBasic(AbstractHttpConfigurer::disable)
+				.logout(AbstractHttpConfigurer::disable)
+				.requestCache(AbstractHttpConfigurer::disable)
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.exceptionHandling(handler -> handler.authenticationEntryPoint(errors).accessDeniedHandler(errors))
+				.oauth2ResourceServer(server -> server
+						.authenticationEntryPoint(errors)
+						.accessDeniedHandler(errors)
+						.jwt(jwt -> jwt.jwtAuthenticationConverter(new JwtAuthenticationConverter(converters))))
+				.authorizeHttpRequests(access -> access
+						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/v1/business/auth/login",
+								"/api/v1/auth/login", "/api/v1/auth/register").permitAll()
+						.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
+								"/actuator/health/readiness", "/api/v1/business/places",
+								"/api/v1/business/places/{placeId}", "/api/v1/places/{placeId}/menu").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/v1/kitchen/orders").hasAnyRole("COOK", "MANAGER")
+						.requestMatchers(HttpMethod.PATCH, "/api/v1/kitchen/orders/{orderId}/status")
+								.hasAnyRole("COOK", "MANAGER")
+						.requestMatchers(HttpMethod.POST, "/api/v1/business/places/{placeId}/stop-list")
+								.hasAnyRole("COOK", "MANAGER")
+						.requestMatchers(HttpMethod.POST, "/api/v1/business/places/{placeId}/pause",
+								"/api/v1/business/places/{placeId}/resume", "/api/v1/business/places/{placeId}/menu",
+								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers").hasRole("MANAGER")
+						.requestMatchers(HttpMethod.GET, "/api/v1/business/places/{placeId}/menu").hasRole("MANAGER")
+						.requestMatchers(HttpMethod.PATCH, "/api/v1/business/places/{placeId}/menu/{itemId}",
+								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
+						.requestMatchers(HttpMethod.DELETE,
+								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
+						.requestMatchers(HttpMethod.GET, "/api/v1/cart", "/api/v1/orders/active",
+								"/api/v1/orders/latest", "/api/v1/orders/{orderId}").hasAuthority("ROLE_CUSTOMER")
+						.requestMatchers(HttpMethod.POST, "/api/v1/cart/items", "/api/v1/orders").hasAuthority("ROLE_CUSTOMER")
+						.requestMatchers(HttpMethod.PATCH, "/api/v1/cart/items/{itemId}").hasAuthority("ROLE_CUSTOMER")
+						.requestMatchers(HttpMethod.DELETE, "/api/v1/cart", "/api/v1/cart/items/{itemId}")
+								.hasAuthority("ROLE_CUSTOMER")
+						.anyRequest().denyAll())
+				.build();
+	}
+}

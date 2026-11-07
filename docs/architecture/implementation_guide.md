@@ -33,18 +33,35 @@
 
 ## Безопасность
 
+Пароли для BCrypt ограничены 72 байтами UTF-8 после декодирования JSON. Пароль не обрезаем и не нормализуем, пробелы сохраняем. При создании паролей сотрудников лимит проверяем до хеширования; при регистрации клиентов дополнительно требуется минимум 8 символов. Нарушение длины при регистрации - `400 VALIDATION_ERROR`, превышение 72 байт при входе клиента или сотрудника - `401 AUTHENTICATION_FAILED`. `maxLength` в OpenAPI считает символы; байтовый лимит проверяем отдельно.
+
+Пустой пароль при входе клиента или сотрудника возвращает `400 VALIDATION_ERROR`. В DTO входа проверяем его через `@NotEmpty`, до проверки учётных данных.
+
 ### JWT и пользователи
 
 Модуль `customer/auth` работает с клиентами из таблицы `users`, а `business/auth` — с сотрудниками из `employees`.
 
-| Тип | Расположение | Spring authority |
-|---|---|---|
-| `CustomerPrincipal(userId, name)` | `customer/auth/security` | `ROLE_CUSTOMER` |
-| `EmployeePrincipal(employeeId, role, placeId, fullName)`; роль — `EmployeeRole` | `business/auth/security` | `ROLE_COOK` или `ROLE_MANAGER` |
+| Тип | Расположение | `role` в JWT | Spring authority |
+|---|---|---|---|
+| `CustomerPrincipal(userId, name)` | `customer/auth/security` | `ROLE_CUSTOMER` | `ROLE_CUSTOMER` |
+| `EmployeePrincipal(employeeId, role, placeId, fullName)`; роль - `EmployeeRole` | `business/auth/security` | `COOK` или `MANAGER` | `ROLE_COOK` или `ROLE_MANAGER` |
 
 В `common/security` находятся проверка подписи и срока JWT, а также интерфейс преобразования проверенных claims в principal. Реализации находятся в `auth/security` каждой части приложения, чтобы `common` не импортировал К1/К2.
 
 Реализации проверяют набор claims и роль. ID клиента и сотрудника не взаимозаменяемы; роли `COOK`/`MANAGER` преобразуются в `ROLE_COOK`/`ROLE_MANAGER`.
+
+В клиентском JWT префикс уже входит в значение `ROLE_CUSTOMER`. Вариант `CUSTOMER` не поддерживается и возвращает `401 AUTHENTICATION_FAILED`; добавлять второй префикс при создании authority не нужно.
+
+JWT подписываются HS256. `JWT_SECRET` обязателен: Base64 от не менее 32 случайных байт, без ключа по умолчанию. `JwtTokenIssuer.issue(subject, claims)` добавляет `sub`, `iat` и `exp` со сроком 3600 секунд. Выдача и проверка используют `Clock`; при `now >= exp` токен уже недействителен. Отключение сотрудника запрещает новый вход, но ранее выданный токен действует до `exp`.
+
+Для подключения К1 нужен Spring-компонент `JwtPrincipalConverter`: `roles()` возвращает `Set.of("ROLE_CUSTOMER")`, а `convert(Jwt)` проверяет `user_id` и `name` через `JwtClaims`, создаёт `CustomerPrincipal` и возвращает `UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities)` с единственной authority `ROLE_CUSTOMER`. В конвертер попадает JWT с уже проверенными подписью и сроком. Неизвестные роли и некорректные claims дают `401`. Регистрация и вход клиента остаются в `customer/auth`.
+
+Примеры содержимого JWT (временные метки добавляет `JwtTokenIssuer`):
+
+```json
+{"sub":"dev_vuz_cook","employee_id":1,"role":"COOK","place_id":1,"full_name":"Повар"}
+{"sub":"+79991234567","user_id":7,"role":"ROLE_CUSTOMER","name":"Клиент"}
+```
 
 ### Проверка доступа
 
@@ -64,6 +81,8 @@
 | Входы и регистрация | Публичный |
 
 Закрытые операции требуют JWT, проверки роли и принадлежности ресурса. Ошибки фильтров и method security используют общий `ErrorResponse`.
+
+В сценарии К2 вызываем `placeAccessGuard.checkAccess(placeId)` для точки запроса, затем `checkAccess(resource.getPlaceId())` для загруженного ресурса. Загрузкой и проверкой существования занимается модуль ресурса; auth не зависит от его репозитория. HTTP-правила уже заданы по контрактам, остальные маршруты закрыты. При добавлении контроллера обязательно подключаем проверки сервиса: один маршрут не проверяет принадлежность точки.
 
 Тесты покрывают оба вида JWT, чужие ресурсы, публичный каталог и различие прав `COOK`/`MANAGER`.
 

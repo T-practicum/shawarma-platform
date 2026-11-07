@@ -47,7 +47,7 @@ make run
 
 ```bash
 make init
-# Задайте DB_PASSWORD в созданном .env.
+# Задайте DB_PASSWORD и JWT_SECRET в созданном .env.
 make check
 make up
 ```
@@ -57,6 +57,8 @@ Readiness доступна на `http://localhost:8080/actuator/health/readiness
 Java из IDE и Java в контейнере по умолчанию используют порт 8080. Перед отдельным запуском Java остановите контейнер `app` или измените его `APP_PORT` в `.env`. Для `app` и `db` задана политика `restart: unless-stopped`: Docker перезапускает завершившийся контейнер, но сохраняет ручную остановку. Она не реагирует на статус unhealthy и не заменяет мониторинг. Параметры подключения, диагностика и прямые команды Compose без Make — в [документации SRE](docs/operations/README.md).
 
 На Windows команды Make рассчитаны на Git Bash/WSL с установленным GNU Make; для PowerShell используйте Gradle Wrapper ниже и прямые команды Compose из документации SRE.
+
+Для запуска приложения также нужен `JWT_SECRET` - Base64 от минимум 32 случайных байт (например, `openssl rand -base64 32`). Передайте его через окружение IDE/`bootRun` или `.env` для Compose. В тестах используется отдельный ключ. Правила JWT и подключение К1 - в [руководстве](docs/architecture/implementation_guide.md#jwt-и-пользователи).
 
 ## Структура репозитория
 

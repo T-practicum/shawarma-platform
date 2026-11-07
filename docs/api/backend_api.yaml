@@ -696,6 +696,7 @@ paths:
         Публичный вход повара или менеджера.
         Последовательно проверяет логин в `employees.username`, `is_active`
         и пароль через BCrypt по `password_hash`. Любая неудачная проверка — `401`.
+        Пароль длиннее 72 байт UTF-8 отклоняется с `401 AUTHENTICATION_FAILED` без усечения.
         При успехе возвращает Bearer JWT на 3600 секунд с клеймами
         `employee_id`, `role`, `place_id`, `full_name`.
       operationId: staffLogin
@@ -720,7 +721,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Неверный логин или пароль либо учетная запись отключена.
+          description: Неверный логин или пароль (включая превышение 72 байт UTF-8) либо учетная запись отключена. Код - AUTHENTICATION_FAILED.
           content:
             application/json:
               schema:
@@ -732,7 +733,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: JWT сотрудника с клеймами `employee_id`, `role`, `place_id`, `full_name`.
+      description: |
+        JWT сотрудника с клеймами `employee_id`, `role`, `place_id`, `full_name`.
+        В `role` допустимы только `COOK` и `MANAGER`, без префикса `ROLE_`.
+        Для проверки доступа они преобразуются в Spring authorities `ROLE_COOK` и `ROLE_MANAGER`.
   parameters:
     PlaceId:
       name: placeId
@@ -1318,6 +1322,10 @@ components:
           minLength: 1
           format: password
           writeOnly: true
+          description: |
+            Не более 72 байт в UTF-8 после декодирования JSON.
+            Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
+            Превышение лимита - 401 AUTHENTICATION_FAILED.
           example: StrongPassword123
     TokenResponse:
       type: object
