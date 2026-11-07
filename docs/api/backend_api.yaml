@@ -287,7 +287,7 @@ paths:
         повтор не продлевает действующую паузу.
 
         `places.paused_until` (`TIMESTAMPTZ`) — время сервера плюс `pause_minutes`.
-        Без длительности — `null`. Пауза снимается через `/resume`, автоматически
+        Без длительности или при `pause_minutes: null` — `null`. Пауза снимается через `/resume`, автоматически
         при наступлении `paused_until` или завершении интервала приёма, что раньше.
         Без длительности она также заканчивается с интервалом приёма и не переносится
         на следующий рабочий день. Расписание имеет приоритет над паузой.
@@ -312,7 +312,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlaceStatusResponse'
         '400':
-          description: Некорректное тело запроса, `is_paused != true` или длительность не больше нуля.
+          description: Запрос не удалось прочитать, переданы неизвестные поля или получена неположительная длительность.
           content:
             application/json:
               schema:
@@ -1047,28 +1047,24 @@ components:
     # ---------- Точка ----------
     PlacePauseRequest:
       type: object
+      additionalProperties: false
       description: |
         Пауза из OPEN в интервале приёма. Снятие — через `/resume`, по сроку
         или при завершении интервала приёма. Повтор действующей паузы — `409`.
-      required: [is_paused]
+        Тело запроса — JSON-объект. `{}` и `{"pause_minutes": null}` задают паузу без срока.
+        Разрешено только поле `pause_minutes`; неизвестные поля возвращают `400 VALIDATION_ERROR`.
+        Клиент передаёт длительность целым JSON-числом согласно схеме.
+        Обработка значений другого типа (например, дробей или строк) не специфицирована:
+        нельзя рассчитывать на их преобразование, успешный ответ или обязательный отказ `400`.
       properties:
-        is_paused:
-          type: boolean
-          enum: [true]
-          description: Для паузы — только `true`.
-          example: true
         pause_minutes:
           type: integer
           format: int32
+          nullable: true
           minimum: 1
           maximum: 2147483647
-          description: Длительность в минутах. Если не задана, `places.paused_until = null`.
+          description: Длительность в минутах. Если не задана или равна null, `places.paused_until = null`.
           example: 20
-        reason:
-          type: string
-          nullable: true
-          description: Необязательное пояснение; в `places` причина паузы не хранится.
-          example: Санитарная уборка рабочей зоны
     PlaceStatusResponse:
       type: object
       description: Статус точки и срок паузы после операции.

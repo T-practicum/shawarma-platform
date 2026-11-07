@@ -14,6 +14,8 @@ import java.time.LocalTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import shawarma.business.place.domain.PlaceSchedule;
+import shawarma.business.place.domain.PlaceState;
 import shawarma.shared.place.PlaceStatus;
 
 @Entity(name = "BusinessPlace")
@@ -42,6 +44,9 @@ public class PlaceEntity {
 	@Column(name = "paused_until")
 	private Instant pausedUntil;
 
+	@Column(name = "pause_started_at")
+	private Instant pauseStartedAt;
+
 	@Column(name = "opening_time", nullable = false)
 	private LocalTime openingTime;
 
@@ -50,4 +55,18 @@ public class PlaceEntity {
 
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
+
+	public PlaceSchedule schedule() {
+		return new PlaceSchedule(openingTime, closingTime);
+	}
+
+	public PlaceState state() {
+		return new PlaceState(status, pausedUntil, pauseStartedAt);
+	}
+
+	public void applyState(PlaceState state) {
+		status = state.status();
+		pausedUntil = state.pausedUntil();
+		pauseStartedAt = state.pauseStartedAt();
+	}
 }
