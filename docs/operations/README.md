@@ -47,10 +47,11 @@ flowchart LR
 | `DB_PORT` | Порт БД на хосте, по умолчанию 5432 |
 | `DB_NAME`, `DB_USER` | По умолчанию `shawarma` |
 | `DB_PASSWORD` | Обязательное непустое значение; каждый задаёт локально |
+| `JWT_SECRET` | Обязательный ключ JWT: Base64 от минимум 32 случайных байт, например `openssl rand -base64 32` |
 
 ```bash
 make init
-# Задайте DB_PASSWORD в .env.
+# Задайте DB_PASSWORD и JWT_SECRET в .env.
 make check
 make up
 ```
@@ -61,7 +62,7 @@ make up
 
 Без Make используйте `docker compose --env-file .env -f docker-compose.yaml` с командами `config --quiet`, `up -d --build --wait --wait-timeout 180`, `ps`, `logs --tail 100` и `down`.
 
-В контейнер Java явно передаются `DB_HOST=db`, `DB_PORT=5432`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Внутренний порт БД остаётся 5432 независимо от опубликованного `DB_PORT` хоста.
+В контейнер Java явно передаются `DB_HOST=db`, `DB_PORT=5432`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` и `JWT_SECRET`. Внутренний порт БД остаётся 5432 независимо от опубликованного `DB_PORT` хоста.
 
 Для запуска из IDE/через `make run` передайте процессу Java свои переменные окружения. С хоста используйте `DB_HOST=localhost` и опубликованный порт БД. Spring Boot сам не читает `.env`. Перед отдельным запуском Java освободите порт 8080 или измените порт контейнера через `APP_PORT`.
 
@@ -80,7 +81,7 @@ curl --fail --max-time 3 http://localhost:8080/actuator/health/readiness
 curl --fail --max-time 3 http://localhost:8080/actuator/health/liveness
 ```
 
-`bootJar` упаковывает приложение; тесты эта команда не запускает. `make test` вызывает Gradle test. В репозитории есть `contextLoads`: он проверяет запуск Spring-контекста и требует доступной БД. Для запуска тестов передайте переменные подключения процессу Java, как описано выше.
+`bootJar` упаковывает приложение; тесты эта команда не запускает. `make test` вызывает Gradle test. Тесты с БД, включая `contextLoads`, используют временный PostgreSQL 17.11 через Testcontainers. Локально и в CI нужен работающий Docker с Linux-контейнерами и доступ к реестру при первом скачивании образов. Подключение задаётся автоматически, контейнеры убираются после прогона; при недоступном Docker тесты с БД завершаются ошибкой.
 
 ## Автоперезапуск
 

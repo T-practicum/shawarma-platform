@@ -41,13 +41,13 @@ make test
 make run
 ```
 
-Команды вызывают `./gradlew build`, `./gradlew test` и `./gradlew bootRun`. В проекте есть тест `contextLoads`: он поднимает Spring-контекст и требует доступной PostgreSQL. Для тестов и `make run` передайте процессу Java переменные `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Spring Boot сам не читает Compose-файл `.env`. Подробности — в [документации SRE](docs/operations/README.md). Прямые команды Gradle Wrapper для macOS/Linux и Windows сохранены ниже; без Make используйте их.
+Команды вызывают `./gradlew build`, `./gradlew test` и `./gradlew bootRun`. Для тестов нужен работающий Docker с Linux-контейнерами: Testcontainers сам запускает PostgreSQL 17.11 и убирает контейнеры после прогона. Первому запуску нужен доступ к реестру образов; при недоступном Docker тесты с БД завершаются ошибкой. Для `make run` передайте `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Spring Boot сам не читает Compose-файл `.env`. Подробности — в [документации SRE](docs/operations/README.md). Прямые команды Gradle Wrapper для macOS/Linux и Windows сохранены ниже; без Make используйте их.
 
 **Контейнерный стенд:** нужны Docker Engine/Desktop с Compose v2.20+ и GNU Make. Он запускает **Java-приложение и PostgreSQL**. JDK 25 используется внутри этапа сборки Docker; для этого способа локальная JDK не требуется.
 
 ```bash
 make init
-# Задайте DB_PASSWORD в созданном .env.
+# Задайте DB_PASSWORD и JWT_SECRET в созданном .env.
 make check
 make up
 ```
@@ -58,7 +58,11 @@ Java из IDE и Java в контейнере по умолчанию испол
 
 На Windows команды Make рассчитаны на Git Bash/WSL с установленным GNU Make; для PowerShell используйте Gradle Wrapper ниже и прямые команды Compose из документации SRE.
 
+Для запуска приложения также нужен `JWT_SECRET` - Base64 от минимум 32 случайных байт (например, `openssl rand -base64 32`). Передайте его через окружение IDE/`bootRun` или `.env` для Compose. В тестах используется отдельный ключ. Правила JWT и подключение К1 - в [руководстве](docs/architecture/implementation_guide.md#jwt-и-пользователи).
+
 ## Структура репозитория
+
+Планируемое устройство Java-пакетов описано в [структуре проекта](docs/architecture/project_structure.md), подробные правила — в [руководстве по реализации](docs/architecture/implementation_guide.md).
 
 ```text
 .
@@ -66,14 +70,15 @@ Java из IDE и Java в контейнере по умолчанию испол
 │   ├── main/
 │   │   ├── java/shawarma/                  # Код Spring Boot
 │   │   │     ├── ShawarmaApplication.java    
-│   │   │     ├── customer/                 # Команда 1 — клиенты, корзина, профили
-│   │   │     ├── business/                 # Команда 2 — меню, склад, сотрудники
-│   │   │     ├── order/                    # Общая логика заказов, после согласования
+│   │   │     ├── customer/                 # Команда 1 — клиенты, каталог, корзина, заказы
+│   │   │     ├── business/                 # Команда 2 — сотрудники, точки, меню, кухня
+│   │   │     ├── shared/                   # Общие типы данных и перечисления
 │   │   │     └── common/                   # Общие технические компоненты
 │   │   │     
 │   │   └── resources/                      # Настройки и миграции Liquibase
 │   └── test/                               # Тесты
 ├── docs/
+│   ├── architecture/                       # Структура проекта и правила реализации
 │   ├── requirements/                       # MVP, роли, сценарии, backlog
 │   ├── api/                                # REST и OpenAPI-контракт
 │   ├── diagrams/                           # ER и архитектурные схемы
@@ -116,6 +121,8 @@ Linux/macOS:
 
 ## Запуск
 
+`bootRun` и тесты работают в UTC. Для прямого запуска из IDE или JAR задайте `-Duser.timezone=UTC`.
+
 Windows:
 
 ```powershell
@@ -129,6 +136,14 @@ Linux/macOS:
 ```
 
 При успешном старте сервер по умолчанию доступен на `http://localhost:8080`. Ответ `404` на `/` **нормален**, пока не создан контроллер. Если включены JPA и PostgreSQL, старт может завершиться ошибкой без настроенной БД; используйте PostgreSQL из Compose и настройки подключения из документации SRE.
+
+## Данные для разработки
+
+На отдельной dev-БД запустите `bootRun --args='--spring.profiles.active=dev'`. Liquibase один раз добавит две точки, сотрудников, меню с доступными, недоступными и архивными блюдами, модификаторы, тестового клиента и два заказа `ACCEPTED`. Без профиля или явно заданного контекста `dev` эти данные не загружаются; повторный запуск их не сбрасывает.
+
+Логины сотрудников: `dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`. Телефон клиента: `+79000000001`. Общий пароль: `shawarma-dev` (в БД — BCrypt).
+
+`BusinessPersistenceTest` сам применяет миграции и dev-данные в контейнере. Запуск: `./gradlew test --tests 'shawarma.integration.BusinessPersistenceTest'` (Windows: `./gradlew.bat`). Параметры подключения к БД задавать не нужно.
 
 ## Договорённости по Git (предложение)
 

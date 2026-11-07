@@ -22,7 +22,7 @@ init:
 		echo ".env already exists; unchanged."; \
 	else \
 		(umask 077; set -C; cat "$(PROJECT_DIR).env.example" > "$(PROJECT_DIR).env") && \
-		echo "Created .env. Set DB_PASSWORD before starting the stand."; \
+		echo "Created .env. Set DB_PASSWORD and JWT_SECRET before starting the stand."; \
 	fi
 
 build:

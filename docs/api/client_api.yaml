@@ -9,8 +9,6 @@ info:
     Ответы об ошибках содержат обязательный `code`; значения и соответствие HTTP-статусам
     определены в `_common.yaml`, схемы `ErrorCode` и `ErrorResponse`.
 
-    Черновик: контракт требует переработки и пока не подходит для реализации.
-
     ## MVP
     Заказ создается в `ACCEPTED`, оплата — на кассе при получении (`CASH`).
     Оформление не подтверждает оплату и не создает запись в `payments`.
@@ -51,6 +49,8 @@ paths:
       summary: Регистрация клиента
       description: |
         Проверяет уникальность телефона. В `password_hash` сохраняет только BCrypt-хэш пароля.
+        До хеширования проверяет пароль: минимум 8 символов, максимум 72 байта UTF-8.
+        Нарушение этих ограничений - `400 VALIDATION_ERROR`.
       operationId: registerCustomer
       security: []
       requestBody:
@@ -67,7 +67,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RegisterResponse'
         '400':
-          description: Некорректные данные запроса.
+          description: Некорректные данные запроса, в том числе пароль короче 8 символов или длиннее 72 байт UTF-8. Код - VALIDATION_ERROR.
           content:
             application/json:
               schema:
@@ -84,6 +84,8 @@ paths:
       summary: Вход клиента
       description: |
         Находит клиента по телефону и проверяет пароль через BCrypt по `password_hash`.
+        Пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
+        Пароль длиннее 72 байт UTF-8 отклоняется с `401 AUTHENTICATION_FAILED` без усечения.
         При успехе возвращает Bearer JWT.
       operationId: loginCustomer
       security: []
@@ -101,13 +103,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
-          description: Пустое или некорректное тело запроса.
+          description: Пустое или некорректное тело запроса, включая пустой пароль. Код - VALIDATION_ERROR.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Неверный номер телефона или пароль.
+          description: Неверный номер телефона или пароль, включая превышение 72 байт UTF-8. Код - AUTHENTICATION_FAILED.
           content:
             application/json:
               schema:
@@ -559,7 +561,11 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: JWT клиента с клеймами `user_id`, `role=ROLE_CUSTOMER`, `name`.
+      description: |
+        JWT клиента с клеймами `user_id`, `role=ROLE_CUSTOMER`, `name`.
+        Поле `role` содержит ровно `ROLE_CUSTOMER`, включая префикс.
+        Вариант `CUSTOMER` не принимается (401 AUTHENTICATION_FAILED).
+        При проверке доступа используется та же Spring authority `ROLE_CUSTOMER` без изменения строки.
   parameters:
     PlaceId:
       name: placeId
@@ -610,6 +616,11 @@ components:
           writeOnly: true
           minLength: 8
           maxLength: 72
+          description: |
+            Минимум 8 символов, максимум 72 байта в UTF-8 после декодирования JSON.
+            Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
+            Ограничение в байтах проверяется отдельно от maxLength, который считает символы.
+            Нарушение ограничений длины - 400 VALIDATION_ERROR.
           example: StrongPass123
     RegisterResponse:
       type: object
@@ -638,8 +649,14 @@ components:
           example: '+79991234567'
         password:
           type: string
+          minLength: 1
           format: password
           writeOnly: true
+          description: |
+            Не более 72 байт в UTF-8 после декодирования JSON.
+            Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
+            Пустая строка - 400 VALIDATION_ERROR.
+            Превышение лимита - 401 AUTHENTICATION_FAILED.
           example: StrongPass123
     TokenResponse:
       type: object
