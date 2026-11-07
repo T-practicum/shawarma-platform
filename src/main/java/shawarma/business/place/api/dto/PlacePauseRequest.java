@@ -1,0 +1,15 @@
+package shawarma.business.place.api.dto;
+
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.Min;
+
+/** Необязательная длительность паузы; отсутствие поля и его null означают паузу без срока. */
+public record PlacePauseRequest(@JsonProperty("pause_minutes") @Min(1) Integer pauseMinutes) {
+
+	/** Опечатка в имени поля не должна превращать запрос в паузу без срока. */
+	@JsonAnySetter
+	public void rejectUnknownField(String name, Object value) {
+		throw new IllegalArgumentException("Допустимо только поле pause_minutes");
+	}
+}

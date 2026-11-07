@@ -1,17 +1,19 @@
 package shawarma.common.config;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.ZoneId;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/** Общие часы обоих контуров с точностью PostgreSQL и часовой пояс расписания точек. */
 @Configuration(proxyBeanMethods = false)
 public class TimeConfiguration {
 
 	@Bean
 	public Clock clock() {
-		return Clock.systemUTC();
+		return Clock.tick(Clock.systemUTC(), Duration.ofNanos(1_000));
 	}
 
 	@Bean

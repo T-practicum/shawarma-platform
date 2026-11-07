@@ -189,7 +189,12 @@ class SecurityIntegrationTest {
 		error(bearer(post("/api/v1/business/places/{id}/stop-list", foreign), cook), 403);
 		error(bearer(get("/api/v1/kitchen/orders").param("place_id", foreign.toString()), cook), 403);
 		error(bearer(post("/api/v1/business/places/{id}/pause", own), cook), 403);
-		mvc.perform(bearer(post("/api/v1/business/places/{id}/pause", own), manager)).andExpect(status().isOk());
+		try {
+			mvc.perform(bearer(post("/api/v1/business/places/{id}/pause", own)
+					.contentType(MediaType.APPLICATION_JSON).content("{}"), manager)).andExpect(status().isOk());
+		} finally {
+			mvc.perform(bearer(post("/api/v1/business/places/{id}/resume", own), manager)).andExpect(status().isOk());
+		}
 		error(bearer(get("/api/v1/business/places/{id}/menu", foreign), manager), 403);
 		long foreignOrder = jdbc.sql("SELECT id FROM orders WHERE place_id = :place").param("place", foreign).query(Long.class).single();
 		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", foreignOrder), cook), 403);
@@ -223,7 +228,7 @@ class SecurityIntegrationTest {
 		String manager = login("dev_vuz_manager", "shawarma-dev");
 		String cook = login("dev_vuz_cook", "shawarma-dev");
 		String customer = tokens.issue("customer", Map.of("user_id", 7L, "name", "Клиент", "role", "ROLE_CUSTOMER"));
-		List<String> managerRoutes = List.of("POST /api/v1/business/places/1/resume", "POST /api/v1/business/places/1/menu",
+		List<String> managerRoutes = List.of("POST /api/v1/business/places/1/menu",
 				"PATCH /api/v1/business/places/1/menu/2", "POST /api/v1/business/places/1/menu/2/modifiers",
 				"PATCH /api/v1/business/places/1/menu/2/modifiers/3", "DELETE /api/v1/business/places/1/menu/2/modifiers/3");
 		List<String> customerRoutes = List.of("DELETE /api/v1/cart", "POST /api/v1/cart/items", "PATCH /api/v1/cart/items/1",
@@ -309,9 +314,6 @@ class SecurityIntegrationTest {
 
 		@PostMapping("/api/v1/business/places/{placeId}/stop-list")
 		void stopList(@PathVariable long placeId) { scenarios.kitchen(placeId); }
-
-		@PostMapping("/api/v1/business/places/{placeId}/pause")
-		void pause(@PathVariable long placeId) { scenarios.manager(placeId); }
 
 		@GetMapping("/api/v1/business/places/{placeId}/menu")
 		void menu(@PathVariable long placeId) { scenarios.manager(placeId); }

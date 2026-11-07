@@ -8,12 +8,14 @@ CREATE TABLE IF NOT EXISTS places (
     status VARCHAR(30) NOT NULL,
     rating NUMERIC(2,1),
     paused_until TIMESTAMPTZ,
+    pause_started_at TIMESTAMPTZ,
     opening_time TIME NOT NULL,
     closing_time TIME NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_places_rating CHECK (rating BETWEEN 1 AND 5),
     CONSTRAINT chk_places_status CHECK (status IN ('OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED'))
 );
+COMMENT ON COLUMN places.pause_started_at IS 'Начало паузы: определяет рабочий день, на который она действует';
 --rollback DROP TABLE IF EXISTS places CASCADE;
 
 --changeset shawarma:002-create-users
