@@ -135,6 +135,14 @@ Linux/macOS:
 
 При успешном старте сервер по умолчанию доступен на `http://localhost:8080`. Ответ `404` на `/` **нормален**, пока не создан контроллер. Если включены JPA и PostgreSQL, старт может завершиться ошибкой без настроенной БД; используйте PostgreSQL из Compose и настройки подключения из документации SRE.
 
+## Данные для разработки
+
+На отдельной dev-БД запустите `bootRun --args='--spring.profiles.active=dev'`. Liquibase один раз добавит две точки, сотрудников, меню с доступными, недоступными и архивными блюдами, модификаторы, тестового клиента и два заказа `ACCEPTED`. Без профиля или явно заданного контекста `dev` эти данные не загружаются; повторный запуск их не сбрасывает.
+
+Логины сотрудников: `dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`. Телефон клиента: `+79000000001`. Общий пароль: `shawarma-dev` (в БД — BCrypt).
+
+Для `BusinessPersistenceTest` задайте `TEST_DATABASE_URL`, `TEST_DATABASE_USER` и при необходимости `TEST_DATABASE_PASSWORD` для отдельной пустой PostgreSQL 17. Запуск: `./gradlew test --tests 'shawarma.integration.BusinessPersistenceTest'` (Windows: `./gradlew.bat`). Тест сам применяет миграции и dev-данные; без `TEST_DATABASE_URL` пропускается.
+
 ## Договорённости по Git (предложение)
 
 - `main` — проверенная стабильная версия;

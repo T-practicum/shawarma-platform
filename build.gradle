@@ -39,6 +39,8 @@ dependencies {
 tasks.withType(Test).configureEach {
 	useJUnitPlatform()
 	systemProperty 'user.timezone', 'UTC'
+	// Состояние внешней тестовой БД может меняться без изменений в коде.
+	outputs.upToDateWhen { !environment['TEST_DATABASE_URL'] }
 }
 
 tasks.named('bootRun') {
