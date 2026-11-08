@@ -141,6 +141,25 @@ Linux/macOS:
 
 При успешном старте сервер по умолчанию доступен на `http://localhost:8080`. Запрос к `/` без токена возвращает `401` из-за правил безопасности. Для запуска нужна доступная БД; используйте PostgreSQL из Compose и настройки подключения из документации SRE.
 
+## Swagger UI
+
+Запустите Docker Desktop. Если `.env` ещё нет, скопируйте `.env.example`
+и задайте `DB_PASSWORD` и `JWT_SECRET`.
+Для тестовых данных добавьте `SPRING_PROFILES_ACTIVE=dev` в `.env`.
+Затем из корня проекта:
+
+```bash
+docker compose up -d --build --wait
+```
+
+После запуска приложения откройте [Swagger UI](http://localhost:8080/swagger-ui/index.html).
+
+Для закрытых запросов выполните `POST /api/v1/business/auth/login`, скопируйте
+`access_token` и вставьте его в **Authorize** без слова `Bearer`.
+С профилем `dev` можно войти как `dev_vuz_manager` с паролем `shawarma-dev`.
+
+Swagger показывает только реализованные методы. YAML-контракты из `docs/api/` в UI не загружаются.
+
 ## Данные для разработки
 
 Статусы точек рассчитываются по времени Уфы (`Asia/Yekaterinburg`). После запуска и затем с задержкой 10 секунд после каждого прохода приложение обновляет расписание и снимает истёкшие паузы. Менеджер своей точки управляет паузой через `POST /api/v1/business/places/{placeId}/pause` и `/resume`; команды пересчитывают время независимо от фона. Параметры: `business.place.status-update.enabled=true` и `business.place.status-update.delay=PT10S` (ISO-8601 Duration). В тестовых профилях фон отключён, кроме отдельного теста планировщика.

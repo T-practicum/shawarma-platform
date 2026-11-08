@@ -1,5 +1,8 @@
 package shawarma.common.error;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -12,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationTrustResolver;
 import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,6 +25,8 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 @RestControllerAdvice
+@ApiResponse(responseCode = "default", description = "Ошибка обработки запроса",
+		content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
 @RequiredArgsConstructor
 @Slf4j
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
@@ -32,7 +38,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler({AuthenticationException.class, AccessDeniedException.class})
 	public ResponseEntity<ErrorResponse> handleSecurityException(Exception exception, ServletWebRequest request) {
 		HttpStatus status = resolveSecurityStatus(exception);
-		ErrorResponse body = errors.create(status, getRequestUri(request));
+		String path = getRequestUri(request);
+		ErrorResponse body = exception instanceof BadCredentialsException
+				? errors.create(new ApiException(ErrorCode.AUTHENTICATION_FAILED, "Неверный логин или пароль"), path)
+				: errors.create(status, path);
 		return buildJsonResponse(status.value(), body);
 	}
 

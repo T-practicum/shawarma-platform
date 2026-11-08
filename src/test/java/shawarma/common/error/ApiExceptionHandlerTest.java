@@ -27,6 +27,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -126,6 +128,22 @@ class ApiExceptionHandlerTest {
 						.requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/original"), "/original"));
 	}
 
+	@Test
+	void badCredentialsUseLoginMessageAndKeepBearerChallenge() throws Exception {
+		String path = "/probe/bad-credentials";
+		assertError(get(path), 401, ErrorCode.AUTHENTICATION_FAILED, path)
+				.andExpect(jsonPath("$.message").value("Неверный логин или пароль"))
+				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"/probe/authentication-required", "/probe/unauthorized"})
+	void otherUnauthorizedErrorsKeepAuthenticationRequiredMessage(String path) throws Exception {
+		assertError(get(path), 401, ErrorCode.AUTHENTICATION_FAILED, path)
+				.andExpect(jsonPath("$.message").value("Необходима аутентификация"))
+				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {"/probe/bug/argument", "/probe/bug/database", "/probe/invalid-return"})
 	void programmingErrorsRemainInternal(String path) throws Exception {
@@ -216,6 +234,16 @@ class ApiExceptionHandlerTest {
 		@GetMapping("/unauthorized")
 		void unauthorized() {
 			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "private details");
+		}
+
+		@GetMapping("/bad-credentials")
+		void badCredentials() {
+			throw new BadCredentialsException("private details");
+		}
+
+		@GetMapping("/authentication-required")
+		void authenticationRequired() {
+			throw new AuthenticationCredentialsNotFoundException("private details");
 		}
 	}
 
