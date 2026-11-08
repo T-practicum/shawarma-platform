@@ -14,7 +14,7 @@ import shawarma.common.security.JwtTokenIssuer;
 @RequiredArgsConstructor
 public class EmployeeLoginService {
 
-	// Для неизвестного логина тоже выполняем BCrypt-проверку.
+	// для неизвестного логина тоже выполняем проверку по хешу, для предвотращения атаки по времени
 	private static final String DUMMY_HASH = "$2a$10$dXJ3SW6G7P50lGmMkkmwe.20cQQubK1S0R7xs8UfKMInuB5gBkrD2";
 
 	private final EmployeeRepository employees;

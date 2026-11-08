@@ -22,18 +22,31 @@ public class ApiErrorController implements ErrorController {
 
 	@RequestMapping("${spring.web.error.path:${error.path:/error}}")
 	public ResponseEntity<ErrorResponse> error(HttpServletRequest request) {
-		Object statusAttribute = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);
-		int status = statusAttribute instanceof Integer value && value >= 400 && value <= 599 ? value : 500;
-		Object pathAttribute = request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
-		String path = pathAttribute instanceof String value ? value : request.getRequestURI();
+		int status = resolveStatus(request);
+		String path = resolvePath(request);
 		if (status >= 500 && request.getAttribute(RequestDispatcher.ERROR_EXCEPTION) instanceof Throwable exception) {
 			log.error("Ошибка обработки запроса", exception);
 		}
+
 		ErrorResponse body = errors.create(HttpStatusCode.valueOf(status), path);
 		var response = ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
 		if (status == HttpStatus.UNAUTHORIZED.value()) {
 			response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
 		}
 		return response.body(body);
+	}
+
+	// 500 если не удалось достать статус
+	private int resolveStatus(HttpServletRequest request) {
+		return request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE) instanceof Integer value
+				&& value >= 400 && value <= 599
+				? value : 500;
+	}
+
+	// если обратились напрямую, то ERROR_REQUEST_URI не будет
+	private String resolvePath(HttpServletRequest request) {
+		return request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI) instanceof String value
+				? value
+				: request.getRequestURI();
 	}
 }
