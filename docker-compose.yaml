@@ -1,4 +1,4 @@
-name: shawarma-sre
+name: shawarma-platform
 services:
   db:
     image: postgres:17-alpine
