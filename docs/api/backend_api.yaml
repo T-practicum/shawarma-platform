@@ -24,7 +24,7 @@ info:
 
     ## Аутентификация
     Сотрудники хранятся в `employees` отдельно от клиентов (`users`),
-    каждый привязан к точке (`place_id`). Пароль хранится только как BCrypt-хэш
+    каждый привязан к точке (`place_id`). Пароль хранится только как Argon2id-хэш
     (`password_hash`); пароли и хэши не возвращаются в API.
     Вход — `POST /business/auth/login`, без авторизации (`security: []`).
     При `is_active = false` вход запрещен (`401`).
@@ -695,8 +695,10 @@ paths:
       description: |
         Публичный вход повара или менеджера.
         Последовательно проверяет логин в `employees.username`, `is_active`
-        и пароль через BCrypt по `password_hash`. Любая неудачная проверка — `401`.
-        Пароль длиннее 72 байт UTF-8 отклоняется с `401 AUTHENTICATION_FAILED` без усечения.
+        и пароль через Argon2id по `password_hash`. Любая неудачная проверка — `401`.
+        Отсутствующий или пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
+        Непарные суррогаты UTF-16 в пароле отклоняются с `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
+        Пароль длиннее 64 символов Unicode (кодовых точек) отклоняется с `401 AUTHENTICATION_FAILED` до вычисления Argon2id, без усечения.
         При успехе возвращает Bearer JWT на 3600 секунд с клеймами
         `employee_id`, `role`, `place_id`, `full_name`.
       operationId: staffLogin
@@ -715,13 +717,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
-          description: Пустое или некорректное тело запроса.
+          description: Пустое или некорректное тело запроса, включая непарные суррогаты UTF-16 в пароле. Код - VALIDATION_ERROR.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Неверный логин или пароль (включая превышение 72 байт UTF-8) либо учетная запись отключена. Код - AUTHENTICATION_FAILED.
+          description: Неверный логин или пароль (включая превышение 64 символов Unicode) либо учетная запись отключена. Код - AUTHENTICATION_FAILED.
           content:
             application/json:
               schema:
@@ -1319,9 +1321,11 @@ components:
           format: password
           writeOnly: true
           description: |
-            Не более 72 байт в UTF-8 после декодирования JSON.
+            Не более 64 символов Unicode (кодовых точек) после декодирования JSON.
             Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
-            Превышение лимита - 401 AUTHENTICATION_FAILED.
+            Отсутствующий пароль или пустая строка - 400 VALIDATION_ERROR.
+            Непарные суррогаты UTF-16 - 400 VALIDATION_ERROR до проверки длины и вычисления Argon2id.
+            Превышение лимита - 401 AUTHENTICATION_FAILED до вычисления Argon2id.
           example: StrongPassword123
     TokenResponse:
       type: object

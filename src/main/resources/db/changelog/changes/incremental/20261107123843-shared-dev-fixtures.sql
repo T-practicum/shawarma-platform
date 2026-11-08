@@ -3,7 +3,7 @@
 --changeset shawarma:20261107123843-shared-dev-fixtures context:@dev
 -- Данные для отдельной dev-базы. Пароль всех учётных записей: shawarma-dev.
 WITH dev_password AS (
-    SELECT '$2a$10$saDT1GA/t485aYRvjCswFuTqnrCnxyyvZvCVrgnBfZwdX7tKBW.oa' AS hash
+    SELECT '$argon2id$v=19$m=12288,t=3,p=1$FF7PfbZUO8DeR5k6Vc7qmw$ZG3BIYAp6Vh9E+9DcHRc7Ay2+yGglcsCwtgTKH/iybg' AS hash
 ), new_places AS (
     INSERT INTO places (name, address, status, rating, opening_time, closing_time, created_at)
     VALUES

@@ -6,12 +6,15 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -61,6 +64,7 @@ import shawarma.support.PostgresTestConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -127,7 +131,7 @@ class SecurityIntegrationTest {
 	@Test
 	void rejectedCredentialsAndInactiveEmployeeHaveTheSameResponse() throws Exception {
 		String expected = error(loginRequest("missing", "shawarma-dev"), 401).andReturn().getResponse().getContentAsString();
-		for (String password : List.of("wrong", " shawarma-dev ", "я".repeat(40))) {
+		for (String password : List.of("wrong", " shawarma-dev ", "я".repeat(40), "a".repeat(65))) {
 			assertThat(error(loginRequest("dev_vuz_cook", password), 401).andReturn().getResponse().getContentAsString())
 					.isEqualTo(expected);
 		}
@@ -137,10 +141,48 @@ class SecurityIntegrationTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"{", "{}", "{\"username\":\"\",\"password\":\"x\"}",
+	@ValueSource(strings = {"a", "я", "🙂"})
+	void loginAccepts64UnicodeCharactersAndRejects65BeforeHashing(String character) throws Exception {
+		String password = character.repeat(64);
+		jdbc.sql("UPDATE employees SET password_hash = :hash WHERE username = 'dev_vuz_cook'")
+				.param("hash", passwords.encode(password)).update();
+		login("dev_vuz_cook", password);
+		error(loginRequest("dev_vuz_cook", password + character), 401);
+		error(loginRequest("missing", password + character), 401);
+		verify(passwords, times(1)).matches(any(), any());
+	}
+
+	@ParameterizedTest
+	@MethodSource("exactPasswordExamples")
+	void loginKeepsSpacesUnicodeAndCharactersBeyond72BytesAndAllowsShortExistingPasswords(
+			String password, String changedPassword) throws Exception {
+		jdbc.sql("UPDATE employees SET password_hash = :hash WHERE username = 'dev_vuz_cook'")
+				.param("hash", passwords.encode(password)).update();
+		login("dev_vuz_cook", password);
+		error(loginRequest("dev_vuz_cook", changedPassword), 401);
+	}
+
+	private static Stream<Arguments> exactPasswordExamples() {
+		return Stream.of(Arguments.of("x", "y"), Arguments.of(" shawarma-dev ", "shawarma-dev"),
+				Arguments.of("я".repeat(36) + "A", "я".repeat(36) + "B"), Arguments.of("é", "e\u0301"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{", "{}", "{\"username\":\"dev_vuz_cook\"}",
+			"{\"username\":\"dev_vuz_cook\",\"password\":null}", "{\"username\":\"\",\"password\":\"x\"}",
 			"{\"username\":\"dev_vuz_cook\",\"password\":\"\"}"})
 	void invalidLoginBodyUsesValidationError(String body) throws Exception {
 		error(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(body), 400);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"\\uD800", "\\uDC00", "\\uD800A", "A\\uDC00", "\\uD800\\uD800", "\\uDC00\\uD800"})
+	void malformedUnicodeInJsonPasswordUsesValidationErrorBeforeHashing(String escapedPassword) throws Exception {
+		for (String username : List.of("dev_vuz_cook", "missing")) {
+			String body = "{\"username\":\"" + username + "\",\"password\":\"" + escapedPassword + "\"}";
+			error(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(body), 400);
+		}
+		verify(passwords, never()).matches(any(), any());
 	}
 
 	@Test

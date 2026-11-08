@@ -48,8 +48,8 @@ paths:
       tags: [Auth]
       summary: Регистрация клиента
       description: |
-        Проверяет уникальность телефона. В `password_hash` сохраняет только BCrypt-хэш пароля.
-        До хеширования проверяет пароль: минимум 8 символов, максимум 72 байта UTF-8.
+        Проверяет уникальность телефона. В `password_hash` сохраняет только Argon2id-хэш пароля.
+        До хеширования проверяет пароль: корректный Unicode без непарных суррогатов UTF-16, от 8 до 64 символов (кодовых точек).
         Нарушение этих ограничений - `400 VALIDATION_ERROR`.
       operationId: registerCustomer
       security: []
@@ -67,7 +67,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RegisterResponse'
         '400':
-          description: Некорректные данные запроса, в том числе пароль короче 8 символов или длиннее 72 байт UTF-8. Код - VALIDATION_ERROR.
+          description: Некорректные данные запроса, в том числе пароль с непарными суррогатами UTF-16, короче 8 или длиннее 64 символов Unicode. Код - VALIDATION_ERROR.
           content:
             application/json:
               schema:
@@ -83,9 +83,10 @@ paths:
       tags: [Auth]
       summary: Вход клиента
       description: |
-        Находит клиента по телефону и проверяет пароль через BCrypt по `password_hash`.
-        Пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
-        Пароль длиннее 72 байт UTF-8 отклоняется с `401 AUTHENTICATION_FAILED` без усечения.
+        Находит клиента по телефону и проверяет пароль через Argon2id по `password_hash`.
+        Отсутствующий или пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
+        Непарные суррогаты UTF-16 в пароле отклоняются с `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
+        Пароль длиннее 64 символов Unicode (кодовых точек) отклоняется с `401 AUTHENTICATION_FAILED` до вычисления Argon2id, без усечения.
         При успехе возвращает Bearer JWT.
       operationId: loginCustomer
       security: []
@@ -103,13 +104,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
-          description: Пустое или некорректное тело запроса, включая пустой пароль. Код - VALIDATION_ERROR.
+          description: Пустое или некорректное тело запроса, включая пустой пароль или непарные суррогаты UTF-16 в пароле. Код - VALIDATION_ERROR.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Неверный номер телефона или пароль, включая превышение 72 байт UTF-8. Код - AUTHENTICATION_FAILED.
+          description: Неверный номер телефона или пароль, включая превышение 64 символов Unicode. Код - AUTHENTICATION_FAILED.
           content:
             application/json:
               schema:
@@ -615,11 +616,11 @@ components:
           format: password
           writeOnly: true
           minLength: 8
-          maxLength: 72
+          maxLength: 64
           description: |
-            Минимум 8 символов, максимум 72 байта в UTF-8 после декодирования JSON.
+            От 8 до 64 символов Unicode (кодовых точек) после декодирования JSON.
             Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
-            Ограничение в байтах проверяется отдельно от maxLength, который считает символы.
+            Непарные суррогаты UTF-16 отклоняются до хеширования с 400 VALIDATION_ERROR.
             Нарушение ограничений длины - 400 VALIDATION_ERROR.
           example: StrongPass123
     RegisterResponse:
@@ -653,10 +654,11 @@ components:
           format: password
           writeOnly: true
           description: |
-            Не более 72 байт в UTF-8 после декодирования JSON.
+            Не более 64 символов Unicode (кодовых точек) после декодирования JSON.
             Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
-            Пустая строка - 400 VALIDATION_ERROR.
-            Превышение лимита - 401 AUTHENTICATION_FAILED.
+            Отсутствующий пароль или пустая строка - 400 VALIDATION_ERROR.
+            Непарные суррогаты UTF-16 - 400 VALIDATION_ERROR до проверки длины и вычисления Argon2id.
+            Превышение лимита - 401 AUTHENTICATION_FAILED до вычисления Argon2id.
           example: StrongPass123
     TokenResponse:
       type: object

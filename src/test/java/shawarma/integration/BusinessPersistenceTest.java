@@ -24,6 +24,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.liquibase.autoconfigure.LiquibaseAutoConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 import shawarma.business.auth.domain.EmployeeRole;
@@ -71,7 +72,7 @@ class BusinessPersistenceTest {
 			assertThat(manager.getRole()).isEqualTo(EmployeeRole.MANAGER);
 			assertThat(manager.getPlaceId()).isEqualTo(cook.getPlaceId());
 			assertThat(cook.isActive()).isTrue();
-			assertThat(cook.getPasswordHash()).startsWith("$2a$10$");
+			assertThat(cook.getPasswordHash()).startsWith("$argon2id$v=19$m=12288,t=3,p=1$");
 			assertThat(cook.getCreatedAt()).isEqualTo(Instant.parse("2026-01-15T07:00:00Z"));
 
 			var place = places.findById(cook.getPlaceId()).orElseThrow();
@@ -91,6 +92,17 @@ class BusinessPersistenceTest {
 			assertThat(modifiers.findAllByPlaceIdAndMenuItemIds(otherPlaceId(prefix),
 					dishes.stream().map(MenuItemEntity::getId).toList())).isEmpty();
 		}
+	}
+
+	@Test
+	void allFiveDevAccountsHaveUsableArgon2idPasswords() {
+		var encoder = new Argon2PasswordEncoder(16, 32, 1, 12288, 3);
+		var hashes = jdbc.queryForList("SELECT password_hash FROM employees UNION ALL SELECT password_hash FROM users",
+				String.class);
+		assertThat(hashes).hasSize(5).allSatisfy(hash -> {
+			assertThat(hash).startsWith("$argon2id$v=19$m=12288,t=3,p=1$");
+			assertThat(encoder.matches("shawarma-dev", hash)).isTrue();
+		});
 	}
 
 	@Test

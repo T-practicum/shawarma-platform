@@ -103,7 +103,7 @@
 |---|---|---|---|
 | `id` | `BIGINT` | NO | Первичный ключ (PK), автоинкремент (IDENTITY). |
 | `phone` | `VARCHAR(20)` | NO | Номер телефона (логин, уникальный). |
-| `password_hash` | `VARCHAR(255)` | NO | Хэш пароля клиента (BCrypt). |
+| `password_hash` | `VARCHAR(255)` | NO | Хэш пароля клиента (Argon2id, строка `$argon2id$v=19$…` с параметрами и солью). |
 | `name` | `VARCHAR(100)`| NO | Имя клиента (отображается повару при выдаче). |
 | `email` | `VARCHAR(255)`| YES | Email для отправки чеков. |
 | `created_at` | `TIMESTAMPTZ` | NO | Дата регистрации. |
@@ -267,7 +267,7 @@
 | `id` | `BIGINT` | NO | Первичный ключ (PK), автоинкремент (IDENTITY). |
 | `place_id` | `BIGINT` | NO | FK на `places.id` (ON DELETE RESTRICT, NOT NULL) — привязка сотрудника к его точке. |
 | `username` | `VARCHAR(50)` | NO | Логин сотрудника для входа в терминал кухни или панель менеджера (UNIQUE). |
-| `password_hash` | `VARCHAR(255)` | NO | Хэш пароля сотрудника (BCrypt). |
+| `password_hash` | `VARCHAR(255)` | NO | Хэш пароля сотрудника (Argon2id, строка `$argon2id$v=19$…` с параметрами и солью). |
 | `full_name` | `VARCHAR(100)` | NO | ФИО / имя сотрудника для смены. |
 | `role` | `VARCHAR(30)` | NO | Перечисление роли (`COOK`, `MANAGER`). |
 | `is_active` | `BOOLEAN` | NO | Флаг активности (работает / уволен). По умолчанию `true`. |
@@ -417,7 +417,7 @@ erDiagram
     USERS {
         bigint id PK
         varchar phone "UK, не пустой"
-        varchar password_hash "Хэш пароля (BCrypt)"
+        varchar password_hash "Хэш пароля (Argon2id)"
         varchar name "Имя клиента"
         varchar email "Опционально"
         timestamptz created_at
@@ -455,7 +455,7 @@ erDiagram
         bigint id PK
         bigint place_id FK "Привязка к точке"
         varchar username "UK, логин сотрудника"
-        varchar password_hash "Хэш пароля (BCrypt)"
+        varchar password_hash "Хэш пароля (Argon2id)"
         varchar full_name "ФИО / имя сотрудника"
         varchar role "COOK | MANAGER"
         boolean is_active "DEFAULT true"
