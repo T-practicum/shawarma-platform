@@ -149,7 +149,7 @@ Linux/macOS:
 
 Для ручной проверки API подключите приложение к отдельной БД разработки и запустите `./gradlew bootRun --args='--spring.profiles.active=dev'` (Windows: `.\gradlew.bat`). Liquibase один раз добавит две точки, сотрудников, меню с доступными, недоступными и архивными блюдами, модификаторы, тестового клиента и два заказа `ACCEPTED`. Без профиля или явно заданного контекста `dev` эти данные не загружаются; повторный запуск их не сбрасывает.
 
-Логины сотрудников: `dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`. Телефон клиента: `+79000000001`. Общий пароль: `shawarma-dev` (в БД — BCrypt).
+Логины сотрудников: `dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`. Телефон клиента: `+79000000001`. Общий пароль: `shawarma-dev` (в БД — Argon2id). Максимальная длина пароля — 64 символа Unicode (кодовые точки).
 
 Для интеграционных тестов вручную готовить БД не нужно: временную PostgreSQL поднимает Testcontainers, а нужные данные включаются настройками тестов. Например, `BusinessPersistenceTest` применяет миграции и dev-данные в контейнере. Запуск: `./gradlew test --tests 'shawarma.integration.BusinessPersistenceTest'` (Windows: `./gradlew.bat`).
 

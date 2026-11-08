@@ -2,6 +2,7 @@ package shawarma.common.error;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -27,54 +28,74 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	private final ErrorResponseFactory errors;
 	private final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
 
+	// ошибки доступа
 	@ExceptionHandler({AuthenticationException.class, AccessDeniedException.class})
 	public ResponseEntity<ErrorResponse> handleSecurityException(Exception exception, ServletWebRequest request) {
-		var authentication = SecurityContextHolder.getContext().getAuthentication();
-		// Отказ @PreAuthorize у анонимного пользователя тоже означает 401.
-		HttpStatus status = exception instanceof AuthenticationException || !trustResolver.isAuthenticated(authentication)
-				? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
-		var response = ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
-		if (status == HttpStatus.UNAUTHORIZED) {
-			response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-		}
-		return response.body(errors.create(status, request.getRequest().getRequestURI()));
+		HttpStatus status = resolveSecurityStatus(exception);
+		ErrorResponse body = errors.create(status, getRequestUri(request));
+		return buildJsonResponse(status.value(), body);
 	}
 
+	// ошибки бизнес-логики
 	@ExceptionHandler(ApiException.class)
 	public ResponseEntity<ErrorResponse> handleApiException(ApiException exception, ServletWebRequest request) {
-		ErrorResponse body = errors.create(exception, request.getRequest().getRequestURI());
+		ErrorResponse body = errors.create(exception, getRequestUri(request));
 		if (body.status() >= 500) {
 			log.error("Ошибка обработки запроса", exception);
 		}
-		var response = ResponseEntity.status(body.status()).contentType(MediaType.APPLICATION_JSON);
-		if (body.status() == HttpStatus.UNAUTHORIZED.value()) {
+		return buildJsonResponse(body.status(), body);
+	}
+
+	// непредвиденные сбои (NPE, падение БД и прочее)
+	@ExceptionHandler(Exception.class)
+	public ResponseEntity<ErrorResponse> handleUnexpectedException(Exception exception, ServletWebRequest request) {
+		log.error("Ошибка обработки запроса", exception);
+		ErrorResponse body = errors.create(HttpStatus.INTERNAL_SERVER_ERROR, getRequestUri(request));
+		return buildJsonResponse(HttpStatus.INTERNAL_SERVER_ERROR.value(), body);
+	}
+
+	// некорректный запрос
+	@Override
+	protected @Nullable ResponseEntity<Object> handleExceptionInternal(
+			@NonNull Exception exception, @Nullable Object body, @NonNull HttpHeaders headers,
+			@NonNull HttpStatusCode status, @NonNull WebRequest request) {
+		if (status.is5xxServerError()) {
+			log.error("Ошибка обработки запроса", exception);
+		}
+		ErrorResponse error = errors.create(status, getRequestUri(request));
+		HttpHeaders responseHeaders = prepareJsonHeaders(headers, status.value());
+		return super.handleExceptionInternal(exception, error, responseHeaders, status, request);
+	}
+
+	private HttpStatus resolveSecurityStatus(Exception exception) {
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		// Отказ @PreAuthorize у анонимного пользователя тоже означает 401.
+		if (exception instanceof AuthenticationException || !trustResolver.isAuthenticated(authentication)) {
+			return HttpStatus.UNAUTHORIZED;
+		}
+		return HttpStatus.FORBIDDEN;
+	}
+
+	private ResponseEntity<ErrorResponse> buildJsonResponse(int status, ErrorResponse body) {
+		var response = ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
+		if (status == HttpStatus.UNAUTHORIZED.value()) {
 			response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
 		}
 		return response.body(body);
 	}
 
-	@Override
-	protected @Nullable ResponseEntity<Object> handleExceptionInternal(
-			Exception exception, @Nullable Object body, HttpHeaders headers,
-			HttpStatusCode status, WebRequest request) {
-		if (status.is5xxServerError()) {
-			log.error("Ошибка обработки запроса", exception);
-		}
-		ErrorResponse error = errors.create(status, ((ServletWebRequest) request).getRequest().getRequestURI());
-		HttpHeaders responseHeaders = new HttpHeaders();
-		responseHeaders.putAll(headers);
+	private HttpHeaders prepareJsonHeaders(HttpHeaders existingHeaders, int status) {
+		HttpHeaders headers = new HttpHeaders();
+		headers.putAll(existingHeaders);
 		// Формат ошибок един для всех запросов, включая неподдерживаемый Accept.
-		responseHeaders.setContentType(MediaType.APPLICATION_JSON);
-		if (status.value() == HttpStatus.UNAUTHORIZED.value() && responseHeaders.getFirst(HttpHeaders.WWW_AUTHENTICATE) == null) {
-			responseHeaders.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+		headers.setContentType(MediaType.APPLICATION_JSON);
+		if (status == HttpStatus.UNAUTHORIZED.value() && headers.getFirst(HttpHeaders.WWW_AUTHENTICATE) == null) {
+			headers.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
 		}
-		return super.handleExceptionInternal(exception, error, responseHeaders, status, request);
+		return headers;
 	}
 
-	@ExceptionHandler(Exception.class)
-	public ResponseEntity<ErrorResponse> handleUnexpectedException(Exception exception, ServletWebRequest request) {
-		log.error("Ошибка обработки запроса", exception);
-		ErrorResponse body = errors.create(HttpStatus.INTERNAL_SERVER_ERROR, request.getRequest().getRequestURI());
-		return ResponseEntity.internalServerError().contentType(MediaType.APPLICATION_JSON).body(body);
+	private String getRequestUri(WebRequest request) {
+		return ((ServletWebRequest) request).getRequest().getRequestURI();
 	}
 }

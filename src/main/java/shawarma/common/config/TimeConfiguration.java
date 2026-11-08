@@ -7,7 +7,7 @@ import java.time.ZoneId;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Общие часы обоих контуров с точностью PostgreSQL и часовой пояс расписания точек. */
+/** Общие часы обоих контуров и часовой пояс расписания точек. */
 @Configuration(proxyBeanMethods = false)
 public class TimeConfiguration {
 

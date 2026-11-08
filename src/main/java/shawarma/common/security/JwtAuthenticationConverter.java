@@ -12,12 +12,13 @@ import org.springframework.security.oauth2.server.resource.InvalidBearerTokenExc
 /** По роли JWT выбирает преобразователь клиентского или бизнес-контура. */
 final class JwtAuthenticationConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
-	private final Map<String, JwtPrincipalConverter> converters = new HashMap<>();
+	/** Map<role, converter> */
+	private final Map<String, JwtPrincipalConverter> convertersByRole = new HashMap<>();
 
 	JwtAuthenticationConverter(List<JwtPrincipalConverter> converters) {
 		for (var converter : converters) {
 			for (String role : converter.roles()) {
-				if (this.converters.putIfAbsent(role, converter) != null) {
+				if (this.convertersByRole.putIfAbsent(role, converter) != null) {
 					throw new IllegalStateException("Для роли JWT задано несколько преобразователей: " + role);
 				}
 			}
@@ -27,7 +28,7 @@ final class JwtAuthenticationConverter implements Converter<Jwt, AbstractAuthent
 	@Override
 	public AbstractAuthenticationToken convert(Jwt jwt) {
 		String role = JwtClaims.requiredText(jwt, "role");
-		var converter = converters.get(role);
+		var converter = convertersByRole.get(role);
 		if (converter == null) {
 			throw new InvalidBearerTokenException("Неизвестная роль JWT");
 		}

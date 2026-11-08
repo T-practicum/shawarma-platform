@@ -30,6 +30,19 @@ class JwtConfigurationTest {
 	private final SecretKey key = new SecretKeySpec("0123456789abcdef".repeat(4).getBytes(StandardCharsets.US_ASCII), "HmacSHA256");
 	private final JwtDecoder decoder = new JwtConfiguration().jwtDecoder(key, Clock.fixed(NOW, ZoneOffset.UTC));
 
+	@Test
+	void passwordsUseArgon2idWithExplicitParametersAndRandomSalt() {
+		var encoder = new JwtConfiguration().passwordEncoder();
+		String hash = encoder.encode("shawarma-dev");
+		assertThat(hash).startsWith("$argon2id$v=19$m=12288,t=3,p=1$");
+		String[] parts = hash.split("\\$");
+		assertThat(java.util.Base64.getDecoder().decode(parts[4])).hasSize(16);
+		assertThat(java.util.Base64.getDecoder().decode(parts[5])).hasSize(32);
+		assertThat(encoder.matches("shawarma-dev", hash)).isTrue();
+		assertThat(encoder.matches("wrong", hash)).isFalse();
+		assertThat(encoder.encode("shawarma-dev")).isNotEqualTo(hash);
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {"", "not-base64!", "c2hvcnQ="})
 	void missingMalformedAndShortKeysPreventStartup(String secret) {
