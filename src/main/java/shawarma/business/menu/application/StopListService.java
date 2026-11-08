@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -23,6 +24,7 @@ import shawarma.common.error.ErrorCode;
 @Service
 @RequiredArgsConstructor
 public class StopListService {
+
 	private final PlaceAccessGuard access;
 	private final PlaceRepository places;
 	private final MenuItemRepository menu;
@@ -43,9 +45,38 @@ public class StopListService {
 			throw notFound();
 		}
 
-		var itemIds = changes.stream().filter(c -> c.type() == ItemType.MENU_ITEM).map(Change::id)
+		List<Long> modifierIds = extractModifierIds(changes);
+		List<Long> itemIds = collectItemIdsToLock(changes, modifierIds);
+
+		// все операции меню блокируют сначала блюда по возрастанию ID, затем модификаторы (защита от дедлоков)
+		Map<Long, MenuItemEntity> lockedItems = lockItems(placeId, itemIds);
+		Map<Long, ModifierEntity> lockedModifiers = lockModifiers(placeId, modifierIds);
+
+		Instant now = clock.instant();
+		for (var change : changes) {
+			switch (change.type()) {
+				case MENU_ITEM -> lockedItems.get(change.id()).setAvailable(change.available());
+				case MODIFIER -> lockedModifiers.get(change.id()).setAvailable(change.available());
+			}
+		}
+		return new Result(placeId, now, List.copyOf(changes));
+	}
+
+	private List<Long> extractModifierIds(List<Change> changes) {
+		return changes.stream()
+				.filter(change -> change.type() == ItemType.MODIFIER)
+				.map(Change::id)
+				.sorted()
+				.toList();
+	}
+
+	// собирает ID всех блюд для блокировки, как переданных напрямую, так и родительских блюд для модификаторов
+	private List<Long> collectItemIdsToLock(List<Change> changes, List<Long> modifierIds) {
+		var itemIds = changes.stream()
+				.filter(change -> change.type() == ItemType.MENU_ITEM)
+				.map(Change::id)
 				.collect(Collectors.toCollection(TreeSet::new));
-		var modifierIds = changes.stream().filter(c -> c.type() == ItemType.MODIFIER).map(Change::id).sorted().toList();
+
 		if (!modifierIds.isEmpty()) {
 			var references = modifiers.findReferences(modifierIds);
 			if (references.size() != modifierIds.size()) {
@@ -56,39 +87,43 @@ public class StopListService {
 				itemIds.add(reference.getMenuItemId());
 			}
 		}
+		return List.copyOf(itemIds);
+	}
 
-		// Все операции меню блокируют сначала блюда по ID, затем модификаторы по ID.
-		var lockedItems = menu.lockAll(placeId, List.copyOf(itemIds)).stream()
+	private Map<Long, MenuItemEntity> lockItems(long placeId, List<Long> itemIds) {
+		var lockedItems = menu.lockAll(placeId, itemIds).stream()
 				.collect(Collectors.toMap(MenuItemEntity::getId, Function.identity()));
+
 		for (long id : itemIds) {
 			if (!lockedItems.containsKey(id)) {
+				// если у другой точки - 403, нет вообще - 404
 				menu.findPlaceId(id).ifPresent(access::checkAccess);
 				throw notFound();
 			}
 		}
-		List<ModifierEntity> lockedModifiers = modifierIds.isEmpty() ? List.of() : modifiers.lockAll(placeId, modifierIds);
+		return lockedItems;
+	}
+
+	private Map<Long, ModifierEntity> lockModifiers(long placeId, List<Long> modifierIds) {
+		if (modifierIds.isEmpty()) {
+			return Map.of();
+		}
+		List<ModifierEntity> lockedModifiers = modifiers.lockAll(placeId, modifierIds);
 		if (lockedModifiers.size() != modifierIds.size()) {
 			throw notFound();
 		}
-		var modifiersById = lockedModifiers.stream().collect(Collectors.toMap(ModifierEntity::getId, Function.identity()));
-		Instant now = clock.instant();
-		for (var change : changes) {
-			switch (change.type()) {
-				case MENU_ITEM -> lockedItems.get(change.id()).setAvailable(change.available());
-				case MODIFIER -> modifiersById.get(change.id()).setAvailable(change.available());
-			}
-		}
-		return new Result(placeId, now, List.copyOf(changes));
+		return lockedModifiers.stream()
+				.collect(Collectors.toMap(ModifierEntity::getId, Function.identity()));
 	}
 
 	private static void validate(List<Change> changes) {
 		if (changes == null || changes.isEmpty()) {
 			throw new ApiException(ErrorCode.VALIDATION_ERROR, "Стоп-лист должен содержать хотя бы один элемент");
 		}
-		var keys = new HashSet<Key>();
+		var seenKeys = new HashSet<Key>();
 		for (var change : changes) {
-			if (change == null || change.id() < 1 || change.type() == null
-					|| !keys.add(new Key(change.type(), change.id()))) {
+			boolean isInvalid = change == null || change.id() < 1 || change.type() == null;
+			if (isInvalid || !seenKeys.add(new Key(change.type(), change.id()))) {
 				throw new ApiException(ErrorCode.VALIDATION_ERROR, "Некорректный элемент или повтор пары (type, id)");
 			}
 		}

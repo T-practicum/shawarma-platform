@@ -21,7 +21,7 @@ public interface ModifierRepository extends Repository<ModifierEntity, Long> {
 			""", nativeQuery = true)
 	List<ModifierEntity> lockAll(long placeId, List<Long> ids);
 
-	// Метаданные читаем без JPA-сущностей: актуальные значения загрузятся после блокировки.
+	// метаданные читаем без JPA-сущностей - актуальные значения загрузятся после блокировки.
 	@Query("""
 			SELECT m.id AS id, m.menuItemId AS menuItemId, i.placeId AS placeId
 			FROM BusinessModifier m JOIN BusinessMenuItem i ON i.id = m.menuItemId WHERE m.id IN :ids

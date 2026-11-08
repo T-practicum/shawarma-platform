@@ -24,18 +24,22 @@ import shawarma.shared.menu.ModifierType;
 @Transactional
 public class MenuCommandService {
 
+	private static final int MAX_ITEM_NAME_LENGTH = 150;
+	private static final int MAX_MODIFIER_NAME_LENGTH = 100;
+	private static final BigDecimal MAX_PRICE = new BigDecimal("99999999.99");
+
 	private final PlaceAccessGuard access;
 	private final PlaceRepository places;
 	private final MenuItemRepository menu;
 	private final ModifierRepository modifiers;
 
 	public record ItemUpdate(String name, String description, boolean descriptionPresent, BigDecimal basePrice,
-			MenuCategory category, Integer cookingTime, Boolean archived) {}
+	                         MenuCategory category, Integer cookingTime, Boolean archived) {}
 
 	public record ModifierUpdate(String name, BigDecimal price, ModifierType type) {}
 
 	public MenuItemView createItem(long placeId, String name, String description, BigDecimal basePrice,
-			MenuCategory category, Integer cookingTime) {
+	                               MenuCategory category, Integer cookingTime) {
 		access.checkAccess(placeId);
 		if (!places.existsById(placeId)) {
 			throw notFound("Точка не найдена");
@@ -45,40 +49,44 @@ public class MenuCommandService {
 		return MenuItemView.from(item, List.of());
 	}
 
+	// Частичное обновление блюда - если поле передано в запросе берём его, иначе оставляем прежнее
 	public MenuItemView updateItem(long placeId, long itemId, ItemUpdate update) {
 		var item = lockItem(placeId, itemId);
-		String name = update.name() == null ? item.getName() : update.name();
+
+		String name = update.name() != null ? update.name() : item.getName();
 		String description = update.descriptionPresent() ? update.description() : item.getDescription();
-		BigDecimal price = update.basePrice() == null ? item.getBasePrice() : update.basePrice();
-		MenuCategory category = update.category() == null ? item.getCategory() : update.category();
-		int cookingTime = update.cookingTime() == null ? item.getCookingTime() : update.cookingTime();
-		boolean archived = update.archived() == null ? item.isArchived() : update.archived();
+		BigDecimal price = update.basePrice() != null ? update.basePrice() : item.getBasePrice();
+		MenuCategory category = update.category() != null ? update.category() : item.getCategory();
+		int cookingTime = update.cookingTime() != null ? update.cookingTime() : item.getCookingTime();
+		boolean archived = update.archived() != null ? update.archived() : item.isArchived();
+
 		validateItem(name, price, category, cookingTime);
 		item.update(name, description, price, category, cookingTime, archived);
 		return MenuItemView.from(item, modifiers.findAllByPlaceIdAndMenuItemIds(placeId, List.of(itemId)));
 	}
 
 	public ModifierView createModifier(long placeId, long itemId, String name, BigDecimal price,
-			ModifierType type, boolean available) {
+	                                   ModifierType type, boolean available) {
 		lockItem(placeId, itemId);
 		validateModifier(name, price, type);
-		return ModifierView.from(modifiers.save(new ModifierEntity(itemId, name, price, type, available)));
+		var modifier = modifiers.save(new ModifierEntity(itemId, name, price, type, available));
+		return ModifierView.from(modifier);
 	}
 
 	public ModifierView updateModifier(long placeId, long itemId, long modifierId, ModifierUpdate update) {
-		lockItem(placeId, itemId);
-		var modifier = modifiers.lock(itemId, modifierId).orElseThrow(() -> notFound("Модификатор не найден"));
-		String name = update.name() == null ? modifier.getName() : update.name();
-		BigDecimal price = update.price() == null ? modifier.getPrice() : update.price();
-		ModifierType type = update.type() == null ? modifier.getType() : update.type();
+		var modifier = lockModifier(placeId, itemId, modifierId);
+
+		String name = update.name() != null ? update.name() : modifier.getName();
+		BigDecimal price = update.price() != null ? update.price() : modifier.getPrice();
+		ModifierType type = update.type() != null ? update.type() : modifier.getType();
+
 		validateModifier(name, price, type);
 		modifier.update(name, price, type);
 		return ModifierView.from(modifier);
 	}
 
 	public void deleteModifier(long placeId, long itemId, long modifierId) {
-		lockItem(placeId, itemId);
-		var modifier = modifiers.lock(itemId, modifierId).orElseThrow(() -> notFound("Модификатор не найден"));
+		var modifier = lockModifier(placeId, itemId, modifierId);
 		modifiers.delete(modifier);
 	}
 
@@ -86,14 +94,21 @@ public class MenuCommandService {
 		access.checkAccess(placeId);
 		var items = menu.lockAll(placeId, List.of(itemId));
 		if (items.isEmpty()) {
+			// если принадлежит другой точке выбросит 403, если его совсем нет — 404
 			menu.findPlaceId(itemId).ifPresent(access::checkAccess);
 			throw notFound("Блюдо не найдено");
 		}
 		return items.getFirst();
 	}
 
+	private ModifierEntity lockModifier(long placeId, long itemId, long modifierId) {
+		lockItem(placeId, itemId);
+		return modifiers.lock(itemId, modifierId)
+				.orElseThrow(() -> notFound("Модификатор не найден"));
+	}
+
 	private static void validateItem(String name, BigDecimal price, MenuCategory category, Integer cookingTime) {
-		validateName(name, 150);
+		validateName(name, MAX_ITEM_NAME_LENGTH);
 		validatePrice(price, BigDecimal.ONE);
 		if (category == null || cookingTime == null || cookingTime < 1) {
 			throw invalid("Укажите категорию и положительное целое время приготовления");
@@ -101,8 +116,9 @@ public class MenuCommandService {
 	}
 
 	private static void validateModifier(String name, BigDecimal price, ModifierType type) {
-		validateName(name, 100);
+		validateName(name, MAX_MODIFIER_NAME_LENGTH);
 		validatePrice(price, BigDecimal.ZERO);
+		// Модификатор «убрать ингредиент» (EXCLUSION) всегда должен быть бесплатным
 		if (type == null || (type == ModifierType.EXCLUSION && price.signum() != 0)) {
 			throw invalid("Укажите тип модификатора; цена EXCLUSION должна быть равна 0");
 		}
@@ -115,9 +131,10 @@ public class MenuCommandService {
 	}
 
 	private static void validatePrice(BigDecimal price, BigDecimal minimum) {
-		if (price == null || price.compareTo(minimum) < 0 || price.compareTo(new BigDecimal("99999999.99")) > 0
-				|| price.stripTrailingZeros().scale() > 2) {
-			throw invalid("Цена должна быть от " + minimum + " до 99999999.99 с шагом 0.01");
+		boolean isOutOfBounds = price == null || price.compareTo(minimum) < 0 || price.compareTo(MAX_PRICE) > 0;
+		// scale() > 2 - больше двух знаков после запятой (копейки резать нехорошо...)
+		if (isOutOfBounds || price.stripTrailingZeros().scale() > 2) {
+			throw invalid("Цена должна быть от " + minimum + " до " + MAX_PRICE + " с шагом 0.01");
 		}
 	}
 
