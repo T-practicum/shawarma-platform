@@ -52,7 +52,6 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.auth.persistence.EmployeeRepository;
-import shawarma.business.auth.security.EmployeePrincipal;
 import shawarma.common.security.JwtClaims;
 import shawarma.common.security.JwtPrincipalConverter;
 import shawarma.common.security.JwtTokenIssuer;
@@ -119,10 +118,8 @@ class SecurityIntegrationTest {
 				"iat", NOW, "exp", NOW.plusSeconds(3600)));
 		mvc.perform(bearer(get("/api/v1/kitchen/orders").param("place_id", employee.getPlaceId().toString()), token))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.employeeId").value(employee.getId()))
-				.andExpect(jsonPath("$.role").value(employee.getRole().name()))
-				.andExpect(jsonPath("$.placeId").value(employee.getPlaceId()))
-				.andExpect(jsonPath("$.fullName").value(employee.getFullName()));
+				.andExpect(jsonPath("$").isArray())
+				.andExpect(jsonPath("$[0].place_id").value(employee.getPlaceId()));
 	}
 
 	@Test
@@ -360,12 +357,6 @@ class SecurityIntegrationTest {
 		Map<String, Object> methodSecurity(@RequestParam long managerOnly) {
 			scenarios.manager(managerOnly);
 			return Map.of();
-		}
-
-		@GetMapping("/api/v1/kitchen/orders")
-		EmployeePrincipal kitchen(@RequestParam("place_id") long placeId, @AuthenticationPrincipal EmployeePrincipal employee) {
-			scenarios.kitchen(placeId);
-			return employee;
 		}
 
 		@PostMapping("/api/v1/business/places/{placeId}/stop-list")

@@ -5,14 +5,32 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import shawarma.business.auth.domain.EmployeeRole;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class EmployeeJwtPrincipalConverterTest {
 
 	private final EmployeeJwtPrincipalConverter converter = new EmployeeJwtPrincipalConverter();
+
+	@ParameterizedTest
+	@EnumSource(EmployeeRole.class)
+	void validEmployeeClaimsProduceCompletePrincipalAndRole(EmployeeRole role) {
+		var claims = claims();
+		claims.put("role", role.name());
+
+		var authentication = converter.convert(jwt(claims));
+
+		assertThat(authentication.getPrincipal()).isEqualTo(new EmployeePrincipal(1L, role, 2L, "Повар"));
+		assertThat(authentication.isAuthenticated()).isTrue();
+		assertThat(authentication.getAuthorities()).extracting(authority -> authority.getAuthority())
+				.containsExactly("ROLE_" + role.name());
+	}
 
 	@Test
 	void invalidEmployeeClaimsAreRejected() {
