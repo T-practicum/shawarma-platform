@@ -44,18 +44,12 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.auth.persistence.EmployeeRepository;
-import shawarma.business.auth.security.EmployeePrincipal;
-import shawarma.common.error.ApiException;
-import shawarma.common.error.ErrorCode;
 import shawarma.common.security.JwtClaims;
 import shawarma.common.security.JwtPrincipalConverter;
 import shawarma.common.security.JwtTokenIssuer;
@@ -122,10 +116,8 @@ class SecurityIntegrationTest {
 				"iat", NOW, "exp", NOW.plusSeconds(3600)));
 		mvc.perform(bearer(get("/api/v1/kitchen/orders").param("place_id", employee.getPlaceId().toString()), token))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.employeeId").value(employee.getId()))
-				.andExpect(jsonPath("$.role").value(employee.getRole().name()))
-				.andExpect(jsonPath("$.placeId").value(employee.getPlaceId()))
-				.andExpect(jsonPath("$.fullName").value(employee.getFullName()));
+				.andExpect(jsonPath("$").isArray())
+				.andExpect(jsonPath("$[0].place_id").value(employee.getPlaceId()));
 	}
 
 	@Test
@@ -227,8 +219,12 @@ class SecurityIntegrationTest {
 		String manager = login("dev_vuz_manager", "shawarma-dev");
 		Long own = placeId("dev_vuz");
 		Long foreign = placeId("dev_hub");
-		mvc.perform(bearer(post("/api/v1/business/places/{id}/stop-list", own), cook)).andExpect(status().isOk());
-		error(bearer(post("/api/v1/business/places/{id}/stop-list", foreign), cook), 403);
+		long item = jdbc.sql("SELECT min(id) FROM menu_items WHERE place_id = :place").param("place", own).query(Long.class).single();
+		String stopListBody = "{\"items\":[{\"id\":" + item + ",\"type\":\"MENU_ITEM\",\"is_available\":false}]}";
+		mvc.perform(bearer(post("/api/v1/business/places/{id}/stop-list", own)
+				.contentType(MediaType.APPLICATION_JSON).content(stopListBody), cook)).andExpect(status().isOk());
+		error(bearer(post("/api/v1/business/places/{id}/stop-list", foreign)
+				.contentType(MediaType.APPLICATION_JSON).content(stopListBody), cook), 403);
 		error(bearer(get("/api/v1/kitchen/orders").param("place_id", foreign.toString()), cook), 403);
 		error(bearer(post("/api/v1/business/places/{id}/pause", own), cook), 403);
 		try {
@@ -239,8 +235,10 @@ class SecurityIntegrationTest {
 		}
 		error(bearer(get("/api/v1/business/places/{id}/menu", foreign), manager), 403);
 		long foreignOrder = jdbc.sql("SELECT id FROM orders WHERE place_id = :place").param("place", foreign).query(Long.class).single();
-		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", foreignOrder), cook), 403);
-		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", Long.MAX_VALUE), cook), 404);
+		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", foreignOrder)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"COOKING\"}"), cook), 403);
+		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", Long.MAX_VALUE)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"COOKING\"}"), cook), 404);
 	}
 
 	@Test
@@ -285,23 +283,36 @@ class SecurityIntegrationTest {
 		String manager = login("dev_vuz_manager", "shawarma-dev");
 		String cook = login("dev_vuz_cook", "shawarma-dev");
 		String customer = tokens.issue("customer", Map.of("user_id", 7L, "name", "Клиент", "role", "ROLE_CUSTOMER"));
-		List<String> managerRoutes = List.of("POST /api/v1/business/places/1/menu",
-				"PATCH /api/v1/business/places/1/menu/2", "POST /api/v1/business/places/1/menu/2/modifiers",
-				"PATCH /api/v1/business/places/1/menu/2/modifiers/3", "DELETE /api/v1/business/places/1/menu/2/modifiers/3");
+		long own = placeId("dev_vuz");
+		long item = jdbc.sql("SELECT min(id) FROM menu_items WHERE place_id = :place").param("place", own).query(Long.class).single();
+		long modifier = jdbc.sql("SELECT min(id) FROM modifiers WHERE menu_item_id = :item").param("item", item).query(Long.class).single();
+		String menuPath = "/api/v1/business/places/" + own + "/menu";
+		String modifiersPath = menuPath + "/" + item + "/modifiers";
+		record Route(HttpMethod method, String path, String body, int success) {}
+		var managerRoutes = List.of(
+				new Route(HttpMethod.POST, menuPath, "{\"name\":\"Блюдо\",\"base_price\":10,\"category\":\"SNACKS\",\"cooking_time\":1}", 201),
+				new Route(HttpMethod.PATCH, menuPath + "/" + item, "{\"name\":\"Новое имя\"}", 200),
+				new Route(HttpMethod.POST, modifiersPath, "{\"name\":\"Соус\",\"price\":10,\"type\":\"ADDON\"}", 201),
+				new Route(HttpMethod.PATCH, modifiersPath + "/" + modifier, "{\"name\":\"Другой соус\"}", 200),
+				new Route(HttpMethod.DELETE, modifiersPath + "/" + modifier, "", 204));
+		for (var route : managerRoutes) {
+			error(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), 401);
+			for (String denied : List.of(cook, customer)) {
+				error(bearer(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), denied), 403);
+			}
+			mvc.perform(bearer(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), manager))
+					.andExpect(status().is(route.success()));
+		}
 		List<String> customerRoutes = List.of("DELETE /api/v1/cart", "POST /api/v1/cart/items", "PATCH /api/v1/cart/items/1",
 				"DELETE /api/v1/cart/items/1", "POST /api/v1/orders", "GET /api/v1/orders/active",
 				"GET /api/v1/orders/latest", "GET /api/v1/orders/1");
-		for (var routes : List.of(managerRoutes, customerRoutes)) {
-			for (String route : routes) {
-				String[] parts = route.split(" ");
-				HttpMethod method = HttpMethod.valueOf(parts[0]);
-				String allowed = routes == managerRoutes ? manager : customer;
-				String denied = routes == managerRoutes ? customer : manager;
-				mvc.perform(bearer(request(method, parts[1]), allowed)).andExpect(status().isOk());
-				error(bearer(request(method, parts[1]), denied), 403);
-				error(bearer(request(method, parts[1]), cook), 403);
-				error(request(method, parts[1]), 401);
-			}
+		for (String route : customerRoutes) {
+			String[] parts = route.split(" ");
+			HttpMethod method = HttpMethod.valueOf(parts[0]);
+			mvc.perform(bearer(request(method, parts[1]), customer)).andExpect(status().isOk());
+			error(bearer(request(method, parts[1]), manager), 403);
+			error(bearer(request(method, parts[1]), cook), 403);
+			error(request(method, parts[1]), 401);
 		}
 		error(bearer(post("/api/v1/business/places"), manager), 403);
 		error(bearer(get("/api/v1/not-in-contract"), manager), 403);
@@ -363,18 +374,6 @@ class SecurityIntegrationTest {
 			return Map.of();
 		}
 
-		@GetMapping("/api/v1/kitchen/orders")
-		EmployeePrincipal kitchen(@RequestParam("place_id") long placeId, @AuthenticationPrincipal EmployeePrincipal employee) {
-			scenarios.kitchen(placeId);
-			return employee;
-		}
-
-		@PostMapping("/api/v1/business/places/{placeId}/stop-list")
-		void stopList(@PathVariable long placeId) { scenarios.kitchen(placeId); }
-
-		@PatchMapping("/api/v1/kitchen/orders/{orderId}/status")
-		void order(@PathVariable long orderId) { scenarios.order(orderId); }
-
 		@GetMapping("/api/v1/cart")
 		TestCustomerPrincipal cart(@AuthenticationPrincipal TestCustomerPrincipal customer) { return customer; }
 	}
@@ -382,20 +381,12 @@ class SecurityIntegrationTest {
 	@RequiredArgsConstructor
 	static class ProtectedScenarios {
 		private final PlaceAccessGuard guard;
-		private final JdbcClient jdbc;
 
 		@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
 		public void kitchen(long placeId) { guard.checkAccess(placeId); }
 
 		@PreAuthorize("hasRole('MANAGER')")
 		public void manager(long placeId) { guard.checkAccess(placeId); }
-
-		@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
-		public void order(long orderId) {
-			long placeId = jdbc.sql("SELECT place_id FROM orders WHERE id = :id").param("id", orderId)
-					.query(Long.class).optional().orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден"));
-			guard.checkAccess(placeId);
-		}
 	}
 
 	record TestCustomerPrincipal(long userId, String name) { }

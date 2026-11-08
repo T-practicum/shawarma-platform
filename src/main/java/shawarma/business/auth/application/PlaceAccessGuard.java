@@ -12,10 +12,18 @@ public class PlaceAccessGuard {
 	/** Передаём точку запроса, а для ресурса - его точку из БД. */
 	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
 	public void checkAccess(long placeId) {
-		var authentication = SecurityContextHolder.getContext().getAuthentication();
-		if (authentication == null || !(authentication.getPrincipal() instanceof EmployeePrincipal employee)
-				|| employee.placeId() != placeId) {
+		if (currentPlaceId() != placeId) {
 			throw new AccessDeniedException("Доступ к чужой точке запрещён");
 		}
+	}
+
+	/** Точка из проверенного principal; позволяет сразу ограничить запрос к ресурсу. */
+	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
+	public long currentPlaceId() {
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (authentication == null || !(authentication.getPrincipal() instanceof EmployeePrincipal employee)) {
+			throw new AccessDeniedException("Доступ разрешён только сотруднику точки");
+		}
+		return employee.placeId();
 	}
 }

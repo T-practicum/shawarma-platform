@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import shawarma.shared.menu.MenuCategory;
 
 @Entity(name = "BusinessMenuItem")
@@ -41,6 +42,7 @@ public class MenuItemEntity {
 	private MenuCategory category;
 
 	@Column(name = "is_available", nullable = false)
+	@Setter
 	private boolean available = true;
 
 	@Column(name = "is_archived", nullable = false)
@@ -48,4 +50,20 @@ public class MenuItemEntity {
 
 	@Column(name = "cooking_time", nullable = false)
 	private int cookingTime;
+
+	public MenuItemEntity(long placeId, String name, String description, BigDecimal basePrice,
+			MenuCategory category, int cookingTime) {
+		this.placeId = placeId;
+		update(name, description, basePrice, category, cookingTime, false);
+	}
+
+	public void update(String name, String description, BigDecimal basePrice, MenuCategory category,
+			int cookingTime, boolean archived) {
+		this.name = name;
+		this.description = description;
+		this.basePrice = basePrice;
+		this.category = category;
+		this.cookingTime = cookingTime;
+		this.archived = archived;
+	}
 }

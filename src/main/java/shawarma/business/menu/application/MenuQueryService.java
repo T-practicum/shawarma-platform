@@ -6,7 +6,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.business.auth.application.PlaceAccessGuard;
-import shawarma.business.menu.application.MenuItemView.ModifierView;
 import shawarma.business.menu.persistence.MenuItemEntity;
 import shawarma.business.menu.persistence.MenuItemRepository;
 import shawarma.business.menu.persistence.ModifierEntity;
@@ -44,7 +43,7 @@ public class MenuQueryService {
 
 		return items.stream().map(item -> {
 			access.checkAccess(item.getPlaceId());
-			return toMenuItemView(item, modifiersByItem.getOrDefault(item.getId(), List.of()));
+			return MenuItemView.from(item, modifiersByItem.getOrDefault(item.getId(), List.of()));
 		}).toList();
 	}
 
@@ -52,17 +51,5 @@ public class MenuQueryService {
 		if (!places.existsById(placeId)) {
 			throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка не найдена");
 		}
-	}
-
-	private static MenuItemView toMenuItemView(MenuItemEntity item, List<ModifierEntity> modifiers) {
-		var modifierViews = modifiers.stream().map(MenuQueryService::toModifierView).toList();
-		return new MenuItemView(item.getId(), item.getPlaceId(), item.getName(), item.getDescription(),
-				item.getBasePrice(), item.getCategory(), item.isAvailable(), item.isArchived(),
-				item.getCookingTime(), modifierViews);
-	}
-
-	private static ModifierView toModifierView(ModifierEntity modifier) {
-		return new ModifierView(modifier.getId(), modifier.getName(), modifier.getPrice(),
-				modifier.getType(), modifier.isAvailable());
 	}
 }

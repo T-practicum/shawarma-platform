@@ -5,6 +5,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
+import shawarma.shared.order.OrderStatus;
 
 public interface KitchenOrderRepository extends Repository<KitchenOrderEntity, Long> {
 
@@ -18,6 +19,8 @@ public interface KitchenOrderRepository extends Repository<KitchenOrderEntity, L
 			order by kitchenOrder.createdAt, kitchenOrder.id
 			""")
 	List<KitchenOrderEntity> findActiveByPlaceId(@Param("placeId") Long placeId);
+
+	List<KitchenOrderEntity> findByPlaceIdAndStatusOrderByCreatedAtAscIdAsc(Long placeId, OrderStatus status);
 
 	Optional<KitchenOrderEntity> findByIdAndPlaceId(Long id, Long placeId);
 }

@@ -10,6 +10,8 @@ public interface PlaceRepository extends Repository<PlaceEntity, Long> {
 
 	Optional<PlaceEntity> findById(Long id);
 
+	List<PlaceEntity> findAllByOrderByIdAsc();
+
 	boolean existsById(Long id);
 
 	@Query(value = "SELECT * FROM places WHERE id = :id FOR UPDATE", nativeQuery = true)
