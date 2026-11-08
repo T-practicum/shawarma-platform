@@ -44,7 +44,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -54,8 +53,6 @@ import tools.jackson.databind.ObjectMapper;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.auth.persistence.EmployeeRepository;
 import shawarma.business.auth.security.EmployeePrincipal;
-import shawarma.common.error.ApiException;
-import shawarma.common.error.ErrorCode;
 import shawarma.common.security.JwtClaims;
 import shawarma.common.security.JwtPrincipalConverter;
 import shawarma.common.security.JwtTokenIssuer;
@@ -239,8 +236,10 @@ class SecurityIntegrationTest {
 		}
 		error(bearer(get("/api/v1/business/places/{id}/menu", foreign), manager), 403);
 		long foreignOrder = jdbc.sql("SELECT id FROM orders WHERE place_id = :place").param("place", foreign).query(Long.class).single();
-		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", foreignOrder), cook), 403);
-		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", Long.MAX_VALUE), cook), 404);
+		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", foreignOrder)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"COOKING\"}"), cook), 403);
+		error(bearer(patch("/api/v1/kitchen/orders/{id}/status", Long.MAX_VALUE)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"COOKING\"}"), cook), 404);
 	}
 
 	@Test
@@ -372,9 +371,6 @@ class SecurityIntegrationTest {
 		@PostMapping("/api/v1/business/places/{placeId}/stop-list")
 		void stopList(@PathVariable long placeId) { scenarios.kitchen(placeId); }
 
-		@PatchMapping("/api/v1/kitchen/orders/{orderId}/status")
-		void order(@PathVariable long orderId) { scenarios.order(orderId); }
-
 		@GetMapping("/api/v1/cart")
 		TestCustomerPrincipal cart(@AuthenticationPrincipal TestCustomerPrincipal customer) { return customer; }
 	}
@@ -382,20 +378,12 @@ class SecurityIntegrationTest {
 	@RequiredArgsConstructor
 	static class ProtectedScenarios {
 		private final PlaceAccessGuard guard;
-		private final JdbcClient jdbc;
 
 		@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
 		public void kitchen(long placeId) { guard.checkAccess(placeId); }
 
 		@PreAuthorize("hasRole('MANAGER')")
 		public void manager(long placeId) { guard.checkAccess(placeId); }
-
-		@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
-		public void order(long orderId) {
-			long placeId = jdbc.sql("SELECT place_id FROM orders WHERE id = :id").param("id", orderId)
-					.query(Long.class).optional().orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден"));
-			guard.checkAccess(placeId);
-		}
 	}
 
 	record TestCustomerPrincipal(long userId, String name) { }

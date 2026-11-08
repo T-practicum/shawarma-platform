@@ -298,7 +298,7 @@
 | `status` | `VARCHAR(30)` | NO | К1 $\rightarrow$ К2 | Статус заказа (`OrderStatus`). |
 | `order_type` | `VARCHAR(20)` | NO | Команда 1 | Способ получения / тип заказа (`OrderType`). В MVP строго `PICKUP`. Значение по умолчанию: `'PICKUP'`. |
 | `cancellation_reason`| `VARCHAR(50)` | YES | Команда 2 | Причина отмены (`CancellationReason`). |
-| `cancellation_comment`| `TEXT` | YES | Команда 2 | Пояснение кухни при отмене. |
+| `cancellation_comment`| `TEXT` | YES | Команда 2 | Пояснение кухни при отмене. При записи через API — не более 500 символов Unicode (кодовых точек); лимит проверяет приложение. Значение сохраняется без обрезания и нормализации. |
 | `created_at` | `TIMESTAMPTZ` | NO | Команда 1 | Время оформления/подтверждения заказа. |
 | `cooking_started_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время взятия поваром в работу. |
 | `ready_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время завершения приготовления. |
