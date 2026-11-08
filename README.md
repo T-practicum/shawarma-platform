@@ -64,6 +64,8 @@ Java из IDE и Java в контейнере по умолчанию испол
 
 Для запуска приложения также нужен `JWT_SECRET` - Base64 от минимум 32 случайных байт (например, `openssl rand -base64 32`). Передайте его через окружение IDE/`bootRun` или `.env` для Compose. В тестах используется отдельный ключ. Правила JWT и подключение К1 - в [руководстве](docs/architecture/implementation_guide.md#jwt-и-пользователи).
 
+**CI локально:** `make ci` запускает `infra/ci/checks.py` и требует JDK 25, Docker Compose и Python 3.10+, но не `.env`. Команда проверяет checksum существующих SQL относительно локального `HEAD` (другой коммит задаётся через `MIGRATION_BASE`), запускает Java-тесты с Testcontainers, собирает образ и проверяет общую схему, health и отказ/восстановление отдельной тестовой БД. `prepare_stand.py` подготавливает изолированный стенд, сохраняет логи и удаляет его контейнеры, сеть и том. GitHub Actions проверяет историю миграций и Java отдельными шагами, затем вызывает `checks.py --runtime-only`. Подробности — в [разделе CI](docs/operations/README.md#ci).
+
 ## Структура репозитория
 
 Планируемое устройство Java-пакетов описано в [структуре проекта](docs/architecture/project_structure.md), подробные правила — в [руководстве по реализации](docs/architecture/implementation_guide.md).
