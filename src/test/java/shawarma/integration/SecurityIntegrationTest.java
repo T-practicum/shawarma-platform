@@ -56,6 +56,7 @@ import shawarma.common.security.JwtTokenIssuer;
 import shawarma.support.PostgresTestConfiguration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -219,6 +220,79 @@ class SecurityIntegrationTest {
 				.andExpect(jsonPath("$.paths['/error']").doesNotExist());
 		error(post("/v3/api-docs"), 401);
 		error(get("/api/v1/kitchen/orders"), 401);
+	}
+
+	@Test
+	void swaggerSchemasMatchResponseStatusesPatchTypesAndNullableValues() throws Exception {
+		mvc.perform(get("/v3/api-docs"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/menu'].post.responses['201']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/menu'].post.responses['200']").doesNotExist())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/menu/{itemId}/modifiers'].post.responses['201']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}'].delete.responses['204']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}'].delete.responses['204'].content").doesNotExist())
+				.andExpect(jsonPath("$.paths['/api/v1/kitchen/orders'].get.responses.default.content['application/json'].schema['$ref']")
+						.value("#/components/schemas/ErrorResponse"))
+				.andExpect(jsonPath("$.components.schemas.ErrorResponse.properties.code").exists())
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.name.type").value("string"))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.category.enum")
+						.value(containsInAnyOrder("SHAWARMA", "DRINKS", "SNACKS")))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.cooking_time.type").value("integer"))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.is_archived.type").value("boolean"))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.description.type")
+						.value(containsInAnyOrder("string", "null")))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.descriptionPresent").doesNotExist())
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.properties.name.type").value("string"))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.properties.type.enum")
+						.value(containsInAnyOrder("ADDON", "EXCLUSION")))
+				.andExpect(jsonPath("$.components.schemas.PlaceResponse.properties.paused_until.type")
+						.value(containsInAnyOrder("string", "null")))
+				.andExpect(jsonPath("$.components.schemas.PlaceStatusResponse.properties.paused_until.type")
+						.value(containsInAnyOrder("string", "null")))
+				.andExpect(jsonPath("$.components.schemas.PlacePauseRequest.properties.pause_minutes.type")
+						.value(containsInAnyOrder("integer", "null")))
+				.andExpect(jsonPath("$.components.schemas.MenuItemCreateRequest.properties.description.type")
+						.value(containsInAnyOrder("string", "null")))
+				.andExpect(jsonPath("$.components.schemas.MenuItemResponse.properties.description.type")
+						.value(containsInAnyOrder("string", "null")))
+				.andExpect(jsonPath("$.components.schemas.KitchenOrderResponse.properties.cooking_started_at.type")
+						.value(containsInAnyOrder("string", "null")))
+				.andExpect(jsonPath("$.components.schemas.KitchenOrderResponse.properties.cancellation_reason.type")
+						.value(containsInAnyOrder("string", "null")))
+				.andExpect(jsonPath("$.components.schemas.KitchenOrderResponse.properties.cancellation_reason.enum")
+						.value(containsInAnyOrder("OUT_OF_STOCK", "KITCHEN_OVERLOADED", "TECHNICAL_FAILURE",
+								"CLIENT_CANCELLED", "CLIENT_NO_SHOW", null)))
+				.andExpect(jsonPath("$.components.schemas.ItemResponse.properties.menu_item_id.type")
+						.value(containsInAnyOrder("integer", "null")))
+				.andExpect(jsonPath("$.components.schemas.ItemResponse.properties.modifiers_snapshot.type")
+						.value(containsInAnyOrder("array", "null")))
+				.andExpect(jsonPath("$.components.schemas.OrderStatusUpdateRequest.properties.cancellation_comment.type")
+						.value(containsInAnyOrder("string", "null")));
+	}
+
+	@Test
+	void swaggerRequestSchemasDescribeValidationLimits() throws Exception {
+		mvc.perform(get("/v3/api-docs"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.components.schemas.OrderStatusUpdateRequest.properties.status.enum")
+						.value(containsInAnyOrder("COOKING", "READY", "COMPLETED", "CANCELLED")))
+				.andExpect(jsonPath("$.components.schemas.OrderStatusUpdateRequest.properties.cancellation_comment.maxLength").value(500))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.minProperties").value(1))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.additionalProperties").value(false))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.name.minLength").value(1))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.name.maxLength").value(150))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.cooking_time.minimum").value(1))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.cooking_time.maximum").value(Integer.MAX_VALUE))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.base_price.minimum").value(1))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.base_price.maximum").value(99999999.99))
+				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.base_price.multipleOf").value(0.01))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.minProperties").value(1))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.additionalProperties").value(false))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.properties.name.minLength").value(1))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.properties.name.maxLength").value(100))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.properties.price.minimum").value(0))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.properties.price.maximum").value(99999999.99))
+				.andExpect(jsonPath("$.components.schemas.ModifierUpdateRequest.properties.price.multipleOf").value(0.01));
 	}
 
 	@Test

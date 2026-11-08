@@ -2,10 +2,11 @@ package shawarma.business.place.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 
 /** Необязательная длительность паузы; отсутствие поля и его null означают паузу без срока. */
-public record PlacePauseRequest(@JsonProperty("pause_minutes") @Min(1) Integer pauseMinutes) {
+public record PlacePauseRequest(@JsonProperty("pause_minutes") @Schema(nullable = true) @Min(1) Integer pauseMinutes) {
 
 	/** Опечатка в имени поля не должна превращать запрос в паузу без срока. */
 	@JsonAnySetter
