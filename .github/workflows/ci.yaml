@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Build, Java tests and health
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # =========== Этап 1 ===========
+      # Testcontainers поднимает PostgreSQL; Liquibase выполняет миграции из JVM Java-тестов.
+      # Testcontainers напрямую обращается к Docker на runner, поэтому не нужен docker-compose.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # Для сравнения SQL нужны коммиты до изменений, а не только текущий снимок.
+          fetch-depth: 0
+      - name: Migration file checksums
+        # PR сравниваем с целевой веткой; push — с состоянием до отправки.
+        # При ручном запуске HEAD проверяет только локальные правки файлов.
+        env:
+          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          python3 -m unittest discover -s infra/ci -p 'test_*.py'
+          python3 infra/ci/migrations.py
+      # Java-тесты идут на runner: Testcontainers напрямую обращается к его Docker.
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Check Docker and Compose
+        run: |
+          docker info
+          docker compose version
+      # check запускает все JUnit-тесты, в том числе с PostgreSQL и Liquibase.
+      - name: Java tests and migrations on fresh PostgreSQL
+        run: ./gradlew --no-daemon check
+
+
+      # =========== Этап 2 ===========
+      # Проверяем runtime-сборку docker-compose.yaml уже со всеми
+      #  компонентами: PostgreSQL, Liquibase и приложением на Java
+
+      # Тесты уже выполнены выше; здесь проверяем собранный Docker-образ.
+      - name: Runtime schema, health and database failure/recovery
+        run: python3 infra/ci/checks.py --runtime-only
+
+      # ========= Финальный этап =========
+      # сохранение результатов тестов и логов в артефакты GitHub Actions.
+      # always сохраняет диагностику даже после ошибки предыдущего шага.
+      - name: Save test reports and runtime logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports
+          path: |
+            build/test-results/test/
+            build/reports/tests/test/
+            build/ci/
+          if-no-files-found: warn
+          retention-days: 7
