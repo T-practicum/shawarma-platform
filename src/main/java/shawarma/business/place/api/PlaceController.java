@@ -1,5 +1,6 @@
 package shawarma.business.place.api;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -24,11 +25,13 @@ public class PlaceController {
 	private final PlaceQueryService queries;
 
 	@GetMapping
+	@SecurityRequirements
 	public List<PlaceResponse> list() {
 		return queries.list().stream().map(PlaceResponse::from).toList();
 	}
 
 	@GetMapping("/{placeId}")
+	@SecurityRequirements
 	public PlaceResponse get(@PathVariable long placeId) {
 		return PlaceResponse.from(queries.get(placeId));
 	}

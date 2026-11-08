@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationTrustResolver;
 import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -32,7 +33,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler({AuthenticationException.class, AccessDeniedException.class})
 	public ResponseEntity<ErrorResponse> handleSecurityException(Exception exception, ServletWebRequest request) {
 		HttpStatus status = resolveSecurityStatus(exception);
-		ErrorResponse body = errors.create(status, getRequestUri(request));
+		String path = getRequestUri(request);
+		ErrorResponse body = exception instanceof BadCredentialsException
+				? errors.create(new ApiException(ErrorCode.AUTHENTICATION_FAILED, "Неверный логин или пароль"), path)
+				: errors.create(status, path);
 		return buildJsonResponse(status.value(), body);
 	}
 

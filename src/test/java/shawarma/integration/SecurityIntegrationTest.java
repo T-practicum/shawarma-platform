@@ -122,7 +122,10 @@ class SecurityIntegrationTest {
 
 	@Test
 	void rejectedCredentialsAndInactiveEmployeeHaveTheSameResponse() throws Exception {
-		String expected = error(loginRequest("missing", "shawarma-dev"), 401).andReturn().getResponse().getContentAsString();
+		String expected = error(loginRequest("missing", "shawarma-dev"), 401)
+				.andExpect(jsonPath("$.message").value("Неверный логин или пароль"))
+				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+				.andReturn().getResponse().getContentAsString();
 		for (String password : List.of("wrong", " shawarma-dev ", "я".repeat(40), "a".repeat(65))) {
 			assertThat(error(loginRequest("dev_vuz_cook", password), 401).andReturn().getResponse().getContentAsString())
 					.isEqualTo(expected);
@@ -195,10 +198,37 @@ class SecurityIntegrationTest {
 	}
 
 	@Test
+	void swaggerDocumentsImplementedApiAndWorksWithoutToken() throws Exception {
+		mvc.perform(get("/swagger-ui.html"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(header().string(HttpHeaders.LOCATION, "/swagger-ui/index.html"));
+		mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+		mvc.perform(get("/swagger-ui/swagger-ui-bundle.js")).andExpect(status().isOk());
+		mvc.perform(get("/v3/api-docs/swagger-config"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.url").value("/v3/api-docs"));
+		mvc.perform(get("/v3/api-docs"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
+				.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+				.andExpect(jsonPath("$.security[0].bearerAuth").isArray())
+				.andExpect(jsonPath("$.paths['/api/v1/business/auth/login'].post.security").isEmpty())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places'].get.security").isEmpty())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}'].get.security").isEmpty())
+				.andExpect(jsonPath("$.paths['/api/v1/kitchen/orders'].get").exists())
+				.andExpect(jsonPath("$.paths['/error']").doesNotExist());
+		error(post("/v3/api-docs"), 401);
+		error(get("/api/v1/kitchen/orders"), 401);
+	}
+
+	@Test
 	void bearerIsRequiredAndSessionsDoNotAuthenticateFollowingRequests() throws Exception {
 		String path = "/api/v1/kitchen/orders";
-		error(get(path).accept(MediaType.APPLICATION_XML), 401).andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
-		error(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer broken"), 401);
+		error(get(path).accept(MediaType.APPLICATION_XML), 401)
+				.andExpect(jsonPath("$.message").value("Необходима аутентификация"))
+				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+		error(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer broken"), 401)
+				.andExpect(jsonPath("$.message").value("Необходима аутентификация"));
 		var response = mvc.perform(bearer(get(path).param("place_id", placeId("dev_vuz").toString()),
 				login("dev_vuz_cook", "shawarma-dev"))).andExpect(status().isOk()).andReturn();
 		assertThat(response.getRequest().getSession(false)).isNull();
