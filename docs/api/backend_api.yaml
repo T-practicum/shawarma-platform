@@ -1188,6 +1188,7 @@ components:
       properties:
         name:
           type: string
+          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 150
           example: Шаурма Барбекю XL
@@ -1221,6 +1222,7 @@ components:
       properties:
         name:
           type: string
+          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 150
           example: Шаурма Барбекю XL
@@ -1254,6 +1256,7 @@ components:
       properties:
         name:
           type: string
+          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 100
           example: Халапеньо
@@ -1292,6 +1295,7 @@ components:
       properties:
         name:
           type: string
+          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 100
           example: Халапеньо

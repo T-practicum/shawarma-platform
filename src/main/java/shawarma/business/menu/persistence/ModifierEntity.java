@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import shawarma.shared.menu.ModifierType;
 
 @Entity(name = "BusinessModifier")
@@ -38,5 +39,18 @@ public class ModifierEntity {
 	private ModifierType type;
 
 	@Column(name = "is_available", nullable = false)
+	@Setter
 	private boolean available = true;
+
+	public ModifierEntity(long menuItemId, String name, BigDecimal price, ModifierType type, boolean available) {
+		this.menuItemId = menuItemId;
+		this.available = available;
+		update(name, price, type);
+	}
+
+	public void update(String name, BigDecimal price, ModifierType type) {
+		this.name = name;
+		this.price = price;
+		this.type = type;
+	}
 }
