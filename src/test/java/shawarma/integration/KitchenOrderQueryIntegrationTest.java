@@ -226,10 +226,12 @@ class KitchenOrderQueryIntegrationTest {
 
 	@ParameterizedTest
 	@EnumSource(value = OrderStatus.class, names = {"ACCEPTED", "COOKING", "READY"})
-	void filtersByOneActiveStatusAndKeepsOldestFirst(OrderStatus selected) throws Exception {
+	void filtersByOwnPlaceAndActiveStatusWithStableOldestFirstOrder(OrderStatus selected) throws Exception {
 		long own = insertPlace();
 		long later = insertOrder(own, selected, CREATED.plusSeconds(60), null);
 		long earlier = insertOrder(own, selected, CREATED, null);
+		long sameTime = insertOrder(own, selected, CREATED, null);
+		insertOrder(insertPlace(), selected, CREATED.minusSeconds(120), null);
 		for (OrderStatus other : List.of(OrderStatus.ACCEPTED, OrderStatus.COOKING, OrderStatus.READY)) {
 			if (other != selected) {
 				insertOrder(own, other, CREATED.minusSeconds(60), null);
@@ -237,8 +239,8 @@ class KitchenOrderQueryIntegrationTest {
 		}
 		mvc.perform(queueRequest(own, own, EmployeeRole.COOK).param("status", selected.name()))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$[*].order_id", contains((int) earlier, (int) later)))
-				.andExpect(jsonPath("$[*].status", contains(selected.name(), selected.name())));
+				.andExpect(jsonPath("$[*].order_id", contains((int) earlier, (int) sameTime, (int) later)))
+				.andExpect(jsonPath("$[*].status", contains(selected.name(), selected.name(), selected.name())));
 	}
 
 	@Test

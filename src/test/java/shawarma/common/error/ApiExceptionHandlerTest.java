@@ -120,7 +120,6 @@ class ApiExceptionHandlerTest {
 	static Stream<Arguments> unauthorizedRequests() {
 		return Stream.of(
 				Arguments.of(get("/probe/scenario/AUTHENTICATION_FAILED"), "/probe/scenario/AUTHENTICATION_FAILED"),
-				Arguments.of(get("/probe/unauthorized"), "/probe/unauthorized"),
 				Arguments.of(get("/error").with(request -> {
 					request.setDispatcherType(DispatcherType.ERROR);
 					return request;

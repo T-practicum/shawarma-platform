@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
@@ -51,6 +52,16 @@ class EmployeeJwtPrincipalConverterTest {
 			assertThatThrownBy(() -> converter.convert(jwt(claims)))
 					.as(missing).isInstanceOf(InvalidBearerTokenException.class);
 		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({"employee_id,0", "employee_id,-1", "place_id,0", "place_id,-1"})
+	void nonPositiveEmployeeOrPlaceIdIsRejected(String name, long id) {
+		var claims = claims();
+		claims.put(name, id);
+
+		assertThatThrownBy(() -> converter.convert(jwt(claims)))
+				.isInstanceOf(InvalidBearerTokenException.class);
 	}
 
 	private Map<String, Object> claims() {

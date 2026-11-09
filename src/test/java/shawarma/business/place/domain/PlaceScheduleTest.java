@@ -81,6 +81,17 @@ class PlaceScheduleTest {
 	}
 
 	@Test
+	void pauseUsesPlaceCalendarDateAcrossUtcMidnight() {
+		var allDaySchedule = new PlaceSchedule(LocalTime.MIDNIGHT, LocalTime.of(23, 59));
+		var sameWorkingDay = new PlaceState(PlaceStatus.PAUSED, null, at("04:59:00"));
+		assertThat(allDaySchedule.refresh(sameWorkingDay, at("05:01:00"), ZONE)).isEqualTo(sameWorkingDay);
+
+		var previousWorkingDay = new PlaceState(PlaceStatus.PAUSED, null, at("23:00:00").minusSeconds(86400));
+		assertThat(allDaySchedule.refresh(previousWorkingDay, at("01:00:00"), ZONE))
+				.isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
+	}
+
+	@Test
 	void clearsPauseMetadataOutsidePausedStatus() {
 		var stale = new PlaceState(PlaceStatus.CLOSED, at("13:00:00"), at("12:00:00"));
 		assertThat(schedule.refresh(stale, at("12:00:00"), ZONE)).isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
