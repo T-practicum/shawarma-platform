@@ -9,6 +9,8 @@ public interface MenuItemRepository extends Repository<MenuItemEntity, Long> {
 
 	List<MenuItemEntity> findAllByPlaceIdOrderByIdAsc(Long placeId);
 
+	List<MenuItemEntity> findAllByPlaceIdAndArchivedFalseOrderByIdAsc(Long placeId);
+
 	MenuItemEntity save(MenuItemEntity item);
 
 	@Query(value = "SELECT * FROM menu_items WHERE place_id = :placeId AND id IN (:ids) ORDER BY id FOR UPDATE",

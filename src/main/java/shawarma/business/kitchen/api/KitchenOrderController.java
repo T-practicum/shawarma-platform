@@ -32,6 +32,11 @@ public class KitchenOrderController {
 		return queue.getQueue(placeId, parseStatus(status)).stream().map(KitchenOrderResponse::from).toList();
 	}
 
+	@GetMapping("/{orderId}")
+	public KitchenOrderResponse getOrder(@PathVariable long orderId) {
+		return KitchenOrderResponse.from(queue.getOrder(orderId));
+	}
+
 	@PatchMapping("/{orderId}/status")
 	public KitchenOrderResponse updateStatus(@PathVariable long orderId, @Valid @RequestBody OrderStatusUpdateRequest request) {
 		return KitchenOrderResponse.from(orders.updateStatus(orderId, request.getStatus(),

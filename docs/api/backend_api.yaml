@@ -3,42 +3,42 @@ info:
   title: Shawarma Platform — Бизнес-контур (Backend API)
   version: 1.0.0
   description: |
-    API персонала: очередь кухни, статусы заказов, стоп-лист, управление точкой и меню.
-    Ответственная команда — №2. Формат данных — `application/json; charset=utf-8`.
+    API для персонала: очередь кухни, статусы заказов, стоп-лист, управление точкой и меню.
+    Команда — №2. Формат данных — `application/json; charset=utf-8`.
     Базовый URL — `http://localhost:8080/api/v1`.
     Данные и ограничения согласованы со спецификацией БД и миграциями Liquibase.
-    Ответы об ошибках содержат обязательный `code`; значения и соответствие HTTP-статусам
-    определены в `_common.yaml`, схемы `ErrorCode` и `ErrorResponse`.
+    В ошибках обязателен `code`. Коды и HTTP-статусы — в схемах
+    `ErrorCode` и `ErrorResponse` файла `_common.yaml`.
 
-    Расписание точек — по времени Уфы, `Asia/Yekaterinburg` (UTC+05:00), независимо
+    Точки работают по времени Уфы, `Asia/Yekaterinburg` (UTC+05:00), независимо
     от настроек сервера. В MVP `opening_time < closing_time`; ночной и круглосуточный
     график не поддерживаются.
 
     ## MVP и общая БД
-    К1 создает заказ в `ACCEPTED` и снимки позиций в общей БД.
+    Клиентский контур (К1) сохраняет заказ в `ACCEPTED` и снимки позиций в общей БД.
     Оплата — на кассе при получении; онлайн- и mock-платежи, этап `CREATED` отложены.
-    К2 читает очередь из `orders` и `order_items` и обновляет заказ в БД;
-    К1 читает его состояние оттуда же.
-    Взаимодействие — только через БД, без межконтурных вызовов, HTTP-операций,
-    callback и событий (см. `../diagrams/c4_architecture.md` и `../diagrams/order_sequence.md`).
+    Бизнес-контур (К2) читает очередь из `orders` и `order_items` и обновляет заказ;
+    К1 читает его состояние из той же БД.
+    Обмен между контурами — только через БД: без HTTP-операций, callback, событий
+    и других межконтурных вызовов (см. `../diagrams/c4_architecture.md` и `../diagrams/order_sequence.md`).
 
     ## Аутентификация
-    Сотрудники хранятся в `employees` отдельно от клиентов (`users`),
-    каждый привязан к точке (`place_id`). Пароль хранится только как Argon2id-хэш
-    (`password_hash`); пароли и хэши не возвращаются в API.
-    Вход — `POST /business/auth/login`, без авторизации (`security: []`).
+    Сотрудники хранятся в `employees`, клиенты — в `users`.
+    Сотрудник привязан к точке (`place_id`). Пароль хранится только как Argon2id-хэш
+    (`password_hash`); API не возвращает пароли и хэши.
+    Вход — `POST /business/auth/login`, авторизация не нужна (`security: []`).
     При `is_active = false` вход запрещен (`401`).
 
     Закрытые операции требуют `Authorization: Bearer <token>`.
-    Клеймы JWT: `sub` (логин), `employee_id`, `role`, `place_id`, `full_name`,
+    Поля JWT (клеймы): `sub` (логин), `employee_id`, `role`, `place_id`, `full_name`,
     `iat`, `exp`. Срок жизни — 3600 секунд.
 
     ## Доступ
     `place_id` из JWT должен совпадать с `placeId` в пути, `place_id` в query
     или точкой заказа. Чужая точка — `403`.
-    `COOK`: очередь, статусы заказов, стоп-лист.
+    `COOK`: просмотр очереди и отдельных заказов, смена статусов, просмотр и изменение стоп-листа.
     `MANAGER`: те же операции, управление своей точкой, создание, редактирование
-    и архивация ее блюд.
+    и архивация её блюд.
 servers:
   - url: http://localhost:8080/api/v1
     description: Локальная разработка
@@ -64,12 +64,12 @@ paths:
       tags: [Kitchen]
       summary: Активная очередь кухни
       description: |
-        Возвращает заказы своей точки в `ACCEPTED`, `COOKING`, `READY`.
-        Заказ появляется после сохранения К1 заказа в `ACCEPTED` и снимков `order_items`
-        в общей БД, без отдельной передачи через API.
+        Возвращает заказы своей точки со статусами `ACCEPTED`, `COOKING`, `READY`.
+        Заказ появляется, когда К1 сохраняет его в `ACCEPTED` и снимки `order_items`
+        в общей БД; отдельной передачи через API нет.
         Фильтры — `orders.place_id` и `orders.status`
         (индекс `idx_orders_place_status_created (place_id, status, created_at)`).
-        Порядок — `created_at ASC`, старые первыми, в том числе без фильтра статуса.
+        Сортировка — `created_at ASC`: старые заказы первыми, в том числе без фильтра статуса.
         Доступ: `COOK`, `MANAGER`; `place_id` должен совпадать с точкой в JWT.
       operationId: getKitchenQueue
       parameters:
@@ -105,7 +105,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
@@ -116,53 +116,96 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /kitchen/orders/{orderId}:
+    get:
+      tags: [Kitchen]
+      summary: Заказ своей точки
+      description: |
+        Возвращает заказ своей точки в любом сохранённом статусе, включая
+        `COMPLETED` и `CANCELLED`. Точка определяется по JWT сотрудника.
+        Состав, цены, имя клиента и модификаторы берутся из сохранённого заказа
+        и снимков `order_items`, без обращения к текущему меню или профилю клиента.
+        Так можно проверить смену статуса, даже когда заказ уже исчез из очереди.
+        Доступ: `COOK`, `MANAGER`. Чужой заказ — `403`, отсутствующий — `404`.
+      operationId: getKitchenOrder
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Заказ с временными метками, сведениями об отмене и снимками позиций.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KitchenOrder'
+        '400':
+          description: Некорректный формат `orderId` или выход за пределы int64.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Токен не передан, недействителен или истёк.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Недостаточно прав или заказ относится к другой точке.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Заказ не найден.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
   /kitchen/orders/{orderId}/status:
     patch:
       tags: [Kitchen]
       summary: Изменение статуса заказа
       description: |
         Доступ: `COOK`, `MANAGER`; `orders.place_id` должен совпадать с точкой в JWT.
-        Переходы: `ACCEPTED` → `COOKING` → `READY` → `COMPLETED`.
-        Отмена доступна и повару, и менеджеру своей точки:
+        Статусы меняются по цепочке: `ACCEPTED` → `COOKING` → `READY` → `COMPLETED`.
+        Повар и менеджер могут отменить заказ своей точки по причинам:
         - `OUT_OF_STOCK`, `KITCHEN_OVERLOADED`, `TECHNICAL_FAILURE` — из `ACCEPTED`, `COOKING`, `READY`;
-        - `CLIENT_CANCELLED` — только из `ACCEPTED`: сотрудник фиксирует просьбу клиента до готовки;
-        - `CLIENT_NO_SHOW` — только из `READY`, при заполненном `ready_at` и
-          времени сервера >= `ready_at + 30 минут`. Ровно 30 минут достаточно.
-        Клиентский эндпоинт отмены и автоматическая отмена по таймауту в MVP отсутствуют.
+        - `CLIENT_CANCELLED` — только из `ACCEPTED`: сотрудник записывает просьбу клиента до начала готовки;
+        - `CLIENT_NO_SHOW` — только из `READY` с заполненным `ready_at`,
+          когда время сервера >= `ready_at + 30 минут` (ровно 30 минут достаточно).
+        В MVP нет клиентской операции отмены и автоматической отмены по таймауту.
         Известная причина, не подходящая статусу или сроку, — `409` без изменений.
-        `COMPLETED` и `CANCELLED` — финальные статусы. Пропуск этапа, обратный
-        переход, повтор текущего статуса или переход из финального статуса — `409`.
+        `COMPLETED` и `CANCELLED` — финальные статусы. Пропуск этапа, обратный переход,
+        повтор текущего статуса или переход из финального статуса — `409`.
         Установить `CREATED` или `ACCEPTED` этой операцией нельзя.
 
-        Сервер согласует проверку текущего статуса и условий отмены с записью в одной
-        транзакции: конкурирующий переход не может обойти эти условия.
-        Вместе сохраняет `orders.status` и время перехода:
+        Проверка текущего статуса и условий отмены и запись — в одной транзакции:
+        параллельный переход не может обойти проверки.
+        Вместе записывает `orders.status` и время перехода:
         `COOKING` — `cooking_started_at`, `READY` — `ready_at`,
         `COMPLETED` — `completed_at`, `CANCELLED` — `cancelled_at`.
-        Предыдущие метки сохраняются, метки недостигнутых этапов — `null`.
-        При отмене обязательна `cancellation_reason`, `cancellation_comment` необязателен.
+        Предыдущие метки сохраняются, у недостигнутых этапов — `null`; время задаёт сервер.
+        При отмене обязательна `cancellation_reason`; `cancellation_comment` необязателен.
         Комментарий — не более 500 символов Unicode (кодовых точек); превышение —
-        `400 VALIDATION_ERROR` без изменений. Отсутствие, `null`, пустая строка и пробелы
-        допустимы; сервер сохраняет переданное значение без обрезания и нормализации.
-        Статус, время и сведения об отмене сохраняются вместе
-        (`chk_orders_cancellation_fields`). Клиент передает статус и сведения об отмене;
-        время задает сервер. Для других целевых статусов поля `cancellation_reason`
-        и `cancellation_comment` не передаются; их присутствие, включая `null`, — `400`.
+        `400 VALIDATION_ERROR` без изменений. Его можно не передавать или передать
+        `null`, пустую строку либо пробелы. Значение сохраняется без обрезания и нормализации.
+        Клиент передаёт статус и сведения об отмене; сервер сохраняет их вместе
+        с временем (`chk_orders_cancellation_fields`). Для других целевых статусов
+        `cancellation_reason` и `cancellation_comment` запрещены, даже с `null` — `400`.
 
         К1 читает результат из общей БД при `GET /orders/{orderId}`;
         при `READY` клиент видит «Заберите заказ». Вызовов и событий между контурами нет.
-        При отмене автоматического возврата нет: в MVP оплата на кассе.
+        При отмене нет автоматического возврата денег: в MVP оплата на кассе.
       operationId: updateOrderStatus
       parameters:
         - $ref: '#/components/parameters/OrderId'
       requestBody:
         required: true
         description: |
-          Для `COOKING`, `READY`, `COMPLETED` достаточно `status`.
-          При `CANCELLED` обязательна `cancellation_reason` из перечисления БД, без `null`;
-          `cancellation_comment` необязателен. `cancelled_at` задает сервер.
-          Допустимость причины зависит от текущего заказа и проверяется сервером
-          по правилам операции. Для других целевых статусов сведения об отмене запрещены.
+          Для `COOKING`, `READY`, `COMPLETED` достаточно `status`; поля отмены запрещены.
+          При `CANCELLED` нужна `cancellation_reason` из перечисления БД, без `null`;
+          `cancellation_comment` необязателен, `cancelled_at` задаёт сервер.
+          Сервер проверяет причину по состоянию заказа и правилам операции.
         content:
           application/json:
             schema:
@@ -170,7 +213,7 @@ paths:
       responses:
         '200':
           description: |
-            Обновленный заказ с меткой текущего перехода и сохраненными предыдущими метками.
+            Обновлённый заказ с новой и сохранёнными предыдущими временными метками.
             При `CANCELLED` заполнены `cancelled_at` и `cancellation_reason`.
           content:
             application/json:
@@ -186,7 +229,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
@@ -218,23 +261,71 @@ paths:
   # СТОП-ЛИСТ
   # ================================================================
   /business/places/{placeId}/stop-list:
+    get:
+      tags: [StopList]
+      summary: Доступность блюд и модификаторов для кухни
+      description: |
+        Возвращает все неархивные блюда своей точки с модификаторами,
+        включая доступные и недоступные. Архивные блюда и их модификаторы исключены.
+        Флаги `is_available` независимы: недоступность блюда не меняет флаги модификаторов.
+        Блюда и модификаторы читаются из одного согласованного снимка БД
+        и сортируются по ID по возрастанию.
+        Если неархивных блюд нет, ответ — `200` и `[]`.
+        Чтение доступно при любом рабочем статусе точки и не меняет данные.
+        Доступ: `COOK`, `MANAGER` своей точки. Сначала проверяется совпадение `placeId` с точкой сотрудника,
+        затем наличие точки: чужой `placeId` — `403`, даже если точки нет.
+      operationId: getStopList
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      responses:
+        '200':
+          description: Неархивные блюда и их модификаторы с текущими флагами доступности.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MenuItem'
+        '400':
+          description: Некорректный формат `placeId` или выход за пределы int64.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Токен не передан, недействителен или истёк.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Недостаточно прав или точка не совпадает с точкой сотрудника.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Точка из JWT не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
     post:
       tags: [StopList]
       summary: Пакетное обновление стоп-листа
       description: |
-        Обновляет `is_available` у блюд (`MENU_ITEM`, `menu_items.id`)
+        Меняет `is_available` у блюд (`MENU_ITEM`, `menu_items.id`)
         и модификаторов (`MODIFIER`, `modifiers.id`).
-        `false` включает стоп-лист, `true` возвращает доступность.
-        `is_archived` не меняется: архивное блюдо остается скрытым в каталоге.
+        `false` добавляет позицию в стоп-лист, `true` делает её доступной.
+        `is_archived` не меняется: архивное блюдо остаётся скрытым в каталоге.
 
-        Доступ: `COOK`, `MANAGER` своей точки. Проверяет `menu_items.place_id`;
-        для модификатора определяет точку через `modifiers.menu_item_id` → `menu_items.place_id`.
-        Проверяет весь пакет и применяет его в одной транзакции. При любой ошибке изменений нет.
-        Повтор пары `(type, id)` — `400`, даже при разных `is_available`.
-        Уникальность пар проверяет сервер.
+        Доступ: `COOK`, `MANAGER` своей точки. Сервер проверяет `menu_items.place_id`;
+        для модификатора находит точку через `modifiers.menu_item_id` → `menu_items.place_id`.
+        Весь пакет проверяется и применяется в одной транзакции; при любой ошибке изменений нет.
+        Сервер отклоняет повтор `(type, id)` с `400`, даже если `is_available` различается.
 
-        Ответ содержит идентификаторы, типы и итоговые `is_available`.
-        `updated_at` — время операции на сервере, а не поле обновляемых таблиц.
+        В ответе — ID, типы и итоговые `is_available`.
+        `updated_at` — время операции на сервере; в обновляемых таблицах не хранится.
       operationId: updateStopList
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -258,7 +349,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
@@ -282,23 +373,23 @@ paths:
   /business/places/{placeId}/pause:
     post:
       tags: [PlaceManagement]
-      summary: Техперерыв
+      summary: Пауза в приёме заказов
       description: |
-        Доступ: `MANAGER` своей точки. Разрешён только переход `OPEN` → `PAUSED`
-        в интервале приёма заказов: не раньше открытия и не менее 15 минут до закрытия.
+        Доступ: `MANAGER` своей точки. Переход `OPEN` → `PAUSED` разрешён
+        только в интервале приёма: не раньше открытия и не менее 15 минут до закрытия.
         Перед проверкой К2 актуализирует статус по расписанию и сроку паузы.
         Из актуальных `PAUSED`, `CLOSING_SOON`, `CLOSED` — `409`;
         повтор не продлевает действующую паузу.
 
-        `places.paused_until` (`TIMESTAMPTZ`) — время сервера плюс `pause_minutes`.
-        Без длительности или при `pause_minutes: null` — `null`. Пауза снимается через `/resume`, автоматически
-        при наступлении `paused_until` или завершении интервала приёма, что раньше.
-        Без длительности она также заканчивается с интервалом приёма и не переносится
-        на следующий рабочий день. Расписание имеет приоритет над паузой.
-        При завершении паузы статус определяется расписанием, `paused_until = null`.
+        Срок паузы (`places.paused_until`, `TIMESTAMPTZ`) — время сервера плюс `pause_minutes`.
+        Без длительности или при `pause_minutes: null` срок равен `null`.
+        Пауза снимается через `/resume` или автоматически: по сроку либо в конце
+        интервала приёма, что раньше. Даже пауза без срока заканчивается с этим
+        интервалом и не переносится на следующий рабочий день: расписание имеет приоритет.
+        После паузы статус определяется расписанием, `paused_until = null`.
 
         Проверка и изменение `status`/`paused_until` согласованы в одной транзакции.
-        Отказ команды не отменяет актуализацию по времени. Ранее принятые заказы не меняются.
+        Отказ команды сохраняет актуализацию по времени. Ранее принятые заказы не меняются.
       operationId: pausePlace
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -322,13 +413,13 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: Точка не совпадает с точкой сотрудника.
+          description: У сотрудника другая точка.
           content:
             application/json:
               schema:
@@ -352,15 +443,15 @@ paths:
       tags: [PlaceManagement]
       summary: Снятие паузы точки
       description: |
-        Доступ: `MANAGER` своей точки. Снимает паузу и одновременно очищает `paused_until`.
+        Доступ: `MANAGER` своей точки. Снимает паузу и очищает `paused_until`.
         Итоговый статус определяется текущим расписанием:
-        - `OPEN` — приём уже начался и до закрытия не менее 15 минут;
+        - `OPEN` — приём начался, до закрытия не менее 15 минут;
         - `CLOSING_SOON` — точка ещё работает, до закрытия меньше 15 минут;
         - `CLOSED` — вне рабочего времени.
-        Поэтому снятие паузы не гарантирует `OPEN` и не позволяет обойти расписание.
-        Если паузы уже нет (в том числе после её автоматического завершения), возвращает
-        `200` с актуальным статусом по расписанию и `paused_until = null`.
-        Повтор безопасен. Актуализация времени и запись полей согласованы в одной транзакции.
+        Снятие паузы не меняет расписание и не гарантирует `OPEN`.
+        Если паузы уже нет, в том числе после автоматического завершения,
+        возвращает `200` с актуальным статусом и `paused_until = null`.
+        Повтор безопасен. Актуализация по времени и запись полей согласованы в одной транзакции.
         Ранее принятые заказы не меняются.
       operationId: resumePlace
       parameters:
@@ -373,13 +464,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlaceStatusResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: Точка не совпадает с точкой сотрудника.
+          description: У сотрудника другая точка.
           content:
             application/json:
               schema:
@@ -399,10 +490,10 @@ paths:
       tags: [MenuManagement]
       summary: Меню для редактирования
       description: |
-        Возвращает блюда по `menu_items.place_id`, включая архивные и недоступные.
-        Для каждого блюда включает модификаторы по `modifiers.menu_item_id`,
-        в том числе из стоп-листа. Архивация блюда сохраняет модификаторы;
-        если их нет, возвращается пустой список.
+        Возвращает все блюда точки (`menu_items.place_id`), включая архивные
+        и недоступные, с модификаторами по `modifiers.menu_item_id`.
+        Модификаторы из стоп-листа тоже включены; архивация блюда их не удаляет.
+        Если модификаторов нет, возвращается пустой список.
         Доступ: `MANAGER` своей точки.
         Публичное меню без архивных блюд — `GET /places/{placeId}/menu` (client_api.yaml).
       operationId: getManagedMenu
@@ -418,13 +509,13 @@ paths:
                 items:
                   $ref: '#/components/schemas/MenuItem'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: Точка не совпадает с точкой сотрудника.
+          description: У сотрудника другая точка.
           content:
             application/json:
               schema:
@@ -439,8 +530,8 @@ paths:
       tags: [MenuManagement]
       summary: Создание блюда
       description: |
-        Создает `menu_items` с `place_id` из пути.
-        `base_price >= 1.00`, `cooking_time` — целое число минут больше нуля,
+        Создаёт блюдо в `menu_items` с `place_id` из пути.
+        `base_price >= 1.00`, `cooking_time` — целое положительное число минут,
         категория — из `MenuCategory`.
         Начальные значения: `is_available = true`, `is_archived = false`.
         Доступ: `MANAGER` своей точки.
@@ -455,7 +546,7 @@ paths:
               $ref: '#/components/schemas/MenuItemCreateRequest'
       responses:
         '201':
-          description: Блюдо создано; ссылка — в заголовке `Location`.
+          description: Блюдо создано; его URL — в заголовке `Location`.
           headers:
             Location:
               schema:
@@ -472,13 +563,13 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: Точка не совпадает с точкой сотрудника.
+          description: У сотрудника другая точка.
           content:
             application/json:
               schema:
@@ -495,12 +586,12 @@ paths:
       tags: [MenuManagement]
       summary: Редактирование и архивация блюда
       description: |
-        Обновляет переданные поля `menu_items`, остальные сохраняет.
-        `description = null` очищает описание; `category` — любое значение
-        `MenuCategory`, кроме `null`.
+        Обновляет переданные поля `menu_items`; остальные сохраняет.
+        `description = null` очищает описание; `category` принимает любое
+        значение `MenuCategory`, кроме `null`.
         `is_archived = true` скрывает блюдо в клиентском каталоге,
-        `false` снимает архивацию. `is_available` меняется через стоп-лист.
-        Архивация — UPDATE без физического удаления; модификаторы и снимки `order_items` сохраняются.
+        `false` возвращает его из архива. `is_available` меняется через стоп-лист.
+        Архивация обновляет запись без удаления блюда, модификаторов и снимков `order_items`.
         Доступ: `MANAGER`; `menu_items.place_id = placeId`, точка совпадает с JWT.
       operationId: updateMenuItem
       parameters:
@@ -526,7 +617,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
@@ -549,12 +640,12 @@ paths:
       tags: [MenuManagement]
       summary: Создание модификатора блюда
       description: |
-        Создает `modifiers` для блюда `itemId` из пути; `id` генерирует БД.
-        Доступ: `MANAGER` своей точки; проверяет `menu_items.place_id = placeId`
-        и точку сотрудника.
+        Создаёт модификатор в `modifiers` для блюда `itemId` из пути; `id` генерирует БД.
+        Доступ: `MANAGER` своей точки. Сервер проверяет `menu_items.place_id = placeId`
+        и совпадение точки с точкой сотрудника.
         `is_available` по умолчанию — `true`. Цена: `EXCLUSION` — 0,
         `ADDON` — неотрицательная.
-        Модификатор доступен в `GET /business/places/{placeId}/menu`.
+        Модификатор появляется в `GET /business/places/{placeId}/menu`.
         Снимки заказов не меняются.
       operationId: createMenuModifier
       parameters:
@@ -580,7 +671,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
@@ -602,14 +693,14 @@ paths:
       tags: [MenuManagement]
       summary: Редактирование модификатора блюда
       description: |
-        Обновляет название, цену или тип; остальные поля сохраняет. `null` запрещен.
-        Блюдо не меняется, доступность управляется через стоп-лист.
-        Доступ: `MANAGER` своей точки; проверяет `menu_items.place_id = placeId`
+        Обновляет переданные название, цену или тип; остальные поля сохраняет. `null` запрещён.
+        Блюдо не меняется, доступность меняется через стоп-лист.
+        Доступ: `MANAGER` своей точки. Сервер проверяет `menu_items.place_id = placeId`
         и `modifiers.menu_item_id = itemId`.
 
-        В одной транзакции проверяет итоговую запись: цена `EXCLUSION` — 0,
-        `ADDON` — неотрицательная. При смене типа на `EXCLUSION` с положительной
-        ценой нужно передать `price = 0`; иначе `400` без изменений.
+        В одной транзакции проверяет итоговые тип и цену: для `EXCLUSION` цена — 0,
+        для `ADDON` — неотрицательная. Если сохранённая цена положительна, при смене
+        типа на `EXCLUSION` нужно передать `price = 0`; иначе — `400` без изменений.
         Сервер не обнуляет цену автоматически. Снимки `order_items` не меняются.
       operationId: updateMenuModifier
       parameters:
@@ -636,7 +727,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
@@ -657,11 +748,11 @@ paths:
       tags: [MenuManagement]
       summary: Удаление модификатора блюда
       description: |
-        Физически удаляет `modifiers`. Доступ: `MANAGER` своей точки;
-        проверяет `menu_items.place_id = placeId` и `modifiers.menu_item_id = itemId`.
+        Удаляет модификатор из таблицы `modifiers`. Доступ: `MANAGER` своей точки;
+        сервер проверяет `menu_items.place_id = placeId` и `modifiers.menu_item_id = itemId`.
         JSONB корзин и снимки `order_items` не меняются.
-        Если ссылка осталась в корзине, `POST /orders` отклонит заказ:
-        удаленный модификатор недоступен. Названия и цены в оформленных заказах сохраняются.
+        Если в корзине осталась ссылка на удалённый модификатор, `POST /orders`
+        отклонит заказ: модификатор недоступен. Названия и цены в оформленных заказах сохраняются.
       operationId: deleteMenuModifier
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -671,7 +762,7 @@ paths:
         '204':
           description: Модификатор удален.
         '401':
-          description: JWT сотрудника отсутствует, недействителен или истек.
+          description: Токен не передан, недействителен или истёк.
           content:
             application/json:
               schema:
@@ -698,12 +789,13 @@ paths:
       summary: Вход сотрудника
       description: |
         Публичный вход повара или менеджера.
-        Последовательно проверяет логин в `employees.username`, `is_active`
-        и пароль через Argon2id по `password_hash`. Любая неудачная проверка — `401`.
-        Отсутствующий или пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
-        Непарные суррогаты UTF-16 в пароле отклоняются с `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
-        Пароль длиннее 64 символов Unicode (кодовых точек) отклоняется с `401 AUTHENTICATION_FAILED` до вычисления Argon2id, без усечения.
-        При успехе возвращает Bearer JWT на 3600 секунд с клеймами
+        По порядку проверяет логин (`employees.username`), активность (`is_active`)
+        и пароль через Argon2id по `password_hash`. Ошибка любой проверки — `401`.
+        Отсутствующий или пустой пароль — `400 VALIDATION_ERROR` до проверки учётных данных.
+        Непарные суррогаты UTF-16 в пароле — `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
+        Пароль длиннее 64 символов Unicode (кодовых точек) — `401 AUTHENTICATION_FAILED`
+        до вычисления Argon2id; пароль не усекается.
+        При успехе выдаёт Bearer JWT на 3600 секунд с клеймами
         `employee_id`, `role`, `place_id`, `full_name`.
       operationId: staffLogin
       security: []
@@ -721,13 +813,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
-          description: Пустое или некорректное тело запроса, включая непарные суррогаты UTF-16 в пароле. Код - VALIDATION_ERROR.
+          description: Пустое или некорректное тело запроса, включая непарные суррогаты UTF-16 в пароле. Код — `VALIDATION_ERROR`.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Неверный логин или пароль (включая превышение 64 символов Unicode) либо учетная запись отключена. Код - AUTHENTICATION_FAILED.
+          description: Неверный логин или пароль, пароль длиннее 64 символов Unicode либо учётная запись отключена. Код — `AUTHENTICATION_FAILED`.
           content:
             application/json:
               schema:
@@ -786,12 +878,11 @@ components:
       type: object
       description: |
         Заказ из `orders` со снимками `order_items`.
-        Временные метки — `TIMESTAMPTZ` в БД, `date-time` с часовым поясом в API.
-        Недостигнутые этапы имеют метку `null`. При `COOKING` заполнено
-        `cooking_started_at`, при `READY` — также `ready_at`,
-        при `COMPLETED` — также `completed_at`.
-        При `CANCELLED` обязательны `cancelled_at` и `cancellation_reason`,
-        обе не равны `null`; предыдущие метки сохраняются.
+        Метки времени — `TIMESTAMPTZ` в БД, `date-time` с часовым поясом в API.
+        При `COOKING` заполнено `cooking_started_at`, при `READY` — ещё `ready_at`,
+        при `COMPLETED` — ещё `completed_at`. У недостигнутых этапов метки — `null`.
+        При `CANCELLED` поля `cancelled_at` и `cancellation_reason` не равны `null`;
+        предыдущие метки сохраняются.
       required:
         - order_id
         - place_id
@@ -876,7 +967,7 @@ components:
         items:
           type: array
           minItems: 1
-          description: Снимки позиций с базовой ценой и всеми модификаторами с ценами.
+          description: Снимки позиций с базовой ценой и ценами всех модификаторов.
           items:
             $ref: '#/components/schemas/OrderItemSnapshot'
       oneOf:
@@ -927,7 +1018,7 @@ components:
       type: object
       description: |
         Неизменяемый снимок позиции: название, базовая цена, количество, сумма
-        и все модификаторы с ценами. Изменения меню на снимок не влияют.
+        и все модификаторы с ценами. Изменения меню на него не влияют.
       required: [dish_name, base_price, quantity, subtotal, modifiers_snapshot]
       properties:
         menu_item_id:
@@ -968,10 +1059,10 @@ components:
     OrderStatusUpdateRequest:
       type: object
       description: |
-        Целевой статус и сведения об отмене. При `CANCELLED` обязательна
-        `cancellation_reason` без `null`; сервер одновременно задает `cancelled_at`.
-        Текущий статус и срок для выбранной причины проверяются по БД (описание операции).
-        При другом целевом статусе оба поля сведений об отмене должны отсутствовать.
+        Целевой статус и сведения об отмене. Для `CANCELLED` нужна
+        `cancellation_reason` без `null`; сервер задаёт `cancelled_at`.
+        Статус и срок для причины проверяются по БД (см. правила операции).
+        Для других статусов поля отмены запрещены.
       required: [status]
       properties:
         status:
@@ -986,9 +1077,9 @@ components:
           nullable: true
           maxLength: 500
           description: |
-            Необязательное пояснение кухни при отмене, не более 500 символов Unicode
-            (кодовых точек). Отсутствие и null допустимы; пустая строка и пробелы
-            сохраняются как переданы. Сервер не обрезает и не нормализует значение.
+            Комментарий кухни при отмене: не более 500 символов Unicode (кодовых точек).
+            Необязателен, допускает `null`, пустую строку и пробелы;
+            значение не обрезается и не нормализуется.
           example: Закончился фирменный соус
       oneOf:
         - not:
@@ -1007,7 +1098,7 @@ components:
     # ---------- Стоп-лист ----------
     StopListUpdateRequest:
       type: object
-      description: Атомарное обновление. Сервер проверяет уникальность `(type, id)` независимо от `is_available`.
+      description: Пакет применяется целиком. Сервер проверяет уникальность `(type, id)` независимо от `is_available`.
       required: [items]
       properties:
         items:
@@ -1059,13 +1150,13 @@ components:
       type: object
       additionalProperties: false
       description: |
-        Пауза из OPEN в интервале приёма. Снятие — через `/resume`, по сроку
-        или при завершении интервала приёма. Повтор действующей паузы — `409`.
+        Пауза из `OPEN` в интервале приёма. Снимается через `/resume`, по сроку
+        или в конце интервала приёма. Повтор действующей паузы — `409`.
         Тело запроса — JSON-объект. `{}` и `{"pause_minutes": null}` задают паузу без срока.
-        Разрешено только поле `pause_minutes`; неизвестные поля возвращают `400 VALIDATION_ERROR`.
-        Клиент передаёт длительность целым JSON-числом согласно схеме.
-        Обработка значений другого типа (например, дробей или строк) не специфицирована:
-        нельзя рассчитывать на их преобразование, успешный ответ или обязательный отказ `400`.
+        Разрешено только `pause_minutes`; неизвестные поля — `400 VALIDATION_ERROR`.
+        Длительность передаётся целым JSON-числом по схеме. Для других типов
+        (например, дробей или строк) поведение не определено: преобразование,
+        успешный ответ и отказ `400` не гарантируются.
       properties:
         pause_minutes:
           type: integer
@@ -1073,7 +1164,7 @@ components:
           nullable: true
           minimum: 1
           maximum: 2147483647
-          description: Длительность в минутах. Если не задана или равна null, `places.paused_until = null`.
+          description: Длительность в минутах; если поле не передано или равно `null`, `places.paused_until = null`.
           example: 20
     PlaceStatusResponse:
       type: object
@@ -1188,7 +1279,7 @@ components:
       properties:
         name:
           type: string
-          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
+          description: В названии нужен хотя бы один непробельный символ. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 150
           example: Шаурма Барбекю XL
@@ -1215,14 +1306,14 @@ components:
     MenuItemUpdateRequest:
       type: object
       description: |
-        Хотя бы одно поле; остальные сохраняются. Только `description` допускает
-        `null` для очистки. Архивация не влияет на доступность в стоп-листе.
+        Передайте хотя бы одно поле; остальные сохраняются. Только `description`
+        допускает `null` для очистки. Архивация не меняет доступность в стоп-листе.
       minProperties: 1
       additionalProperties: false
       properties:
         name:
           type: string
-          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
+          description: В названии нужен хотя бы один непробельный символ. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 150
           example: Шаурма Барбекю XL
@@ -1247,7 +1338,7 @@ components:
           example: 5
         is_archived:
           type: boolean
-          description: '`true` — архивировать, `false` — снять архивацию. Блюдо не удаляется.'
+          description: '`true` — в архив, `false` — из архива. Блюдо не удаляется.'
           example: true
     MenuModifierCreateRequest:
       type: object
@@ -1256,7 +1347,7 @@ components:
       properties:
         name:
           type: string
-          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
+          description: В названии нужен хотя бы один непробельный символ. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 100
           example: Халапеньо
@@ -1288,14 +1379,14 @@ components:
     MenuModifierUpdateRequest:
       type: object
       description: |
-        Хотя бы одно поле. Сервер проверяет тип и цену с учетом сохраненных значений:
+        Передайте хотя бы одно поле. Сервер проверяет тип и цену с учётом сохранённых значений:
         `EXCLUSION` — цена 0, `ADDON` — неотрицательная.
       minProperties: 1
       additionalProperties: false
       properties:
         name:
           type: string
-          description: Название не может состоять только из пробельных символов. Пробелы по краям сохраняются.
+          description: В названии нужен хотя бы один непробельный символ. Пробелы по краям сохраняются.
           minLength: 1
           maxLength: 100
           example: Халапеньо
@@ -1333,11 +1424,11 @@ components:
           format: password
           writeOnly: true
           description: |
-            Не более 64 символов Unicode (кодовых точек) после декодирования JSON.
-            Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
-            Отсутствующий пароль или пустая строка - 400 VALIDATION_ERROR.
-            Непарные суррогаты UTF-16 - 400 VALIDATION_ERROR до проверки длины и вычисления Argon2id.
-            Превышение лимита - 401 AUTHENTICATION_FAILED до вычисления Argon2id.
+            До 64 символов Unicode (кодовых точек) после декодирования JSON.
+            Пробелы не обрезаются; Unicode-нормализации и усечения нет.
+            Отсутствующий или пустой пароль — `400 VALIDATION_ERROR`.
+            Непарные суррогаты UTF-16 — `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
+            Превышение лимита — `401 AUTHENTICATION_FAILED` до вычисления Argon2id.
           example: StrongPassword123
     TokenResponse:
       type: object

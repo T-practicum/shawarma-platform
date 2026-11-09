@@ -4,6 +4,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.menu.persistence.MenuItemEntity;
@@ -16,7 +17,7 @@ import shawarma.common.error.ErrorCode;
 
 import static java.util.stream.Collectors.groupingBy;
 
-/** Возвращает менеджеру меню его точки с модификаторами, включая архивные и недоступные блюда. */
+/** Читает служебное меню менеджера и доступность неархивных блюд для кухни. */
 @Service
 @RequiredArgsConstructor
 public class MenuQueryService {
@@ -30,8 +31,17 @@ public class MenuQueryService {
 	@Transactional(readOnly = true)
 	public List<MenuItemView> getMenu(long placeId) {
 		access.checkAccess(placeId);
+		return loadModifiers(placeId, menu.findAllByPlaceIdOrderByIdAsc(placeId));
+	}
 
-		var items = menu.findAllByPlaceIdOrderByIdAsc(placeId);
+	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+	public List<MenuItemView> getStopList(long placeId) {
+		access.checkAccess(placeId);
+		return loadModifiers(placeId, menu.findAllByPlaceIdAndArchivedFalseOrderByIdAsc(placeId));
+	}
+
+	private List<MenuItemView> loadModifiers(long placeId, List<MenuItemEntity> items) {
 		if (items.isEmpty()) {
 			checkPlaceExists(placeId);
 			return List.of();

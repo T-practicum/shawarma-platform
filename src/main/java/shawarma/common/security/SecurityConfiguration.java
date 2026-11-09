@@ -68,7 +68,10 @@ public class SecurityConfiguration {
 								"/api/v1/places/{placeId}/menu").permitAll()
 
 						// кухня и стоп-лист - повар или менеджер
-						.requestMatchers(HttpMethod.GET, "/api/v1/kitchen/orders").hasAnyRole("COOK", "MANAGER")
+						.requestMatchers(HttpMethod.GET,
+								"/api/v1/kitchen/orders",
+								"/api/v1/kitchen/orders/{orderId}",
+								"/api/v1/business/places/{placeId}/stop-list").hasAnyRole("COOK", "MANAGER")
 						.requestMatchers(HttpMethod.PATCH, "/api/v1/kitchen/orders/{orderId}/status")
 								.hasAnyRole("COOK", "MANAGER")
 						.requestMatchers(HttpMethod.POST, "/api/v1/business/places/{placeId}/stop-list")
