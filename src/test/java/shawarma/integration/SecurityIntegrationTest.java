@@ -217,6 +217,8 @@ class SecurityIntegrationTest {
 				.andExpect(jsonPath("$.paths['/api/v1/business/places'].get.security").isEmpty())
 				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}'].get.security").isEmpty())
 				.andExpect(jsonPath("$.paths['/api/v1/kitchen/orders'].get").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/kitchen/orders/{orderId}'].get").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/stop-list'].get").exists())
 				.andExpect(jsonPath("$.paths['/error']").doesNotExist());
 		error(post("/v3/api-docs"), 401);
 		error(get("/api/v1/kitchen/orders"), 401);
@@ -358,6 +360,18 @@ class SecurityIntegrationTest {
 		error(bearer(get(path, own), "broken"), 401);
 		error(bearer(get(path, own), cook), 403);
 		error(bearer(get(path, own), customer), 403);
+	}
+
+	@Test
+	void businessReadRoutesRequireEmployeeAuthentication() throws Exception {
+		Long own = placeId("dev_vuz");
+		long order = jdbc.sql("SELECT id FROM orders WHERE place_id = :place").param("place", own).query(Long.class).single();
+		String customer = tokens.issue("customer", Map.of("user_id", 7L, "name", "Клиент", "role", "ROLE_CUSTOMER"));
+		for (String path : List.of("/api/v1/business/places/" + own + "/stop-list", "/api/v1/kitchen/orders/" + order)) {
+			error(get(path), 401);
+			error(bearer(get(path), "broken"), 401);
+			error(bearer(get(path), customer), 403);
+		}
 	}
 
 	@Test

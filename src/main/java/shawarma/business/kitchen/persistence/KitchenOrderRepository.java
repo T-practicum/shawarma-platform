@@ -23,4 +23,7 @@ public interface KitchenOrderRepository extends Repository<KitchenOrderEntity, L
 	List<KitchenOrderEntity> findByPlaceIdAndStatusOrderByCreatedAtAscIdAsc(Long placeId, OrderStatus status);
 
 	Optional<KitchenOrderEntity> findByIdAndPlaceId(Long id, Long placeId);
+
+	@Query("SELECT kitchenOrder.placeId FROM KitchenOrder kitchenOrder WHERE kitchenOrder.id = :id")
+	Optional<Long> findPlaceId(@Param("id") Long id);
 }

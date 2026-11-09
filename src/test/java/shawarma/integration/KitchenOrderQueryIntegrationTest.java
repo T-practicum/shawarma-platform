@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -60,6 +61,107 @@ class KitchenOrderQueryIntegrationTest {
 	@Autowired private JdbcTemplate jdbc;
 	@Autowired private JwtTokenIssuer tokens;
 	@Autowired private KitchenOrderQueryService service;
+
+	@ParameterizedTest
+	@EnumSource(OrderStatus.class)
+	void returnsSingleOwnOrderInAnyStatusWithStoredSnapshots(OrderStatus initial) throws Exception {
+		long own = insertPlace();
+		long id = insertOrder(own, initial, CREATED, MODIFIERS);
+		if (initial == OrderStatus.CANCELLED) {
+			jdbc.update("UPDATE orders SET cancellation_comment = 'Закончился соус' WHERE id = ?", id);
+		}
+		for (EmployeeRole role : EmployeeRole.values()) {
+			var response = mvc.perform(orderRequest(id, own, role)).andExpect(status().isOk())
+					.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+					.andExpect(jsonPath("$.order_id").value(id))
+					.andExpect(jsonPath("$.place_id").value(own))
+					.andExpect(jsonPath("$.status").value(initial.name()))
+					.andExpect(jsonPath("$.customer_name").value("Имя из заказа"))
+					.andExpect(jsonPath("$.total_amount").value(500.20))
+					.andExpect(jsonPath("$.items.length()").value(1))
+					.andExpect(jsonPath("$.items[0].menu_item_id").value(nullValue()))
+					.andExpect(jsonPath("$.items[0].dish_name").value("Снимок шаурмы"))
+					.andExpect(jsonPath("$.items[0].base_price").value(250.00))
+					.andExpect(jsonPath("$.items[0].quantity").value(2))
+					.andExpect(jsonPath("$.items[0].subtotal").value(500.20))
+					.andExpect(jsonPath("$.items[0].modifiers_snapshot[*].name", contains("Соус", "Без лука")))
+					.andExpect(jsonPath("$.items[0].modifiers_snapshot[0].price").value(0.10));
+			if (initial == OrderStatus.CANCELLED) {
+				response.andExpect(jsonPath("$.cancelled_at").value(CREATED.plusSeconds(180).toString()))
+						.andExpect(jsonPath("$.cancellation_reason").value("OUT_OF_STOCK"))
+						.andExpect(jsonPath("$.cancellation_comment").value("Закончился соус"));
+			}
+		}
+	}
+
+	@Test
+	void singleOrderPreservesNullAndEmptyModifierSnapshots() throws Exception {
+		long own = insertPlace();
+		long withoutModifiers = insertOrder(own, OrderStatus.ACCEPTED, CREATED, null);
+		long emptyModifiers = insertOrder(own, OrderStatus.ACCEPTED, CREATED, "[]");
+		mvc.perform(orderRequest(withoutModifiers, own, EmployeeRole.COOK)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.items[0].modifiers_snapshot").hasJsonPath())
+				.andExpect(jsonPath("$.items[0].modifiers_snapshot").value(nullValue()));
+		mvc.perform(orderRequest(emptyModifiers, own, EmployeeRole.COOK)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.items[0].modifiers_snapshot").isArray())
+				.andExpect(jsonPath("$.items[0].modifiers_snapshot").isEmpty());
+	}
+
+	@ParameterizedTest
+	@EnumSource(EmployeeRole.class)
+	void singleOrderDistinguishesForeignAndMissingOrders(EmployeeRole role) throws Exception {
+		long own = insertPlace();
+		long foreign = insertOrder(insertPlace(), OrderStatus.COMPLETED, CREATED, null);
+		mvc.perform(orderRequest(foreign, own, role)).andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+		mvc.perform(orderRequest(Long.MAX_VALUE, own, role)).andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"invalid", "9223372036854775808"})
+	void malformedOrderIdReturnsValidationError(String id) throws Exception {
+		mvc.perform(get("/api/v1/kitchen/orders/{id}", id)
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + employeeToken(insertPlace(), EmployeeRole.COOK)))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = OrderStatus.class, names = {"COMPLETED", "CANCELLED"})
+	void terminalOrderRemainsReadableAfterLeavingQueue(OrderStatus target) throws Exception {
+		long own = insertPlace();
+		long id = insertOrder(own, target == OrderStatus.COMPLETED ? OrderStatus.READY : OrderStatus.ACCEPTED,
+				CREATED, MODIFIERS);
+		mvc.perform(orderRequest(id, own, EmployeeRole.COOK)).andExpect(status().isOk());
+		String body = target == OrderStatus.COMPLETED ? "{\"status\":\"COMPLETED\"}"
+				: "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":\"Нет соуса\"}";
+		String updated = mvc.perform(patch("/api/v1/kitchen/orders/{id}/status", id)
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + employeeToken(own, EmployeeRole.COOK))
+				.contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value(target.name()))
+				.andReturn().getResponse().getContentAsString();
+		mvc.perform(queueRequest(own, own, EmployeeRole.COOK)).andExpect(status().isOk())
+				.andExpect(content().json("[]", JsonCompareMode.STRICT));
+		mvc.perform(orderRequest(id, own, EmployeeRole.COOK)).andExpect(status().isOk())
+				.andExpect(content().json(updated, JsonCompareMode.STRICT));
+	}
+
+	@Test
+	void singleOrderServiceChecksRoleAndPlaceWithoutHttpFilters() {
+		long own = insertPlace();
+		long foreign = insertOrder(insertPlace(), OrderStatus.ACCEPTED, CREATED, null);
+		try {
+			SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+					"customer", null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))));
+			assertThatThrownBy(() -> service.getOrder(foreign)).isInstanceOf(AccessDeniedException.class);
+			var employee = new EmployeePrincipal(1L, EmployeeRole.COOK, own, "Повар");
+			SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+					employee, null, List.of(new SimpleGrantedAuthority("ROLE_COOK"))));
+			assertThatThrownBy(() -> service.getOrder(foreign)).isInstanceOf(AccessDeniedException.class);
+		} finally {
+			SecurityContextHolder.clearContext();
+		}
+	}
 
 	@ParameterizedTest
 	@EnumSource(EmployeeRole.class)
@@ -226,6 +328,11 @@ class KitchenOrderQueryIntegrationTest {
 
 	private MockHttpServletRequestBuilder queueRequest(long requestedPlace, long employeePlace, EmployeeRole role) {
 		return get("/api/v1/kitchen/orders").param("place_id", Long.toString(requestedPlace))
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + employeeToken(employeePlace, role));
+	}
+
+	private MockHttpServletRequestBuilder orderRequest(long orderId, long employeePlace, EmployeeRole role) {
+		return get("/api/v1/kitchen/orders/{id}", orderId)
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + employeeToken(employeePlace, role));
 	}
 

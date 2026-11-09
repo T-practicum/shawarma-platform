@@ -26,6 +26,20 @@ public class KitchenOrderQueryService {
 
 	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
 	@Transactional(readOnly = true)
+	public KitchenOrderView getOrder(long orderId) {
+		long placeId = access.currentPlaceId();
+		var order = orders.findByIdAndPlaceId(orderId, placeId)
+				.orElseThrow(() -> checkAccessOrNotFound(orderId));
+		return toView(order, items.findAllByPlaceIdAndOrderIds(placeId, List.of(orderId)));
+	}
+
+	private ApiException checkAccessOrNotFound(long orderId) {
+		orders.findPlaceId(orderId).ifPresent(access::checkAccess);
+		return new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден");
+	}
+
+	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
+	@Transactional(readOnly = true)
 	public List<KitchenOrderView> getQueue(long placeId, OrderStatus status) {
 		access.checkAccess(placeId);
 		if (status != null && status != OrderStatus.ACCEPTED && status != OrderStatus.COOKING && status != OrderStatus.READY) {
