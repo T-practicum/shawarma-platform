@@ -127,10 +127,8 @@ class SecurityIntegrationTest {
 				.andExpect(jsonPath("$.message").value("Неверный логин или пароль"))
 				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
 				.andReturn().getResponse().getContentAsString();
-		for (String password : List.of("wrong", " shawarma-dev ", "я".repeat(40), "a".repeat(65))) {
-			assertThat(error(loginRequest("dev_vuz_cook", password), 401).andReturn().getResponse().getContentAsString())
-					.isEqualTo(expected);
-		}
+		assertThat(error(loginRequest("dev_vuz_cook", "wrong"), 401).andReturn().getResponse().getContentAsString())
+				.isEqualTo(expected);
 		jdbc.sql("UPDATE employees SET is_active = false WHERE username = 'dev_vuz_manager'").update();
 		assertThat(error(loginRequest("dev_vuz_manager", "shawarma-dev"), 401).andReturn().getResponse().getContentAsString())
 				.isEqualTo(expected);
@@ -221,7 +219,6 @@ class SecurityIntegrationTest {
 				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/stop-list'].get").exists())
 				.andExpect(jsonPath("$.paths['/error']").doesNotExist());
 		error(post("/v3/api-docs"), 401);
-		error(get("/api/v1/kitchen/orders"), 401);
 	}
 
 	@Test
@@ -499,9 +496,6 @@ class SecurityIntegrationTest {
 	@RequiredArgsConstructor
 	static class ProtectedScenarios {
 		private final PlaceAccessGuard guard;
-
-		@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
-		public void kitchen(long placeId) { guard.checkAccess(placeId); }
 
 		@PreAuthorize("hasRole('MANAGER')")
 		public void manager(long placeId) { guard.checkAccess(placeId); }

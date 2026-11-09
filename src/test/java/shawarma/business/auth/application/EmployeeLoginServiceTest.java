@@ -1,12 +1,17 @@
 package shawarma.business.auth.application;
 
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import shawarma.business.auth.domain.EmployeeRole;
+import shawarma.business.auth.persistence.EmployeeEntity;
 import shawarma.business.auth.persistence.EmployeeRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
@@ -42,7 +47,7 @@ class EmployeeLoginServiceTest {
 	void oversizedPasswordsFailBeforePasswordVerification(String character) {
 		assertThatThrownBy(() -> service.login("employee", character.repeat(65)))
 				.isInstanceOf(BadCredentialsException.class);
-		verifyNoInteractions(passwords, tokens);
+		verifyNoInteractions(employees, passwords, tokens);
 	}
 
 	@Test
@@ -51,6 +56,41 @@ class EmployeeLoginServiceTest {
 		assertThatThrownBy(() -> service.login("missing", "shawarma-dev"))
 				.isInstanceOf(BadCredentialsException.class);
 		verify(passwords).matches(eq("shawarma-dev"), startsWith("$argon2id$v=19$m=12288,t=3,p=1$"));
+		verifyNoInteractions(tokens);
+	}
+
+	@ParameterizedTest
+	@EnumSource(EmployeeRole.class)
+	void successfulLoginAcceptsExactUnicodeLimitAndIssuesStoredEmployeeClaims(EmployeeRole role) {
+		var employee = mock(EmployeeEntity.class);
+		when(employees.findByUsername("employee")).thenReturn(Optional.of(employee));
+		when(employee.getPasswordHash()).thenReturn("stored-hash");
+		when(employee.isActive()).thenReturn(true);
+		when(employee.getId()).thenReturn(10L);
+		when(employee.getUsername()).thenReturn("employee");
+		when(employee.getRole()).thenReturn(role);
+		when(employee.getPlaceId()).thenReturn(1L);
+		when(employee.getFullName()).thenReturn("Сотрудник");
+		String password = "🙂".repeat(64);
+		when(passwords.matches(password, "stored-hash")).thenReturn(true);
+		var claims = Map.<String, Object>of("employee_id", 10L, "role", role.name(), "place_id", 1L, "full_name", "Сотрудник");
+		when(tokens.issue("employee", claims)).thenReturn("jwt");
+
+		assertThat(service.login("employee", password)).isEqualTo("jwt");
+		verify(tokens).issue("employee", claims);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false,true", "true,false", "false,false"})
+	void inactiveEmployeeOrWrongPasswordNeverReceivesToken(boolean active, boolean matches) {
+		var employee = mock(EmployeeEntity.class);
+		when(employees.findByUsername("employee")).thenReturn(Optional.of(employee));
+		when(employee.getPasswordHash()).thenReturn("stored-hash");
+		when(employee.isActive()).thenReturn(active);
+		when(passwords.matches("password", "stored-hash")).thenReturn(matches);
+
+		assertThatThrownBy(() -> service.login("employee", "password")).isInstanceOf(BadCredentialsException.class);
+		verify(passwords).matches("password", "stored-hash");
 		verifyNoInteractions(tokens);
 	}
 }

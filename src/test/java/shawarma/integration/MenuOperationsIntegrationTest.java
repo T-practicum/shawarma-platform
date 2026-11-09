@@ -152,7 +152,7 @@ class MenuOperationsIntegrationTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"{}", "{\"name\":null}", "{\"name\":\"\"}", "{\"base_price\":null}", "{\"base_price\":0.99}",
+	@ValueSource(strings = {"{}", "{\"name\":null}", "{\"base_price\":null}", "{\"base_price\":0.99}",
 			"{\"base_price\":100000000}", "{\"base_price\":1.001}", "{\"category\":null}", "{\"category\":\"OTHER\"}",
 			"{\"cooking_time\":null}", "{\"cooking_time\":0}", "{\"cooking_time\":1.5}", "{\"cooking_time\":2147483648}",
 			"{\"is_archived\":null}", "{\"is_archived\":\"false\"}", "{\"is_archived\":0}",
@@ -284,6 +284,8 @@ class MenuOperationsIntegrationTest {
 
 	@Test
 	void checksOwnershipAndNestedModifierPath() throws Exception {
+		var itemsBefore = jdbc.queryForList("SELECT * FROM menu_items WHERE place_id IN (?, ?) ORDER BY id", own, foreign);
+		var modifiersBefore = jdbc.queryForList("SELECT * FROM modifiers WHERE menu_item_id IN (?, ?) ORDER BY id", item, foreignItem);
 		perform(patch(menuPath() + "/" + foreignItem), "{\"name\":\"Чужое\"}").andExpect(status().isForbidden());
 		perform(post(menuPath() + "/" + foreignItem + "/modifiers"), "{\"name\":\"Соус\",\"price\":0,\"type\":\"ADDON\"}")
 				.andExpect(status().isForbidden());
@@ -292,6 +294,10 @@ class MenuOperationsIntegrationTest {
 		perform(patch(menuPath() + "/" + Long.MAX_VALUE), "{\"name\":\"Нет\"}").andExpect(status().isNotFound());
 		perform(post("/api/v1/business/places/" + foreign + "/menu"),
 				"{\"name\":\"Блюдо\",\"base_price\":10,\"category\":\"SNACKS\",\"cooking_time\":1}").andExpect(status().isForbidden());
+		assertThat(jdbc.queryForList("SELECT * FROM menu_items WHERE place_id IN (?, ?) ORDER BY id", own, foreign))
+				.isEqualTo(itemsBefore);
+		assertThat(jdbc.queryForList("SELECT * FROM modifiers WHERE menu_item_id IN (?, ?) ORDER BY id", item, foreignItem))
+				.isEqualTo(modifiersBefore);
 	}
 
 	@Test

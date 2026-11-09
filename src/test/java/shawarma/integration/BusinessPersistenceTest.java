@@ -2,7 +2,6 @@ package shawarma.integration;
 
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.sql.DriverManager;
 import java.time.Instant;
 import java.time.LocalTime;
@@ -14,9 +13,7 @@ import liquibase.LabelExpression;
 import liquibase.Liquibase;
 import liquibase.database.core.PostgresDatabase;
 import liquibase.database.jvm.JdbcConnection;
-import liquibase.exception.ValidationFailedException;
 import liquibase.resource.ClassLoaderResourceAccessor;
-import liquibase.resource.DirectoryResourceAccessor;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +27,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.util.FileSystemUtils;
 import shawarma.business.auth.domain.EmployeeRole;
 import shawarma.business.auth.persistence.EmployeeRepository;
 import shawarma.business.kitchen.persistence.KitchenOrderEntity;
@@ -178,55 +174,6 @@ class BusinessPersistenceTest {
 		assertThat(reloaded.getCustomerName()).isEqualTo("Тестовый клиент");
 		assertThat(items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of(order.getId())).getFirst().toSnapshot())
 				.isEqualTo(snapshot);
-	}
-
-	@Test
-	void changedAppliedSqlIsRejectedByLiquibaseChecksum() throws Exception {
-		String schema = "checksums_" + UUID.randomUUID().toString().replace("-", "");
-		var resources = Files.createTempDirectory("shawarma-checksums-");
-		String changelog = "db/changelog/changes/001-initial-schema.sql";
-		try {
-			var sql = resources.resolve(changelog);
-			Files.createDirectories(sql.getParent());
-			try (var original = getClass().getClassLoader().getResourceAsStream(changelog)) {
-				if (original == null) {
-					throw new IllegalStateException("Initial migration resource is missing");
-				}
-				Files.copy(original, sql);
-			}
-			try (var connection = DriverManager.getConnection(connectionDetails.getJdbcUrl(),
-					connectionDetails.getUsername(), connectionDetails.getPassword());
-				 var statement = connection.createStatement();
-				 var accessor = new DirectoryResourceAccessor(resources)) {
-				// Отдельная схема хранит настоящую историю Liquibase, не затрагивая фикстуры тестов.
-				statement.execute("CREATE SCHEMA " + schema);
-				try {
-					connection.setSchema(schema);
-					var database = new PostgresDatabase();
-					database.setConnection(new JdbcConnection(connection));
-					database.setDefaultSchemaName(schema);
-					database.setLiquibaseSchemaName(schema);
-					new Liquibase(changelog, accessor, database).update(new Contexts(), new LabelExpression());
-					new Liquibase(changelog, accessor, database).validate();
-
-					// Меняем SQL уже применённого changeset только во временной копии.
-					String originalSql = Files.readString(sql);
-					String changedSql = originalSql.replaceFirst("name VARCHAR\\(150\\)", "name VARCHAR(151)");
-					assertThat(changedSql).isNotEqualTo(originalSql);
-					Files.writeString(sql, changedSql);
-					// Новый экземпляр заново читает файл. API Liquibase оборачивает причину в ошибку команды.
-					assertThatThrownBy(() -> new Liquibase(changelog, accessor, database).validate())
-							.hasRootCauseInstanceOf(ValidationFailedException.class)
-							.hasMessageContaining("check sum");
-				} finally {
-					connection.setSchema("public");
-					statement.execute("DROP SCHEMA " + schema + " CASCADE");
-				}
-			}
-		} finally {
-			// Убираем изменённый SQL даже при падении проверки или недоступной БД.
-			FileSystemUtils.deleteRecursively(resources);
-		}
 	}
 
 	@Test

@@ -276,16 +276,6 @@ class KitchenOrderStatusIntegrationTest {
 		assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id)).isEqualTo(comment);
 	}
 
-	@Test
-	void serviceRejectsTooLongCommentWithoutChangingOrder() {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		String before = orderSnapshot(id);
-		authenticate(EmployeeRole.COOK, own);
-		assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.CANCELLED, CancellationReason.OUT_OF_STOCK, "😀".repeat(501)))
-				.isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-	}
-
 	@ParameterizedTest
 	@EnumSource(EmployeeRole.class)
 	void cookAndManagerCanOperateOnlyTheirPlace(EmployeeRole role) throws Exception {

@@ -17,7 +17,7 @@ class MigrationChecksumsTest(unittest.TestCase):
         self.git("init", "--quiet")
         self.sql = self.root / CHANGELOG / "changes/001-initial-schema.sql"
         self.sql.parent.mkdir(parents=True)
-        self.sql.write_text("CREATE TABLE example (id BIGINT);\n")
+        self.sql.write_bytes(b"CREATE TABLE example (id BIGINT);\n")
         self.commit()
         self.base = self.git("rev-parse", "HEAD").strip()
 
@@ -45,7 +45,8 @@ class MigrationChecksumsTest(unittest.TestCase):
             check_migration_checksums(self.base, self.root)
 
     def test_windows_line_endings_do_not_change_sql_checksum(self):
-        self.sql.write_bytes(self.sql.read_bytes().replace(b"\n", b"\r\n"))
+        original = self.sql.read_bytes().replace(b"\r\n", b"\n")
+        self.sql.write_bytes(original.replace(b"\n", b"\r\n"))
         check_migration_checksums(self.base, self.root)
 
     def test_deleted_or_renamed_sql_fails(self):
