@@ -50,6 +50,8 @@ import shawarma.support.PostgresTestConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -474,6 +476,34 @@ class SecurityIntegrationTest {
 		}
 	}
 
+	@Test
+	void devCustomerCanLoginWithSeededArgon2idPassword() throws Exception {
+		String token = customerLogin("+79000000001", "shawarma-dev");
+		long userId = jdbc.sql("SELECT id FROM users WHERE phone = '+79000000001'").query(Long.class).single();
+		assertThat(((Number) decoder.decode(token).getClaim("user_id")).longValue()).isEqualTo(userId);
+		error(customerLoginRequest("+79999999999", "shawarma-dev"), 401);
+		verify(passwords, times(2)).matches(eq("shawarma-dev"), startsWith("$argon2id$v=19$m=12288,t=3,p=1$"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"я", "🙂"})
+	void customerPasswordsUseArgon2idAndPreserveLongUnicode(String character) throws Exception {
+		String password = character.repeat(64);
+		mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+				.content(json.writeValueAsString(Map.of("name", "Клиент", "phone", "+79000000003", "password", password))))
+				.andExpect(status().isCreated());
+		assertThat(jdbc.sql("SELECT password_hash FROM users WHERE phone = '+79000000003'").query(String.class).single())
+				.startsWith("$argon2id$v=19$m=12288,t=3,p=1$");
+		customerLogin("+79000000003", password);
+		error(customerLoginRequest("+79000000003", character.repeat(63) + "x"), 401);
+		error(customerLoginRequest("+79000000003", password + character), 401);
+		error(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+				.content(json.writeValueAsString(Map.of("name", "Клиент", "phone", "+79000000004", "password", password + character))), 400);
+		verify(passwords, times(1)).encode(password);
+		verify(passwords, times(1)).encode(any());
+		verify(passwords, times(2)).matches(any(), any());
+	}
+
 	private String registerCustomerAndLogin() throws Exception {
 		String registration = mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"name\":\"Новый клиент\",\"phone\":\"+79000000002\",\"password\":\"customer-pass\"}"))
@@ -490,11 +520,15 @@ class SecurityIntegrationTest {
 	}
 
 	private String customerLogin(String phone, String password) throws Exception {
-		String body = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-				.content(json.writeValueAsString(Map.of("phone", phone, "password", password))))
+		String body = mvc.perform(customerLoginRequest(phone, password))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.token_type").value("Bearer"))
 				.andExpect(jsonPath("$.expires_in").value(3600)).andReturn().getResponse().getContentAsString();
 		return json.readTree(body).get("access_token").asString();
+	}
+
+	private MockHttpServletRequestBuilder customerLoginRequest(String phone, String password) {
+		return post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+				.content(json.writeValueAsString(Map.of("phone", phone, "password", password)));
 	}
 
 	private String login(String username, String password) throws Exception {
