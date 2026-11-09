@@ -61,4 +61,17 @@ public class CustomerRepository {
                 .query(Long.class)
                 .optional();
     }
+
+    public boolean lockById(long userId) {
+        return jdbc.sql("""
+            SELECT id
+            FROM users
+            WHERE id = :userId
+            FOR UPDATE
+            """)
+                .param("userId", userId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
+    }
 }
