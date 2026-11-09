@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
@@ -34,12 +33,10 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
@@ -55,8 +52,6 @@ import shawarma.business.place.domain.PlaceState;
 import shawarma.business.place.persistence.PlaceEntity;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
-import shawarma.common.security.JwtClaims;
-import shawarma.common.security.JwtPrincipalConverter;
 import shawarma.common.security.JwtTokenIssuer;
 import shawarma.shared.order.CancellationReason;
 import shawarma.shared.order.OrderStatus;
@@ -525,19 +520,5 @@ class KitchenOrderStatusIntegrationTest {
 		@Bean
 		@Primary
 		Clock testClock(MutableClock mutableClock) { return Clock.tick(mutableClock, Duration.ofNanos(1_000)); }
-
-		@Bean
-		JwtPrincipalConverter customerConverter() {
-			return new JwtPrincipalConverter() {
-				@Override
-				public Set<String> roles() { return Set.of("ROLE_CUSTOMER"); }
-
-				@Override
-				public AbstractAuthenticationToken convert(Jwt jwt) {
-					return UsernamePasswordAuthenticationToken.authenticated(JwtClaims.requiredId(jwt, "user_id"), null,
-							List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
-				}
-			};
-		}
 	}
 }
