@@ -83,7 +83,8 @@ class ApiExceptionHandlerTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"CART_EMPTY, 400", "PLACE_PAUSE_NOT_ALLOWED, 409"})
+	@CsvSource({"CART_EMPTY, 400", "PLACE_PAUSE_NOT_ALLOWED, 409",
+			"EMPLOYEE_USERNAME_ALREADY_REGISTERED, 409", "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED, 409"})
 	void scenarioKeepsItsCodeAndMessage(ErrorCode code, int httpStatus) throws Exception {
 		String path = "/probe/scenario/" + code;
 		assertError(get(path), httpStatus, code, path)

@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import shawarma.business.place.application.PlaceService.ScheduleUpdate;
+import shawarma.business.place.domain.PlaceSchedule;
 import shawarma.business.place.domain.PlaceState;
 import shawarma.business.place.persistence.PlaceEntity;
 import shawarma.business.place.persistence.PlaceRepository;
@@ -24,6 +26,30 @@ public class PlaceTransactions {
 	private final PlaceRepository places;
 	private final Clock clock;
 	private final ZoneId placeZoneId;
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public PlaceView status(long placeId) {
+		PlaceEntity place = lock(placeId);
+		place.applyState(place.schedule().refresh(place.state(), clock.instant(), placeZoneId));
+		return PlaceView.from(place);
+	}
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public PlaceView updateSchedule(long placeId, ScheduleUpdate update) {
+		PlaceEntity place = lock(placeId);
+		var opening = update.openingTime() != null ? update.openingTime() : place.getOpeningTime();
+		var closing = update.closingTime() != null ? update.closingTime() : place.getClosingTime();
+		if (!opening.isBefore(closing)) {
+			throw new ApiException(ErrorCode.VALIDATION_ERROR, "Открытие должно быть раньше закрытия в пределах одного дня");
+		}
+		Instant now = clock.instant();
+		// Сначала снимаем паузу, завершившуюся по прежнему расписанию, чтобы новые часы её не восстановили.
+		PlaceState state = place.schedule().refresh(place.state(), now, placeZoneId);
+		var schedule = new PlaceSchedule(opening, closing);
+		place.applySchedule(schedule);
+		place.applyState(schedule.refresh(state, now, placeZoneId));
+		return PlaceView.from(place);
+	}
 
 	// Результат фиксируется до преобразования отказа команды в HTTP-ошибку.
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
