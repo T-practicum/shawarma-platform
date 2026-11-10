@@ -457,21 +457,54 @@ class SecurityIntegrationTest {
 	}
 
 	@Test
-	void unimplementedOrderRoutesStillRequireCustomerRole() throws Exception {
+	void orderRoutesRequireCustomerAndUseRealResponses() throws Exception {
 		String manager = login("dev_vuz_manager", "shawarma-dev");
 		String cook = login("dev_vuz_cook", "shawarma-dev");
 		String customer = registerCustomerAndLogin();
-		List<String> customerRoutes = List.of("POST /api/v1/orders", "GET /api/v1/orders/active",
-				"GET /api/v1/orders/latest", "GET /api/v1/orders/1");
-		for (String route : customerRoutes) {
-			String[] parts = route.split(" ");
-			HttpMethod method = HttpMethod.valueOf(parts[0]);
-			// Фильтр пропускает клиента, но обработчик заказов ещё не реализован.
-			error(bearer(request(method, parts[1]), customer), 404);
-			error(bearer(request(method, parts[1]), manager), 403);
-			error(bearer(request(method, parts[1]), cook), 403);
-			error(request(method, parts[1]), 401);
+		long foreignOrder = jdbc.sql("SELECT min(id) FROM orders").query(Long.class).single();
+		String foreignOrderPath = "/api/v1/orders/" + foreignOrder;
+		String orderBody = "{\"order_type\":\"PICKUP\"}";
+		record Route(HttpMethod method, String path, String body) {}
+		for (var route : List.of(new Route(HttpMethod.POST, "/api/v1/orders", orderBody),
+				new Route(HttpMethod.GET, "/api/v1/orders/active", ""),
+				new Route(HttpMethod.GET, "/api/v1/orders/latest", ""),
+				new Route(HttpMethod.GET, foreignOrderPath, ""))) {
+			error(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), 401);
+			error(bearer(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), "broken"), 401);
+			for (String denied : List.of(manager, cook)) {
+				error(bearer(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), denied), 403);
+			}
 		}
+		error(bearer(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(orderBody), customer),
+				400, "CART_EMPTY");
+		mvc.perform(bearer(get("/api/v1/orders/active"), customer)).andExpect(status().isOk())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+				.andExpect(jsonPath("$").isEmpty());
+		mvc.perform(bearer(get("/api/v1/orders/latest"), customer)).andExpect(status().isNoContent())
+				.andExpect(content().string(""));
+		error(bearer(get(foreignOrderPath), customer), 404);
+		error(bearer(get("/api/v1/orders/{id}", Long.MAX_VALUE), customer), 404);
+
+		long dish = jdbc.sql("SELECT id FROM menu_items WHERE place_id = :place AND is_available AND NOT is_archived")
+				.param("place", placeId("dev_vuz")).query(Long.class).single();
+		mvc.perform(bearer(post("/api/v1/cart/items").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"menu_item_id\":" + dish + ",\"quantity\":1,\"selected_modifiers\":[]}"), customer))
+				.andExpect(status().isCreated());
+		String created = mvc.perform(bearer(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
+				.content(orderBody), customer)).andExpect(status().isCreated())
+				.andExpect(jsonPath("$.status").value("ACCEPTED"))
+				.andExpect(jsonPath("$.items[0].menu_item_id").value(dish))
+				.andReturn().getResponse().getContentAsString();
+		long orderId = json.readTree(created).get("order_id").asLong();
+		mvc.perform(bearer(get("/api/v1/orders/{id}", orderId), customer)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.order_id").value(orderId));
+		mvc.perform(bearer(get("/api/v1/orders/active"), customer)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].order_id").value(orderId));
+		mvc.perform(bearer(get("/api/v1/orders/latest"), customer)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.order_id").value(orderId));
+		mvc.perform(bearer(get("/api/v1/cart"), customer)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.items").isEmpty());
 	}
 
 	private String registerCustomerAndLogin() throws Exception {
@@ -531,6 +564,10 @@ class SecurityIntegrationTest {
 			case 404 -> "RESOURCE_NOT_FOUND";
 			default -> throw new IllegalArgumentException();
 		};
+		return error(request, status, code);
+	}
+
+	private ResultActions error(MockHttpServletRequestBuilder request, int status, String code) throws Exception {
 		return mvc.perform(request).andExpect(status().is(status)).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
 				.andExpect(jsonPath("$.timestamp").value(NOW.toString())).andExpect(jsonPath("$.status").value(status))
 				.andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.path").isString())
