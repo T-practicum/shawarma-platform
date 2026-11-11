@@ -676,9 +676,11 @@ paths:
           description: Блюдо создано; его URL — в заголовке `Location`.
           headers:
             Location:
+              description: Ссылка на созданное блюдо; может быть относительной к URL запроса.
               schema:
                 type: string
-                format: uri
+                format: uri-reference
+                example: /api/v1/business/places/1/menu/2
           content:
             application/json:
               schema:
@@ -987,11 +989,11 @@ paths:
           description: Сотрудник создан; его URL — в заголовке `Location`.
           headers:
             Location:
-              description: URL созданного сотрудника.
+              description: Ссылка на созданного сотрудника; может быть относительной к URL запроса.
               schema:
                 type: string
-                format: uri
-                example: http://localhost:8080/api/v1/business/places/1/employees/2
+                format: uri-reference
+                example: /api/v1/business/places/1/employees/2
           content:
             application/json:
               schema:
@@ -1827,6 +1829,7 @@ components:
           type: string
           minLength: 1
           maxLength: 50
+          description: Непарные суррогаты UTF-16 и U+0000 запрещены — `400 VALIDATION_ERROR`.
           example: cook_ivan
         password:
           type: string
@@ -1880,6 +1883,7 @@ components:
         Данные нового сотрудника. `null` и неизвестные поля запрещены.
         `place_id` берётся из пути; `id`, `created_at`, `is_active = true` задаёт сервер.
         Длины строк считаются в символах Unicode (кодовых точках).
+        Непарные суррогаты UTF-16 и U+0000 в логине и имени — `400 VALIDATION_ERROR`.
       properties:
         username:
           type: string
@@ -1904,6 +1908,7 @@ components:
         Хотя бы одно из разрешённых полей. Пропущенные поля сохраняются;
         `null` и неизвестные поля запрещены. Логин и точку менять нельзя.
         Длины строк считаются в символах Unicode (кодовых точках).
+        Непарные суррогаты UTF-16 и U+0000 в имени — `400 VALIDATION_ERROR`.
       properties:
         full_name:
           type: string

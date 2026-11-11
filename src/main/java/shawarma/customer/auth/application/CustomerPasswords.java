@@ -6,6 +6,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.validation.TextValidation;
 
 @Component
 @RequiredArgsConstructor
@@ -20,7 +21,7 @@ public class CustomerPasswords {
     private final PasswordEncoder encoder;
 
     public String encodeForRegistration(String password) {
-        validateUnicode(password);
+        TextValidation.validateUnicode(password);
 
         int length = password.codePointCount(0, password.length());
 
@@ -34,7 +35,7 @@ public class CustomerPasswords {
     }
 
     public void validateForLogin(String password) {
-        validateUnicode(password);
+        TextValidation.validateUnicode(password);
 
         int length = password.codePointCount(0, password.length());
 
@@ -46,17 +47,5 @@ public class CustomerPasswords {
     public boolean matches(String password, String passwordHash) {
         String hash = passwordHash == null ? DUMMY_HASH : passwordHash;
         return encoder.matches(password, hash);
-    }
-
-    private void validateUnicode(String password) {
-        boolean invalid = password.codePoints().anyMatch(codePoint ->
-                codePoint >= Character.MIN_SURROGATE
-                        && codePoint <= Character.MAX_SURROGATE);
-
-        if (invalid) {
-            throw new ApiException(
-                    ErrorCode.VALIDATION_ERROR,
-                    "Пароль содержит некорректную Unicode-последовательность");
-        }
     }
 }

@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import jakarta.persistence.EntityManager;
 import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -33,10 +34,13 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import shawarma.business.auth.domain.EmployeeRole;
 import shawarma.business.auth.security.EmployeePrincipal;
 import shawarma.business.place.application.PlaceService;
 import shawarma.business.place.application.PlaceService.ScheduleUpdate;
+import shawarma.business.place.application.PlaceTransactions;
 import shawarma.common.security.JwtTokenIssuer;
 import shawarma.support.MutableClock;
 import shawarma.support.PostgresTestConfiguration;
@@ -64,6 +68,9 @@ class PlaceScheduleOperationsIntegrationTest {
 	@Autowired private JwtTokenIssuer tokens;
 	@Autowired private MutableClock clock;
 	@Autowired private PlaceService service;
+	@Autowired private PlaceTransactions transactions;
+	@Autowired private PlatformTransactionManager transactionManager;
+	@Autowired private EntityManager entityManager;
 	private long own;
 	private long foreign;
 
@@ -214,6 +221,26 @@ class PlaceScheduleOperationsIntegrationTest {
 			mvc.perform(manager("status", own)).andExpect(jsonPath("$.opening_time").value("11:00"))
 					.andExpect(jsonPath("$.closing_time").value("23:00"));
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"status", "schedule"})
+	void placeChangesRollBackWithOuterTransaction(String operation) {
+		setPause(NOW.minusSeconds(60), NOW);
+		String before = snapshot("places");
+		new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+			var view = operation.equals("status") ? transactions.status(own)
+					: transactions.updateSchedule(own, new ScheduleUpdate(null, java.time.LocalTime.of(23, 0)));
+			entityManager.flush();
+			assertThat(view.status().name()).isEqualTo("OPEN");
+			assertPauseCleared("OPEN");
+			if (operation.equals("schedule")) {
+				assertThat(jdbc.queryForObject("SELECT closing_time FROM places WHERE id = ?", java.sql.Time.class, own)
+						.toLocalTime()).isEqualTo(java.time.LocalTime.of(23, 0));
+			}
+			transaction.setRollbackOnly();
+		});
+		assertThat(snapshot("places")).isEqualTo(before);
 	}
 
 	@ParameterizedTest

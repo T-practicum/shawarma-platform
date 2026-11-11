@@ -277,6 +277,42 @@ class EmployeeOperationsIntegrationTest {
 				.andExpect(status().isOk()).andExpect(jsonPath("$.full_name").value("  Имя  с пробелами  "));
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"\\uD800", "\\uDC00", "\\uD800A", "A\\uDC00", "\\uD800\\uD800", "\\uDC00\\uD800", "\\u0000"})
+	void invalidUsernameOrNameIsRejectedWithoutChangingEmployees(String escapedText) throws Exception {
+		String before = snapshot(cook);
+		perform(post(employeesPath(own)), "{\"username\":\"" + escapedText
+				+ "\",\"full_name\":\"Имя\",\"password\":\"password\",\"role\":\"COOK\"}")
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		perform(post(employeesPath(own)), "{\"username\":\"" + username("new")
+				+ "\",\"full_name\":\"" + escapedText + "\",\"password\":\"password\",\"role\":\"COOK\"}")
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		perform(patch(employeePath(cook)), "{\"full_name\":\"" + escapedText + "\",\"is_active\":false,\"password\":\"changed\"}")
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		mvc.perform(post(LOGIN).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"username\":\"" + escapedText + "\",\"password\":\"password\"}"))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		assertThat(employeeCount()).isEqualTo(3);
+		assertThat(snapshot(cook)).isEqualTo(before);
+		verify(passwords, never()).encode(any());
+		verify(passwords, never()).matches(any(), any());
+	}
+
+	@Test
+	void nullCharacterInPasswordIsPreservedDuringCreationResetAndLogin() throws Exception {
+		String password = "before\0after";
+		var response = perform(post(employeesPath(own)), createBody(username("nul_password"), password, "Имя", "COOK"))
+				.andExpect(status().isCreated()).andReturn().getResponse();
+		long id = json.readTree(response.getContentAsString()).get("id").asLong();
+		assertThat(passwords.matches(password, storedHash(id))).isTrue();
+		assertThat(passwords.matches("beforeafter", storedHash(id))).isFalse();
+		login(username("nul_password"), password);
+		perform(patch(employeePath(cook)), json.writeValueAsString(Map.of("password", password)))
+				.andExpect(status().isOk());
+		assertThat(passwords.matches(password, storedHash(cook))).isTrue();
+		login(employeeUsername(own, "cook"), password);
+	}
+
 	@Test
 	void valuesAboveUnicodeLimitsDoNotChangeOrCreateEmployeesAndAreNotHashed() throws Exception {
 		String before = snapshot(cook);

@@ -18,7 +18,7 @@ import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.shared.place.PlaceStatus;
 
-/** Блокирует точку, затем проверяет время и сохраняет новое состояние в отдельной транзакции. */
+/** Блокирует точку, затем проверяет время и сохраняет новое состояние. */
 @Service
 @RequiredArgsConstructor
 public class PlaceTransactions {
@@ -27,14 +27,15 @@ public class PlaceTransactions {
 	private final Clock clock;
 	private final ZoneId placeZoneId;
 
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	// Статус и расписание откатываются вместе с внешней операцией.
+	@Transactional
 	public PlaceView status(long placeId) {
 		PlaceEntity place = lock(placeId);
 		place.applyState(place.schedule().refresh(place.state(), clock.instant(), placeZoneId));
 		return PlaceView.from(place);
 	}
 
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	@Transactional
 	public PlaceView updateSchedule(long placeId, ScheduleUpdate update) {
 		PlaceEntity place = lock(placeId);
 		var opening = update.openingTime() != null ? update.openingTime() : place.getOpeningTime();

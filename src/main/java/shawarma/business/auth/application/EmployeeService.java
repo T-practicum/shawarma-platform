@@ -17,6 +17,7 @@ import shawarma.business.auth.security.EmployeePrincipal;
 import shawarma.business.place.application.PlaceQueryService;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.validation.TextValidation;
 
 @Service
 @RequiredArgsConstructor
@@ -49,8 +50,8 @@ public class EmployeeService {
 	@PreAuthorize("hasRole('MANAGER')")
 	public EmployeeView create(long placeId, String username, String password, String fullName, EmployeeRole role) {
 		lockForManagement(placeId, currentEmployeeId());
-		validateText(username, 50, "Логин");
-		validateText(fullName, 100, "Имя");
+		validateText(username, 50);
+		validateText(fullName, 100);
 		if (role == null) {
 			throw invalid("Укажите роль сотрудника");
 		}
@@ -77,7 +78,7 @@ public class EmployeeService {
 		String fullName = update.fullName() != null ? update.fullName() : employee.getFullName();
 		EmployeeRole role = update.role() != null ? update.role() : employee.getRole();
 		boolean active = update.active() != null ? update.active() : employee.isActive();
-		validateText(fullName, 100, "Имя");
+		validateText(fullName, 100);
 		if (update.password() != null) {
 			validatePassword(update.password());
 		}
@@ -118,18 +119,20 @@ public class EmployeeService {
 		}
 	}
 
-	private static void validateText(String value, int maxLength, String field) {
+	private static void validateText(String value, int maxLength) {
+		TextValidation.validateDatabaseText(value);
+		validateLength(value, maxLength);
+	}
+
+	private static void validateLength(String value, int maxLength) {
 		if (value == null || value.isEmpty() || value.codePointCount(0, value.length()) > maxLength) {
-			throw invalid(field + " должен содержать от 1 до " + maxLength + " символов");
+			throw invalid("Некорректные данные запроса");
 		}
 	}
 
 	private static void validatePassword(String password) {
-		if (password != null && password.codePoints().anyMatch(codePoint ->
-				codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE)) {
-			throw invalid("Пароль содержит некорректную Unicode-последовательность");
-		}
-		validateText(password, 64, "Пароль");
+		TextValidation.validateUnicode(password);
+		validateLength(password, 64);
 	}
 
 	private static ApiException invalid(String message) {
