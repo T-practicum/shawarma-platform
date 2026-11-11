@@ -1,5 +1,6 @@
 package shawarma.business.place.application;
 
+import java.time.LocalTime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -45,6 +46,17 @@ class PlaceServiceTest {
 		doThrow(new AccessDeniedException("Чужая точка")).when(access).checkAccess(2L);
 		assertThatThrownBy(() -> service.pause(2, 10)).isInstanceOf(AccessDeniedException.class);
 		assertThatThrownBy(() -> service.resume(2)).isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> service.status(2)).isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> service.updateSchedule(2, new PlaceService.ScheduleUpdate(LocalTime.NOON, null)))
+				.isInstanceOf(AccessDeniedException.class);
+		verifyNoInteractions(transactions);
+	}
+
+	@Test
+	void emptyScheduleDoesNotStartTransaction() {
+		assertThatThrownBy(() -> service.updateSchedule(1, new PlaceService.ScheduleUpdate(null, null)))
+				.isInstanceOfSatisfying(ApiException.class,
+						error -> assertThat(error.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
 		verifyNoInteractions(transactions);
 	}
 }

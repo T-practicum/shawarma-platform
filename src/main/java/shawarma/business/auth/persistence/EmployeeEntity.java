@@ -45,4 +45,11 @@ public class EmployeeEntity {
 
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
+
+	public void update(String fullName, EmployeeRole role, boolean active, String passwordHash) {
+		this.fullName = fullName;
+		this.role = role;
+		this.active = active;
+		this.passwordHash = passwordHash;
+	}
 }

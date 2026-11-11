@@ -67,8 +67,9 @@ public class SecurityConfiguration {
 								"/api/v1/business/places/{placeId}",
 								"/api/v1/places/{placeId}/menu").permitAll()
 
-						// кухня и стоп-лист - повар или менеджер
+						// профиль, кухня и стоп-лист - повар или менеджер
 						.requestMatchers(HttpMethod.GET,
+								"/api/v1/business/auth/me",
 								"/api/v1/kitchen/orders",
 								"/api/v1/kitchen/orders/{orderId}",
 								"/api/v1/business/places/{placeId}/stop-list").hasAnyRole("COOK", "MANAGER")
@@ -77,15 +78,20 @@ public class SecurityConfiguration {
 						.requestMatchers(HttpMethod.POST, "/api/v1/business/places/{placeId}/stop-list")
 								.hasAnyRole("COOK", "MANAGER")
 
-						// управление точкой и меню - только менеджер
+						// управление точкой, меню и персоналом - только менеджер
 						.requestMatchers(HttpMethod.POST,
+								"/api/v1/business/places/{placeId}/employees",
 								"/api/v1/business/places/{placeId}/pause",
 								"/api/v1/business/places/{placeId}/resume",
 								"/api/v1/business/places/{placeId}/menu",
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.GET,
+								"/api/v1/business/places/{placeId}/status",
+								"/api/v1/business/places/{placeId}/employees",
 								"/api/v1/business/places/{placeId}/menu").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.PATCH,
+								"/api/v1/business/places/{placeId}/schedule",
+								"/api/v1/business/places/{placeId}/employees/{employeeId}",
 								"/api/v1/business/places/{placeId}/menu/{itemId}",
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.DELETE,

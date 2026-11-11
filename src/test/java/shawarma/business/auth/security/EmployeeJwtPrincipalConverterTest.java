@@ -35,13 +35,23 @@ class EmployeeJwtPrincipalConverterTest {
 
 	@Test
 	void invalidEmployeeClaimsAreRejected() {
-		var invalid = Map.of("role", "ADMIN", "employee_id", "1", "place_id", 1.5, "full_name", " ");
+		var invalid = Map.of("role", "ADMIN", "employee_id", "1", "place_id", 1.5, "full_name", "", "sub", "");
 		for (var entry : invalid.entrySet()) {
 			var claims = claims();
 			claims.put(entry.getKey(), entry.getValue());
 			assertThatThrownBy(() -> converter.convert(jwt(claims)))
 					.as(entry.getKey()).isInstanceOf(InvalidBearerTokenException.class);
 		}
+	}
+
+	@Test
+	void whitespaceInNonEmptyUsernameAndNameIsPreserved() {
+		var claims = claims();
+		claims.put("sub", " \t ");
+		claims.put("full_name", " \t ");
+		var authentication = converter.convert(jwt(claims));
+		assertThat(authentication.getPrincipal()).isEqualTo(new EmployeePrincipal(1L, EmployeeRole.COOK, 2L, " \t "));
+		assertThat(authentication.isAuthenticated()).isTrue();
 	}
 
 	@Test

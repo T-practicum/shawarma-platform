@@ -64,6 +64,11 @@ public class PlaceEntity {
 		return new PlaceState(status, pausedUntil, pauseStartedAt);
 	}
 
+	public void applySchedule(PlaceSchedule schedule) {
+		openingTime = schedule.openingTime();
+		closingTime = schedule.closingTime();
+	}
+
 	public void applyState(PlaceState state) {
 		status = state.status();
 		pausedUntil = state.pausedUntil();

@@ -7,9 +7,8 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import shawarma.business.auth.persistence.EmployeeRepository;
-import shawarma.common.error.ApiException;
-import shawarma.common.error.ErrorCode;
 import shawarma.common.security.JwtTokenIssuer;
+import shawarma.common.validation.TextValidation;
 
 @Service
 @RequiredArgsConstructor
@@ -23,10 +22,8 @@ public class EmployeeLoginService {
 	private final JwtTokenIssuer tokens;
 
 	public String login(String username, String password) {
-		if (password.codePoints().anyMatch(codePoint ->
-				codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE)) {
-			throw new ApiException(ErrorCode.VALIDATION_ERROR, "Пароль содержит некорректную Unicode-последовательность");
-		}
+		TextValidation.validateDatabaseText(username);
+		TextValidation.validateUnicode(password);
 		if (password.codePointCount(0, password.length()) > 64) {
 			throw new BadCredentialsException("Неверные учётные данные");
 		}

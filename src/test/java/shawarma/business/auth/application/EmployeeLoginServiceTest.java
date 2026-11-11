@@ -50,6 +50,15 @@ class EmployeeLoginServiceTest {
 		verifyNoInteractions(employees, passwords, tokens);
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"\uD800", "\uDC00", "name\uD800", "\uDC00name", "name\0", "\0name"})
+	void invalidUsernameFailsBeforeDatabaseOrHashing(String username) {
+		assertThatThrownBy(() -> service.login(username, "password"))
+				.isInstanceOfSatisfying(ApiException.class, exception ->
+						assertThat(exception.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+		verifyNoInteractions(employees, passwords, tokens);
+	}
+
 	@Test
 	void unknownUsernameStillVerifiesPasswordWithArgon2idDummyHash() {
 		when(employees.findByUsername("missing")).thenReturn(Optional.empty());

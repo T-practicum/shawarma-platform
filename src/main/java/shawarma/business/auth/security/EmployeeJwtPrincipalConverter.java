@@ -27,10 +27,19 @@ public class EmployeeJwtPrincipalConverter implements JwtPrincipalConverter {
 		if (!roles().contains(role)) {
 			throw new InvalidBearerTokenException("Неизвестная роль сотрудника");
 		}
-		JwtClaims.requiredText(jwt, "sub");
+		requiredEmployeeText(jwt, "sub");
 		var principal = new EmployeePrincipal(JwtClaims.requiredId(jwt, "employee_id"), EmployeeRole.valueOf(role),
-				JwtClaims.requiredId(jwt, "place_id"), JwtClaims.requiredText(jwt, "full_name"));
+				JwtClaims.requiredId(jwt, "place_id"), requiredEmployeeText(jwt, "full_name"));
 		return UsernamePasswordAuthenticationToken.authenticated(principal, null,
 				List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+	}
+
+	// Контракт сотрудника допускает пробелы в непустых логине и имени.
+	private static String requiredEmployeeText(Jwt jwt, String name) {
+		Object value = jwt.getClaims().get(name);
+		if (value instanceof String text && !text.isEmpty()) {
+			return text;
+		}
+		throw new InvalidBearerTokenException("Некорректные claims сотрудника");
 	}
 }
