@@ -184,6 +184,8 @@ class PlaceOperationsIntegrationTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"", "{", "[]", "null", "true", "5", "\"text\"",
 			"{\"pause_minutes\":0}", "{\"pause_minutes\":-1}",
+			"{\"pause_minutes\":1.5}", "{\"pause_minutes\":1.0}", "{\"pause_minutes\":1e0}",
+			"{\"pause_minutes\":\"20\"}", "{\"pause_minutes\":\"\"}",
 			"{\"pause_minutes\":true}", "{\"pause_minutes\":[]}",
 			"{\"pause_minutes\":{}}", "{\"pause_minutes\":2147483648}",
 			"{\"pauseMinutes\":20}", "{\"is_paused\":false}", "{\"reason\":\"Уборка\"}",
