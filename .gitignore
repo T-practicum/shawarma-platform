@@ -44,3 +44,7 @@ __pycache__/
 
 # OS specific
 .DS_Store
+
+# Personal IDE files
+AGENTS.md
+.agent-memory/
