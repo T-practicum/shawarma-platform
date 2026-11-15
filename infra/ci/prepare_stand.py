@@ -21,7 +21,7 @@ def temporary_compose():
                JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode())
     # Не читаем рабочую .env. Берём сервисы проекта, но выдаём тесту отдельные ресурсы.
     config = subprocess.run(
-        ["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "docker-compose.yaml"),
+        ["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "compose.app.yml"),
          "config", "--format", "json"], env=env, check=True, capture_output=True, text=True, timeout=30)
     config = json.loads(config.stdout)
     config["name"] = project

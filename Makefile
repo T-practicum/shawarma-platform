@@ -2,7 +2,7 @@
 
 # Resolve paths relative to this file, including when invoked with make -f.
 PROJECT_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
-COMPOSE = docker compose --project-directory "$(PROJECT_DIR)" --env-file "$(PROJECT_DIR).env" -f "$(PROJECT_DIR)docker-compose.yaml"
+COMPOSE = docker compose --project-directory "$(PROJECT_DIR)" --env-file "$(PROJECT_DIR).env" -f "$(PROJECT_DIR)compose.app.yml"
 
 .PHONY: help init build image up down status logs check ci test run
 
@@ -45,7 +45,7 @@ status:
 logs:
 	$(COMPOSE) logs --tail 100
 
-# проверка синтаксиса docker-compose.yaml
+# проверка синтаксиса compose.app.yml
 check:
 	$(COMPOSE) config --quiet
 
