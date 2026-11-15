@@ -42,13 +42,24 @@ jobs:
         run: |
           docker info
           docker compose version
+      - name: Build and validate Caddy configuration
+        # Проверяем конфиг на тестовых значениях без серверных секретов и выпуска сертификатов.
+        env:
+          SITE_DOMAIN: shawarma.example.com
+          ACME_EMAIL: ci@example.com
+          GRAFANA_DOMAIN: grafana.example.com
+        run: |
+          docker build -t shawarma-caddy:ci infra/proxy
+          docker run --rm --network none \
+            -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN \
+            shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       # check запускает все JUnit-тесты, в том числе с PostgreSQL и Liquibase.
       - name: Java tests and migrations on fresh PostgreSQL
         run: ./gradlew --no-daemon check
 
 
       # =========== Этап 2 ===========
-      # Проверяем runtime-сборку docker-compose.yaml уже со всеми
+      # Проверяем runtime-сборку compose.app.yml уже со всеми
       #  компонентами: PostgreSQL, Liquibase и приложением на Java
 
       # Тесты уже выполнены выше; здесь проверяем собранный Docker-образ.
