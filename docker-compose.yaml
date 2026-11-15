@@ -2,6 +2,8 @@ name: shawarma-platform
 services:
   db:
     image: postgres:17-alpine
+    # обновляем в пределах версии
+    pull_policy: always
     # Docker перезапустит завершившийся процесс, но сохранит ручную остановку.
     restart: unless-stopped
     environment:
