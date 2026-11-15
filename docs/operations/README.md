@@ -20,9 +20,9 @@
 - [x] Проверять Docker-образ, миграции и схему на отдельном Compose-стенде.
 - [x] Добавить workflow GitHub Actions со сборкой и проверками.
 - [x] Настроить сохранение отчётов и логов CI, очистку тестовых ресурсов.
-- [ ] Подтвердить успешный запуск workflow на GitHub.
+- [x] Подтвердить успешный запуск workflow на GitHub: [CI на develop, 15.11.2026](https://github.com/T-practicum/shawarma-platform/actions/runs/43729685151).
 - [ ] Развернуть серверный стенд.
-- [ ] Подготовить диаграмму серверного развёртывания.
+- [x] Подготовить диаграмму серверного развёртывания.
 - [ ] Настроить внешний uptime-контроль и Dead Man’s Switch.
 - [ ] Подключить технические метрики приложения, БД, хоста и контейнеров.
 - [ ] Согласовать с Backend и QA бизнес-метрики и пороги алертов.
@@ -77,4 +77,30 @@ flowchart TD
     validate --> schema{Все ожидаемые таблицы есть, dev-миграции не применены?}
     schema -->|Нет| fail
     schema -->|Да| health[Далее: health и отказ / восстановление БД]
+```
+
+## Схема серверного развёртывания
+
+Схема подготовленной конфигурации; развёртывание на сервере ещё не проверено.
+Пунктиром показаны будущие сервисы: их настройки пока закомментированы.
+Адреса и проверка стенда — в [CI/CD главного README](../../README.md#cicd).
+
+```mermaid
+flowchart TD
+    browser["Браузер / curl"] -->|"HTTPS :8443"| caddy
+    acme["Центр сертификации"] -->|"HTTP-01 :80"| caddy
+    ci["GitHub Actions: успешный CI при push в main"] --> runner
+
+    subgraph server["Сервер — пользователь проекта, rootless Docker"]
+        runner["Self-hosted runner / CD"] -->|"Сборка и обновление Compose"| stack
+        subgraph stack["compose.app.yml + compose.server.yaml"]
+            caddy["Caddy :8443 / :80"] -->|"/api/v1/*, Swagger, health"| app["Spring Boot :8080"]
+            app -->|"JDBC / db:5432"| db["PostgreSQL :5432"]
+            db --> pgdata[("postgres_data")]
+            caddy --> tlsdata[("caddy_data / caddy_config")]
+            caddy -.->|"shawarma.mooo.com /admin/*"| admin["Админка :80 — план"]
+            caddy -.->|"shawarma.mooo.com /"| client["Клиентский сайт :80 — план"]
+            caddy -.->|"grafana-shawarma.mooo.com"| grafana["Grafana :3000 — план"]
+        end
+    end
 ```

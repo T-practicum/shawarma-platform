@@ -27,6 +27,8 @@ jobs:
         env:
           # Абсолютный путь к серверному файлу с секретами вне checkout.
           COMPOSE_ENV_FILES: ${{ vars.DEPLOY_ENV_FILE }}
+          # Серверный файл добавляет Caddy к основному приложению и БД.
+          COMPOSE_FILE: compose.app.yml:compose.server.yaml
         run: |
           # Не допускаем запуск с локальным .env при пропущенной настройке сервера.
           if [[ ! -r "$COMPOSE_ENV_FILES" ]]; then
@@ -35,7 +37,7 @@ jobs:
           fi
 
           # Если сборка упадёт, работающие контейнеры останутся на прежней версии.
-          docker compose build app
+          docker compose build app caddy
 
           # Ждём готовности приложения и БД, а не только запуска процессов.
           # При ошибке показываем состояние контейнеров и завершаем деплой с ошибкой.
