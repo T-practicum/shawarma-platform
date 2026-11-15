@@ -1,0 +1,1174 @@
+openapi: 3.0.3
+info:
+  title: Shawarma Platform — Клиентский контур (Client API)
+  version: 1.1.0
+  description: |
+    Клиентский API: регистрация, каталог точек и меню, корзина, оформление и отслеживание заказов.
+    Ответственная команда — №1. Формат данных — `application/json; charset=utf-8`.
+    Пути указаны относительно базового URL `http://localhost:8080/api/v1`.
+    Ответы об ошибках содержат обязательный `code`; значения и соответствие HTTP-статусам
+    определены в `_common.yaml`, схемы `ErrorCode` и `ErrorResponse`.
+
+    ## MVP
+    Заказ создается в `ACCEPTED`, оплата — на кассе при получении (`CASH`).
+    Оформление не подтверждает оплату и не создает запись в `payments`.
+    `CREATED`, онлайн- и mock-оплата, учет платежей через API отложены.
+
+    ## Доступ
+    Регистрация, вход, каталог и меню публичны.
+    Корзина и заказы требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
+
+    ## Общая БД
+    Каталог, меню и стоп-лист изменяет только Бизнес-контур (Команда №2);
+    Клиентский контур читает их из общей БД для публичного каталога.
+    К1 создает `orders` и `order_items`, К2 читает очередь и обновляет заказ,
+    К1 читает его состояние при `GET /orders/{orderId}`.
+    Взаимодействие — только через БД, без межконтурных вызовов, HTTP-эндпоинтов,
+    callback и событий (см. `../diagrams/c4_architecture.md` и `../diagrams/order_sequence.md`).
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Локальная разработка
+tags:
+  - name: Auth
+    description: Регистрация и вход клиента
+  - name: Catalog
+    description: Каталог точек и меню
+  - name: Cart
+    description: Корзина клиента
+  - name: Order
+    description: Оформление и отслеживание заказов
+security:
+  - bearerAuth: []
+paths:
+  # ================================================================
+  # АВТОРИЗАЦИЯ
+  # ================================================================
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация клиента
+      description: |
+        Проверяет уникальность телефона. В `password_hash` сохраняет только Argon2id-хэш пароля.
+        До хеширования проверяет пароль: корректный Unicode без непарных суррогатов UTF-16, от 8 до 64 символов (кодовых точек).
+        Нарушение этих ограничений - `400 VALIDATION_ERROR`.
+      operationId: registerCustomer
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Клиент зарегистрирован.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          description: Некорректные данные запроса, в том числе пароль с непарными суррогатами UTF-16, короче 8 или длиннее 64 символов Unicode. Код - VALIDATION_ERROR.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Номер телефона уже зарегистрирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход клиента
+      description: |
+        Находит клиента по телефону и проверяет пароль через Argon2id по `password_hash`.
+        Отсутствующий или пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
+        Непарные суррогаты UTF-16 в пароле отклоняются с `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
+        Пароль длиннее 64 символов Unicode (кодовых точек) отклоняется с `401 AUTHENTICATION_FAILED` до вычисления Argon2id, без усечения.
+        При успехе возвращает Bearer JWT.
+      operationId: loginCustomer
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Вход выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: Пустое или некорректное тело запроса, включая пустой пароль или непарные суррогаты UTF-16 в пароле. Код - VALIDATION_ERROR.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Неверный номер телефона или пароль, включая превышение 64 символов Unicode. Код - AUTHENTICATION_FAILED.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  # ================================================================
+  # КАТАЛОГ (чтение данных Бизнес-контура)
+  # ================================================================
+  /business/places:
+    get:
+      tags: [Catalog]
+      summary: Список точек
+      description: Публичный каталог точек питания.
+      operationId: listPlaces
+      security: []
+      responses:
+        '200':
+          description: Список точек.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Place'
+  /business/places/{placeId}:
+    get:
+      tags: [Catalog]
+      summary: Карточка точки
+      operationId: getPlace
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      responses:
+        '200':
+          description: Карточка точки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Place'
+        '404':
+          description: Точка не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /places/{placeId}/menu:
+    get:
+      tags: [Catalog]
+      summary: Меню точки
+      description: |
+        Публичное меню из общей БД, без авторизации. Архивные блюда исключены.
+        Блюда и модификаторы с `is_available = false` видны серыми с пометкой
+        «Закончилось»; добавить их в корзину нельзя.
+        Меню менеджера — `GET /business/places/{placeId}/menu` (backend_api.yaml).
+      operationId: getPublicMenu
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      responses:
+        '200':
+          description: Меню точки.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublicMenuItem'
+        '404':
+          description: Точка не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  # ================================================================
+  # КОРЗИНА
+  # ================================================================
+  /cart:
+    get:
+      tags: [Cart]
+      summary: Корзина клиента
+      description: |
+        У клиента одна активная корзина для одной точки. Если корзины нет,
+        возвращает пустую: `cart_id`, `place_id`, `updated_at` — `null`,
+        `items = []`, `total_amount = 0.00`.
+        GET не создает запись в БД; она появляется при первом успешном добавлении блюда.
+        При каждом чтении пересчитывает цены и доступность по правилам схемы `Cart`.
+        Недоступные позиции сохраняются и возвращаются с пометкой; чтение не меняет `updated_at`.
+      operationId: getCart
+      responses:
+        '200':
+          description: Актуальная корзина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Cart]
+      summary: Очистка корзины
+      description: |
+        Удаляет корзину клиента и каскадно ее позиции. Возвращает `204`, даже если
+        корзины нет. Следующий `GET /cart` вернет пустую корзину.
+        Очистка нужна в том числе перед сменой точки.
+      operationId: clearCart
+      responses:
+        '204':
+          description: Корзина очищена.
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /cart/items:
+    post:
+      tags: [Cart]
+      summary: Добавление блюда в корзину
+      description: |
+        Проверяет данные в БД: блюдо должно существовать, быть доступным и неархивным;
+        модификаторы — существовать, принадлежать блюду и быть доступными.
+        Повтор `modifier_id` возвращает `400`. Отсутствующий список и `[]` означают
+        пустой набор модификаторов; порядок идентификаторов не важен.
+
+        Если корзины нет, создает ее для точки блюда. Корзина другой точки —
+        `409` без автоматической очистки.
+        Совпадение `menu_item_id` и набора `modifier_id` увеличивает количество
+        на `quantity`, сохраняя `item_id` (`200`). Имена и цены не участвуют
+        в сравнении; сохраненные `null` и `[]` в `selected_modifiers` равнозначны.
+        Иначе создает отдельную позицию (`201`).
+
+        Для каждого выбранного модификатора сохраняет в `selected_modifiers` его
+        `modifier_id`, `type`, `name`, `price` из БД — для отображения, если модификатор удалят.
+
+        Создание корзины, поиск совпадения и добавление атомарны для клиента,
+        включая одновременные запросы. Количество после объединения больше
+        `2147483647` — `409`. При ошибке корзина не меняется, пустая запись
+        не создается. При успехе обновляется `carts.updated_at`.
+      operationId: addCartItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCartItemRequest'
+      responses:
+        '200':
+          description: Количество увеличено. Возвращена обновленная корзина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '201':
+          description: Позиция добавлена. Возвращена обновленная корзина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          description: Некорректные данные, повтор `modifier_id` или модификатор другого блюда.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Блюдо или модификатор не найден. Корзина не изменена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            Корзина другой точки, архивное или недоступное блюдо, недоступный модификатор
+            либо количество после объединения больше `2147483647`. Корзина не изменена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /cart/items/{itemId}:
+    patch:
+      tags: [Cart]
+      summary: Изменение количества
+      description: |
+        Задает количество позиции в своей корзине, минимум 1, и обновляет `carts.updated_at`.
+        Для удаления позиции используйте DELETE.
+      operationId: updateCartItem
+      parameters:
+        - $ref: '#/components/parameters/CartItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCartItemRequest'
+      responses:
+        '200':
+          description: Актуальная корзина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          description: Некорректные данные запроса.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: JWT клиента отсутствует, недействителен или истек.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Позиция не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Cart]
+      summary: Удаление позиции из корзины
+      description: |
+        Удаляет позицию своей корзины. Если она последняя, удаляет и запись `carts`,
+        возвращая пустую корзину. Иначе обновляет `carts.updated_at` и возвращает оставшуюся.
+      operationId: deleteCartItem
+      parameters:
+        - $ref: '#/components/parameters/CartItemId'
+      responses:
+        '200':
+          description: Актуальная корзина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Позиция не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  # ================================================================
+  # ЗАКАЗЫ
+  # ================================================================
+  /orders:
+    post:
+      tags: [Order]
+      summary: Оформление заказа из корзины
+      description: |
+        Создает заказ в `ACCEPTED` и неизменяемые снимки позиций `order_items`.
+        Оплата — на кассе при получении (`CASH`); оформление не подтверждает оплату
+        и не создает запись в `payments`. Этап `CREATED` и платежи через API отложены.
+
+        `user_id` и `customer_name` берет из профиля клиента, `place_id` и состав —
+        из корзины. Сервер рассчитывает `total_amount` по ценам на момент оформления.
+
+        Перед созданием повторно читает БД и проверяет:
+        1. Корзина не пуста. Точка в `OPEN`; прием заказов уже начался,
+           до закрытия осталось не менее 15 минут.
+        2. Блюда существуют, принадлежат точке корзины, доступны и неархивны.
+        3. Модификаторы существуют, принадлежат выбранным блюдам и доступны.
+           Названия и цены в JSONB корзины не заменяют проверку существования.
+        4. `subtotal` каждой позиции и `total_amount` по текущим ценам не превышают
+           `99999999.99` (`NUMERIC(10,2)`). Расчет — в точной десятичной арифметике
+           до записи в БД, без округления или обрезания превышений до лимита.
+
+        Проверки, фиксация цен и состава, создание `orders`/`order_items`
+        и удаление корзины с позициями выполняются в одной транзакции.
+        Изменения доступности до оформления учитываются без гонки между проверкой и записью.
+        Пустая корзина — `400`; неподходящий статус точки или время, недоступный состав
+        или превышение суммы — `409`. При ошибке заказ и снимки не создаются, корзина сохраняется.
+        При успехе `GET /cart` вернет пустую корзину, а К2 прочитает заказ из очереди в БД.
+        Отдельного вызова для передачи на кухню нет.
+
+        Если ответ потерян, клиент восстанавливает экран через `GET /orders/latest`
+        и `GET /orders/active`, затем читает найденный заказ по `order_id`.
+        Повторный `POST /orders` не является способом получить результат предыдущего
+        запроса: операция не обещает повторную выдачу того же заказа.
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Заказ создан в `ACCEPTED`, корзина очищена; оплата на кассе при получении.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Order'
+                  - type: object
+                    properties:
+                      status:
+                        type: string
+                        enum: [ACCEPTED]
+        '400':
+          description: Некорректные данные запроса или пустая корзина.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            Точка не принимает заказы по статусу или расписанию; блюдо отсутствует,
+            архивировано, в стоп-листе или относится к другой точке; модификатор удален,
+            недоступен или не принадлежит блюду.
+            При `subtotal` позиции или `total_amount` больше `99999999.99`
+            поле `message` содержит превышенную сумму и лимит.
+            Заказ не создан, корзина сохранена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /orders/active:
+    get:
+      tags: [Order]
+      summary: Активные заказы клиента
+      description: |
+        Возвращает все заказы авторизованного клиента в `ACCEPTED`, `COOKING`, `READY`.
+        `user_id` берётся только из JWT, чужие заказы не включаются.
+        Порядок — `created_at DESC, id DESC`; при одинаковом времени создания
+        больший `order_id` идёт первым. Если активных заказов нет — `200` и `[]`.
+        У клиента может быть несколько активных заказов, в том числе из разных точек;
+        ограничение одной точки относится к корзине, а не ко всем заказам клиента.
+        Восстанавливает экран отслеживания без сохранённых `order_id`.
+        Для заказа, который уже стал финальным, используйте `/orders/latest`
+        или чтение по известному `order_id`. Операция только читает общую БД.
+      operationId: getActiveOrders
+      responses:
+        '200':
+          description: Активные заказы своего клиента, новые первыми; пустой список при отсутствии.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: '#/components/schemas/Order'
+                    - type: object
+                      properties:
+                        status:
+                          type: string
+                          enum: [ACCEPTED, COOKING, READY]
+        '401':
+          description: JWT клиента отсутствует, недействителен или истек.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /orders/latest:
+    get:
+      tags: [Order]
+      summary: Последний созданный заказ клиента
+      description: |
+        Возвращает один последний по созданию заказ авторизованного клиента
+        независимо от текущего статуса, включая `COMPLETED` и `CANCELLED`.
+        `user_id` берётся только из JWT. Выбор — `created_at DESC, id DESC`, первая запись.
+        Переход статуса не меняет порядок. Если заказов ещё нет — `204` без тела.
+
+        Позволяет найти заказ после потери ответа на оформление, даже если кухня
+        уже отменила или завершила его и `/orders/active` вернул пустой список.
+        Последующее отслеживание — через `GET /orders/{orderId}`.
+        Пока транзакция оформления не завершена, виден предыдущий заказ либо `204`;
+        это не доказывает отказ оформления. При неопределённом результате клиент
+        повторяет чтение, а не автоматически отправляет новую корзину на оформление.
+        При нескольких оформлениях с одного аккаунта возвращается последнее из них;
+        эндпоинт не сопоставляет заказ конкретной попытке POST и не заменяет идемпотентность.
+        Операция только читает общую БД; полной истории заказов в MVP нет.
+      operationId: getLatestOrder
+      responses:
+        '200':
+          description: Последний созданный заказ своего клиента в его текущем статусе.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '204':
+          description: У клиента пока нет сохранённых заказов. Тело отсутствует.
+        '401':
+          description: JWT клиента отсутствует, недействителен или истек.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /orders/{orderId}:
+    get:
+      tags: [Order]
+      summary: Заказ и его статус
+      description: |
+        Читает состояние заказа и снимок состава из общей БД. Статусы и временные метки
+        изменяет только К2, без обратного вызова в К1.
+        При `READY` клиент показывает «Заберите заказ»; при `CANCELLED` получает
+        причину и время отмены. Автоматического возврата нет: оплата — на кассе,
+        онлайн-платежи в MVP не проводятся.
+      operationId: getOrder
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Заказ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Заказ не найден или принадлежит другому клиенту.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT клиента с клеймами `user_id`, `role=ROLE_CUSTOMER`, `name`.
+        Поле `role` содержит ровно `ROLE_CUSTOMER`, включая префикс.
+        Вариант `CUSTOMER` не принимается (401 AUTHENTICATION_FAILED).
+        При проверке доступа используется та же Spring authority `ROLE_CUSTOMER` без изменения строки.
+  parameters:
+    PlaceId:
+      name: placeId
+      in: path
+      required: true
+      description: Идентификатор точки питания.
+      schema:
+        type: integer
+        format: int64
+        example: 1
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Номер заказа.
+      schema:
+        type: integer
+        format: int64
+        example: 105
+    CartItemId:
+      name: itemId
+      in: path
+      required: true
+      description: Идентификатор позиции корзины.
+      schema:
+        type: integer
+        format: int64
+        example: 21
+  schemas:
+    # ---------- Аутентификация ----------
+    RegisterRequest:
+      type: object
+      required: [name, phone, password]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Иван
+        phone:
+          type: string
+          description: Уникальный номер в формате `+7` и 10 цифр.
+          pattern: '^\+7\d{10}$'
+          example: '+79991234567'
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 8
+          maxLength: 64
+          description: |
+            От 8 до 64 символов Unicode (кодовых точек) после декодирования JSON.
+            Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
+            Непарные суррогаты UTF-16 отклоняются до хеширования с 400 VALIDATION_ERROR.
+            Нарушение ограничений длины - 400 VALIDATION_ERROR.
+          example: StrongPass123
+    RegisterResponse:
+      type: object
+      required: [user_id, name, phone, created_at]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          example: 7
+        name:
+          type: string
+          example: Иван
+        phone:
+          type: string
+          example: '+79991234567'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-21T12:00:00Z'
+    LoginRequest:
+      type: object
+      required: [phone, password]
+      properties:
+        phone:
+          type: string
+          example: '+79991234567'
+        password:
+          type: string
+          minLength: 1
+          format: password
+          writeOnly: true
+          description: |
+            Не более 64 символов Unicode (кодовых точек) после декодирования JSON.
+            Пароль используется без обрезания пробелов, Unicode-нормализации и усечения.
+            Отсутствующий пароль или пустая строка - 400 VALIDATION_ERROR.
+            Непарные суррогаты UTF-16 - 400 VALIDATION_ERROR до проверки длины и вычисления Argon2id.
+            Превышение лимита - 401 AUTHENTICATION_FAILED до вычисления Argon2id.
+          example: StrongPass123
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+          example: <jwt>
+        token_type:
+          type: string
+          enum: [Bearer]
+          example: Bearer
+        expires_in:
+          type: integer
+          description: Срок жизни токена в секундах.
+          example: 3600
+    UserDTO:
+      type: object
+      description: Профиль клиента без `password_hash`.
+      required: [user_id, name, phone, created_at]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          example: 7
+        name:
+          type: string
+          description: Имя для повара при выдаче заказа.
+          example: Иван
+        phone:
+          type: string
+          description: Номер телефона клиента (уникальный логин).
+          example: '+79991234567'
+        email:
+          type: string
+          format: email
+          nullable: true
+          description: Электронная почта для чеков.
+          example: ivan@example.com
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-21T12:00:00Z'
+    # ---------- Каталог ----------
+    Place:
+      type: object
+      required: [id, name, address, status, opening_time, closing_time]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Шаурма у Вуза
+        address:
+          type: string
+          example: ул. Заки Валиди, 32
+        status:
+          $ref: './_common.yaml#/components/schemas/PlaceStatus'
+        paused_until:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        opening_time:
+          type: string
+          description: Местное время открытия в Asia/Yekaterinburg (Уфа, UTC+05:00).
+          example: '10:00'
+        closing_time:
+          type: string
+          description: Местное время закрытия в Asia/Yekaterinburg; в MVP позже opening_time в тот же день.
+          example: '22:00'
+    PublicMenuItem:
+      type: object
+      description: Блюдо в публичном меню.
+      required: [id, name, base_price, category, is_available]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 12
+        name:
+          type: string
+          example: Шаурма Классическая
+        description:
+          type: string
+          nullable: true
+          example: Куриное филе, капуста, огурцы, томаты, чесночный соус
+        base_price:
+          type: number
+          format: double
+          minimum: 1
+          maximum: 99999999.99
+          multipleOf: 0.01
+          example: 270.00
+        category:
+          $ref: './_common.yaml#/components/schemas/MenuCategory'
+        is_available:
+          type: boolean
+          description: '`false` — блюдо в стоп-листе, показано серым, заказ недоступен.'
+        modifiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicModifier'
+    PublicModifier:
+      type: object
+      required: [id, name, price, type, is_available]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 102
+        name:
+          type: string
+          example: Халапеньо
+        price:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 99999999.99
+          multipleOf: 0.01
+          example: 30.00
+        type:
+          $ref: './_common.yaml#/components/schemas/ModifierType'
+        is_available:
+          type: boolean
+      oneOf:
+        - properties:
+            type:
+              type: string
+              enum: [ADDON]
+        - properties:
+            type:
+              type: string
+              enum: [EXCLUSION]
+            price:
+              type: number
+              enum: [0]
+    # ---------- Корзина ----------
+    Cart:
+      type: object
+      description: |
+        Пустая корзина без записи в `carts` либо сохраненная непустая корзина одной точки.
+        Все операции, возвращающие `Cart`, читают текущие имена, цены и доступность
+        из `menu_items` и `modifiers`; сохранённые в JSONB цены не фиксируют стоимость.
+        Для доступной позиции `subtotal = quantity * (base_price + сумма цен модификаторов)`.
+        `total_amount` — сумма `subtotal`, если доступны все позиции; для пустой корзины — 0.00.
+        Расчёт выполняется в точной десятичной арифметике.
+
+        Блюдо в стоп-листе/архиве либо позиция с недоступным, удалённым или чужим
+        модификатором остаётся в `items` с `is_available = false` и `subtotal = null`.
+        При наличии такой позиции `total_amount = null`: частичная сумма не выдаётся за итог.
+        Выбранные модификаторы возвращаются с собственным `is_available`; для удалённого
+        `type`, `name`, `price` берутся из JSONB только для отображения, `is_available = false`.
+        Доступность состава не учитывает расписание и паузу точки: они проверяются при оформлении.
+        Чтение не меняет состав, JSONB и `updated_at`; позиции не удаляются автоматически.
+        Клиент может удалить недоступную позицию и добавить блюдо заново с другими опциями.
+        При оформлении сервер снова проверяет состав и цены; недоступный состав —
+        `409` с `code = ITEM_UNAVAILABLE`. Сумма корзины до оформления предварительная.
+      required: [cart_id, place_id, items, total_amount, updated_at]
+      properties:
+        cart_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: ID корзины; `null`, если она пуста.
+          example: 3
+        place_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: null для пустой корзины.
+          example: 1
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        total_amount:
+          type: number
+          format: double
+          nullable: true
+          minimum: 0
+          multipleOf: 0.01
+          description: Сумма позиций, когда весь состав доступен; 0.00 для пустой корзины. Если хотя бы одна позиция недоступна — null.
+          example: 300.00
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Время изменения корзины; `null`, если она пуста.
+          example: '2026-10-21T12:05:00Z'
+      oneOf:
+        - properties:
+            cart_id:
+              type: integer
+              nullable: true
+              enum: [null]
+            place_id:
+              type: integer
+              nullable: true
+              enum: [null]
+            updated_at:
+              type: string
+              nullable: true
+              enum: [null]
+            items:
+              type: array
+              maxItems: 0
+            total_amount:
+              type: number
+              enum: [0]
+        - properties:
+            cart_id:
+              type: integer
+              format: int64
+            place_id:
+              type: integer
+              format: int64
+            updated_at:
+              type: string
+              format: date-time
+            items:
+              type: array
+              minItems: 1
+      example:
+        cart_id: null
+        place_id: null
+        items: []
+        total_amount: 0.00
+        updated_at: null
+    CartItem:
+      type: object
+      required: [item_id, menu_item_id, dish_name, quantity, selected_modifiers, is_available, subtotal]
+      properties:
+        item_id:
+          type: integer
+          format: int64
+          example: 21
+        menu_item_id:
+          type: integer
+          format: int64
+          example: 12
+        dish_name:
+          type: string
+          example: Шаурма Классическая
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 1
+        selected_modifiers:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/SelectedModifier'
+        is_available:
+          type: boolean
+          description: Блюдо доступно, не архивировано и все выбранные модификаторы существуют, принадлежат ему и доступны.
+        subtotal:
+          type: number
+          format: double
+          nullable: true
+          minimum: 0
+          multipleOf: 0.01
+          description: Сумма по текущим ценам; null при is_available = false.
+          example: 300.00
+      oneOf:
+        - properties:
+            is_available:
+              type: boolean
+              enum: [true]
+            subtotal:
+              type: number
+        - properties:
+            is_available:
+              type: boolean
+              enum: [false]
+            subtotal:
+              type: number
+              nullable: true
+              enum: [null]
+    SelectedModifier:
+      type: object
+      description: Актуальные данные модификатора; для удалённого — сохранённые в JSONB данные с is_available = false.
+      required: [modifier_id, type, name, price, is_available]
+      properties:
+        modifier_id:
+          type: integer
+          format: int64
+          example: 102
+        is_available:
+          type: boolean
+          description: Модификатор существует, принадлежит блюду позиции и доступен. Для удалённого — false.
+        type:
+          $ref: './_common.yaml#/components/schemas/ModifierType'
+        name:
+          type: string
+          example: Халапеньо
+        price:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 99999999.99
+          multipleOf: 0.01
+          example: 30.00
+      oneOf:
+        - properties:
+            type:
+              type: string
+              enum: [ADDON]
+        - properties:
+            type:
+              type: string
+              enum: [EXCLUSION]
+            price:
+              type: number
+              enum: [0]
+    AddCartItemRequest:
+      type: object
+      required: [menu_item_id, quantity]
+      properties:
+        menu_item_id:
+          type: integer
+          format: int64
+          example: 12
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 1
+        selected_modifiers:
+          type: array
+          uniqueItems: true
+          description: Уникальные `modifier_id` блюда. Порядок не важен; отсутствие поля равно `[]`.
+          items:
+            $ref: '#/components/schemas/ModifierRef'
+    ModifierRef:
+      type: object
+      additionalProperties: false
+      required: [modifier_id]
+      properties:
+        modifier_id:
+          type: integer
+          format: int64
+          example: 102
+    UpdateCartItemRequest:
+      type: object
+      required: [quantity]
+      properties:
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 2
+    # ---------- Заказ ----------
+    CreateOrderRequest:
+      type: object
+      properties:
+        order_type:
+          $ref: './_common.yaml#/components/schemas/OrderType'
+      # TODO(спецификация): в MVP поддерживается строго PICKUP; текущий контракт
+      # допускает omit и подставляет PICKUP по умолчанию.
+    Order:
+      type: object
+      description: |
+        Заказ из общей БД. При `CANCELLED` причина и время отмены обязательны
+        и не равны `null`; в остальных статусах `null` допустим.
+        К2 сохраняет их вместе со статусом, К1 только читает.
+      required: [order_id, place_id, status, order_type, customer_name, total_amount, created_at, items]
+      properties:
+        order_id:
+          type: integer
+          format: int64
+          example: 105
+        place_id:
+          type: integer
+          format: int64
+          example: 1
+        status:
+          $ref: './_common.yaml#/components/schemas/OrderStatus'
+        order_type:
+          $ref: './_common.yaml#/components/schemas/OrderType'
+        customer_name:
+          type: string
+          example: Иван
+        total_amount:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 99999999.99
+          multipleOf: 0.01
+          example: 300.00
+        cancellation_reason:
+          description: Причина отмены; при `CANCELLED` обязательна, `null` запрещен.
+          oneOf:
+            - $ref: './_common.yaml#/components/schemas/CancellationReason'
+            - type: string
+              nullable: true
+              enum: [null]
+        cancellation_comment:
+          type: string
+          nullable: true
+          example: Закончился фирменный соус
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-21T12:08:00Z'
+        cooking_started_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-10-21T12:15:00Z'
+        ready_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        cancelled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Время отмены; при `CANCELLED` обязательно, `null` запрещен.
+          example: null
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItemSnapshot'
+      oneOf:
+        - properties:
+            status:
+              type: string
+              enum: [CREATED, ACCEPTED, COOKING, READY, COMPLETED]
+        - required: [cancelled_at, cancellation_reason]
+          properties:
+            status:
+              type: string
+              enum: [CANCELLED]
+            cancelled_at:
+              type: string
+              format: date-time
+            cancellation_reason:
+              $ref: './_common.yaml#/components/schemas/CancellationReason'
+    OrderItemSnapshot:
+      type: object
+      required: [dish_name, base_price, quantity, subtotal]
+      properties:
+        dish_name:
+          type: string
+          example: Шаурма Классическая
+        base_price:
+          type: number
+          format: double
+          minimum: 1
+          maximum: 99999999.99
+          multipleOf: 0.01
+          example: 270.00
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 1
+        subtotal:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 99999999.99
+          multipleOf: 0.01
+          example: 300.00
+        modifiers_snapshot:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/OrderModifier'
+    OrderModifier:
+      type: object
+      required: [type, name, price]
+      properties:
+        type:
+          $ref: './_common.yaml#/components/schemas/ModifierType'
+        name:
+          type: string
+          example: Халапеньо
+        price:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 99999999.99
+          multipleOf: 0.01
+          example: 30.00
+      oneOf:
+        - properties:
+            type:
+              type: string
+              enum: [ADDON]
+        - properties:
+            type:
+              type: string
+              enum: [EXCLUSION]
+            price:
+              type: number
+              enum: [0]

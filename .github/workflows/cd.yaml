@@ -1,0 +1,58 @@
+name: CD
+
+# CI вызывает деплой только после успешных проверок push в main.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy main to server
+    runs-on: [self-hosted, linux, shawarma-deploy]
+    # Зависшая сборка не должна занимать runner бесконечно.
+    timeout-minutes: 25
+    # Обновляем стенд по одному, начатый деплой не прерываем.
+    concurrency:
+      group: shawarma-production-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build and deploy
+        shell: bash
+        env:
+          # Абсолютный путь к серверному файлу с секретами вне checkout.
+          COMPOSE_ENV_FILES: ${{ vars.DEPLOY_ENV_FILE }}
+          # Серверный файл добавляет Caddy к основному приложению и БД.
+          COMPOSE_FILE: compose.app.yml:compose.server.yaml
+        run: |
+          # Не допускаем запуск с локальным .env при пропущенной настройке сервера.
+          if [[ ! -r "$COMPOSE_ENV_FILES" ]]; then
+            echo "::error::Set DEPLOY_ENV_FILE to a readable server environment file"
+            exit 1
+          fi
+
+          # Если сборка упадёт, работающие контейнеры останутся на прежней версии.
+          docker compose build app caddy
+
+          # Ждём готовности приложения и БД, а не только запуска процессов.
+          # При ошибке показываем состояние контейнеров и завершаем деплой с ошибкой.
+          if ! docker compose up -d --no-build --wait --wait-timeout 180; then
+            docker compose ps --all
+            exit 1
+          fi
+
+      - name: Clean unused Docker resources
+        # Освобождаем место и после ошибки; Docker этого пользователя выделен проекту.
+        if: always()
+        shell: bash
+        run: |
+          # Удаляем образы без тегов, которые больше не используются контейнерами.
+          docker image prune -f
+
+          # Сохраняем свежий кеш для следующих сборок; тома БД не затрагиваем.
+          docker builder prune -a -f --filter "until=168h"

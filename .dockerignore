@@ -1,0 +1,13 @@
+.git
+.github
+.gradle
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+build
+**/__pycache__
+**/*.pyc
+# OS specific
+.DS_Store
