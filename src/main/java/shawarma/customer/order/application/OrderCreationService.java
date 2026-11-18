@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -28,6 +27,7 @@ import shawarma.customer.order.persistence.OrderCreationEntity;
 import shawarma.customer.order.persistence.OrderCreationRepository;
 import shawarma.customer.order.persistence.OrderCreationItemEntity;
 import shawarma.customer.order.persistence.OrderCreationItemRepository;
+import shawarma.customer.order.persistence.OrderCreationPlaceRepository;
 import shawarma.shared.order.ModifierSnapshot;
 import shawarma.shared.order.OrderItemSnapshot;
 
@@ -47,7 +47,7 @@ public class OrderCreationService {
     private final CartRepository cartRepository;
     private final CartCatalogService cartCatalogService;
     private final CustomerAccessService customerAccessService;
-    private final JdbcClient jdbc;
+    private final OrderCreationPlaceRepository placeRepository;
     private final Clock clock;
 
     private final PriceCalculator priceCalculator =
@@ -255,25 +255,7 @@ public class OrderCreationService {
 
     private void checkPlace(long placeId) {
 
-        var place = jdbc.sql("""
-                SELECT status, opening_time, closing_time
-                FROM places
-                WHERE id = :placeId
-                FOR SHARE
-                """)
-                .param("placeId", placeId)
-                .query((rs, rowNum) -> new PlaceInfo(
-                        rs.getString("status"),
-                        rs.getObject(
-                                "opening_time",
-                                LocalTime.class
-                        ),
-                        rs.getObject(
-                                "closing_time",
-                                LocalTime.class
-                        )
-                ))
-                .optional()
+        var place = placeRepository.findByIdForShare(placeId)
                 .orElseThrow(() -> new ApiException(
                         ErrorCode.PLACE_NOT_ACCEPTING_ORDERS,
                         "Точка питания недоступна"
@@ -301,12 +283,5 @@ public class OrderCreationService {
                     "Приём заказов сейчас недоступен"
             );
         }
-    }
-
-    private record PlaceInfo(
-            String status,
-            LocalTime openingTime,
-            LocalTime closingTime
-    ) {
     }
 }

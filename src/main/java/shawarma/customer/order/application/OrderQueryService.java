@@ -2,6 +2,7 @@
 package shawarma.customer.order.application;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.customer.order.persistence.CustomerOrderEntity;
@@ -17,6 +18,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@PreAuthorize("hasAuthority('ROLE_CUSTOMER')")
 @Transactional(readOnly = true)
 public class OrderQueryService {
 

@@ -3,7 +3,6 @@ package shawarma.customer.order.api;
 
 import java.util.List;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.RequiredArgsConstructor;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +28,7 @@ import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.error.ErrorResponse;
 import shawarma.customer.auth.security.CustomerPrincipal;
+import shawarma.customer.order.api.dto.CreateOrderRequest;
 import shawarma.customer.order.api.dto.CustomerOrderResponse;
 import shawarma.customer.order.application.OrderCreationService;
 import shawarma.customer.order.application.OrderQueryService;
@@ -51,7 +51,7 @@ public class OrderController {
                     "Проверяет статус точки, доступность блюд и модификаторов, " +
                     "лимит суммы заказа. Фиксирует цены, устанавливает статус " +
                     "ACCEPTED и очищает корзину. " +
-                    "Тело запроса необязательно, поддерживается только PICKUP."
+                    "Тело запроса обязательно, поддерживается только PICKUP."
     )
     @ApiResponses({
             @ApiResponse(
@@ -99,11 +99,9 @@ public class OrderController {
     @PostMapping
     public ResponseEntity<CustomerOrderResponse> createOrder(
             @AuthenticationPrincipal CustomerPrincipal customer,
-            @RequestBody(required = false) CreateOrderRequest request) {
+            @RequestBody CreateOrderRequest request) {
 
-        if (request != null &&
-                request.orderType() != null &&
-                request.orderType() != OrderType.PICKUP) {
+        if (request.orderType() != null && request.orderType() != OrderType.PICKUP) {
 
             throw new ApiException(
                     ErrorCode.VALIDATION_ERROR,
@@ -286,8 +284,4 @@ public class OrderController {
         return CustomerOrderResponse.from(order);
     }
 
-    public record CreateOrderRequest(
-            @JsonProperty("order_type") OrderType orderType
-    ) {
-    }
 }

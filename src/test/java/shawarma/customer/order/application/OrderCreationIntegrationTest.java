@@ -2,6 +2,8 @@
 package shawarma.customer.order.application;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -393,6 +395,46 @@ class OrderCreationIntegrationTest {
                 .single();
 
         assertThat(savedItems).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "null"})
+    void missingOrderBodyReturns400AndPreservesCart(String body)
+            throws Exception {
+
+        prepareOpenPlace();
+        Customer customer = createCustomer();
+        addItemToCart(customer, dishId(), 1);
+
+        mvc.perform(bearer(
+                        post(ORDERS)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body),
+                        customer))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        assertThat(countOrders(customer)).isZero();
+        assertThat(countCartItems(customer)).isEqualTo(1);
+    }
+
+    @Test
+    void omittedOrderTypeDefaultsToPickup() throws Exception {
+
+        prepareOpenPlace();
+        Customer customer = createCustomer();
+        addItemToCart(customer, dishId(), 1);
+
+        mvc.perform(bearer(
+                        post(ORDERS)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}"),
+                        customer))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.order_type").value("PICKUP"));
+
+        assertThat(countOrders(customer)).isEqualTo(1);
+        assertThat(countCartItems(customer)).isZero();
     }
 
     // ТЕСТ 2. Пустая корзина
