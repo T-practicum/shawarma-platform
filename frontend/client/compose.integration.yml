@@ -17,7 +17,7 @@ services:
     restart: "no"
   app:
     build:
-      context: ../shawarma-platform
+      context: ../..
     environment:
       DB_HOST: db
       DB_PORT: "5432"

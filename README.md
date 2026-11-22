@@ -35,38 +35,51 @@
 
 ## Быстрый старт
 
-Все команды выполняются из корня проекта. Makefile — обёртка над Gradle и Docker Compose; `make help` показывает доступные команды.
-
-**Java-приложение:** нужны JDK 25 и GNU Make. В IntelliJ IDEA выберите JDK 25 для **Project SDK** и **Gradle JVM**. Сборка включает тесты.
-
-```bash
-make build
-make test
-make run
-```
-
-Для тестов нужен Docker с Linux-контейнерами: Testcontainers запускает временную PostgreSQL 17.11; при первом запуске скачивает образ. Для `make run` передайте `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Spring Boot сам не читает `.env`. Команды Gradle без Make приведены ниже.
-
-**Контейнерный стенд:** нужны Docker Engine/Desktop с Compose v2.20+ и GNU Make. Приложение и PostgreSQL запускаются в контейнерах; локальная JDK не требуется.
-
-Для запуска нужен `JWT_SECRET` — Base64 от минимум 32 случайных байт (`openssl rand -base64 32`). Передайте его через окружение IDE/`bootRun` или `.env` для Compose. Правила JWT и подключение К1 — в [руководстве](docs/architecture/implementation_guide.md#jwt-и-пользователи).
-
-Для `DB_PASSWORD` используем `openssl rand -hex 32`
+Команды выполняются из корня проекта. Нужны GNU Make, Python 3.10+ и Node.js из ветки 24 с npm (от 24.15).
+Для `backend`, `dev` и `up` нужен Docker с Compose 2.24.4+, для `backend` и `dev` также нужен JDK 25.
+На Windows команды Make рассчитаны на WSL.
 
 ```bash
 make init
-# Задайте DB_PASSWORD и JWT_SECRET в созданном .env.
-make check
-make up
 ```
 
-Readiness: `http://localhost:8080/actuator/health/readiness`. Команды: `make status` — контейнеры, `make logs` — логи, `make down` — остановка с сохранением БД, `make image` — сборка образа. `make init` не перезаписывает `.env`; файл исключён из Git.
+`init` создаёт `.env` из шаблона, заполняет пустые локальные `DB_PASSWORD` и `JWT_SECRET`
+и устанавливает зависимости админки и клиентского сайта. Заданные значения в `.env` сохраняются.
+Для загрузки тестовых данных установите `SPRING_PROFILES_ACTIVE=dev` до первого запуска бэкенда.
 
-IDE и контейнер по умолчанию используют порт 8080: перед запуском из IDE остановите контейнер `app` или измените его `APP_PORT`. Чеклист SRE и схема локального стенда — в [документации SRE](docs/operations/README.md).
+| Команда | Что запускает |
+| --- | --- |
+| `make backend` | Spring Boot напрямую через Gradle и PostgreSQL в Docker. API по умолчанию на `http://127.0.0.1:8080`. |
+| `make up` | Полный стенд в Docker. Клиент на `http://127.0.0.1:8088/`, админка на `http://127.0.0.1:8088/admin/`. |
+| `make frontend` | Vite с моками MSW. Админка на `http://127.0.0.1:5173`, клиент на `http://127.0.0.1:5174`. |
+| `make dev` | Spring Boot, PostgreSQL и оба Vite-фронта с настоящим API. Фронты запускаются после readiness бэкенда. |
+| `make down` | Останавливает локальные контейнеры, данные PostgreSQL сохраняются. |
 
-На Windows команды Make рассчитаны на Git Bash/WSL с установленным GNU Make; для PowerShell используйте Gradle Wrapper ниже или вызывайте `docker compose -f compose.app.yml` напрямую.
+`make frontend` и `make dev` принимают `APP=admin` или `APP=client` для запуска одного фронта.
+`Ctrl+C` останавливает Vite и Spring Boot, запущенные в терминале. PostgreSQL останавливается через
+`make down`. Используйте `make down` перед переключением с `make up` на `make backend` или `make dev`.
 
-**CI локально:** `make ci` требует JDK 25, Docker Compose и Python 3.10+, но не `.env`. Проверяет неизменность SQL-миграций, запускает тесты, собирает образ и проверяет схему, health и восстановление после отказа БД на изолированном стенде. Схема проверки миграций — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
+`make help` выводит все команды. `make status` показывает состояние контейнеров, `make logs` — последние логи.
+`make test` запускает Java-тесты с Testcontainers. `make ci` проверяет миграции, Java, схему, health и
+восстановление после отказа БД в изолированном стенде. Для обеих проверок нужны JDK 25 и Docker.
+Описание проверок — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
+
+## Обновление фронтендов
+
+Админку и клиентский сайт разрабатываем в отдельных репозиториях. На общем стенде
+собираем исходники из `frontend/admin` и `frontend/client`. Они входят в обычный
+checkout платформы, поэтому отдельный checkout фронтендов для CI и деплоя не нужен.
+
+В чистой ветке интеграции от `develop` подтяните нужный фронтенд из его `main`:
+
+```bash
+git subtree pull --prefix=frontend/admin --squash https://github.com/T-practicum/shawarma-business-web.git main
+git subtree pull --prefix=frontend/client --squash https://github.com/T-practicum/shawarma-client-web.git main
+```
+
+В PR проверьте сборку и изменения файлов. При слиянии веток с импортом используйте
+merge commit, чтобы Git сохранил служебные коммиты и смог определить версию при
+следующем `subtree pull`. Файлы Docker-сборки обновляйте в исходном репозитории фронтенда.
 
 ## CI/CD
 
@@ -77,11 +90,11 @@ IDE и контейнер по умолчанию используют порт 
 - Runner работает под отдельным серверным пользователем: его Docker используется только для этого проекта. Rootless-контекст должен быть выбран у этого пользователя и доступен службе runner.
 - Секреты хранятся на сервере вне репозитория. Данные PostgreSQL сохраняются между обновлениями.
 - В GitHub Actions Variables нужно задать `DEPLOY_ENV_FILE`: абсолютный путь к доступному для чтения файлу секретов, например `/home/runner/.config/shawarma-platform/production.env` (замените `runner` на серверного пользователя). CD передаёт путь через `COMPOSE_ENV_FILES`; без доступного файла деплой остановится до сборки.
-- Имя проекта берётся из `name: shawarma-platform` в `compose.app.yml`. Не переопределяйте его в окружении runner или файле секретов: другое имя создаст отдельные ресурсы, включая том БД. Если стенд уже запущен с другим именем, перед переходом нужно согласовать имя с существующим стендом.
+- Имя проекта берётся из `name: shawarma-platform` в `compose.server.yaml`. Не переопределяйте его в окружении runner или файле секретов: другое имя создаст отдельные ресурсы, включая том БД. Если стенд уже запущен с другим именем, перед переходом нужно согласовать имя с существующим стендом.
 - Деплой считается успешным после проверки готовности приложения. Автоматического отката нет.
 - После деплоя, в том числе при ошибке, отдельный шаг удаляет неиспользуемые образы без тегов и неиспользуемый кеш сборки старше семи дней. Контейнеры и тома БД не удаляются; при принудительной остановке runner очистка не гарантируется.
 - Успешный CI подтверждён: [запуск на develop от 15.11.2026](https://github.com/T-practicum/shawarma-platform/actions/runs/43729685151) — проверки миграций, Java-тесты, runtime-схема, health и восстановление БД прошли. CD в этом запуске пропущен; новая проверка Caddy в него ещё не входила.
-- CD использует `compose.app.yml` и `compose.server.yaml`, собирает app и caddy. Конфиг Caddy входит в образ: при его изменении прокси пересоздаётся, возможен короткий перерыв запросов. Тома сертификатов сохраняются между обновлениями.
+- CD использует `compose.server.yaml` и собирает бэкенд, оба фронта и Caddy. Конфиг Caddy входит в образ: при его изменении прокси пересоздаётся, возможен короткий перерыв запросов. Тома сертификатов сохраняются между обновлениями.
 - CD подготовлен; запуск на сервере ещё не проверен.
 
 ### Адреса серверного стенда
@@ -93,8 +106,8 @@ IDE и контейнер по умолчанию используют порт 
 | API | `https://shawarma.mooo.com:8443/api/v1/…` | Маршрут подготовлен |
 | Swagger | `https://shawarma.mooo.com:8443/swagger-ui/index.html` | Маршрут подготовлен |
 | Readiness | `https://shawarma.mooo.com:8443/actuator/health/readiness` | Маршрут подготовлен |
-| Админка | `https://shawarma.mooo.com:8443/admin/` | Сервис и маршрут закомментированы |
-| Клиентский сайт | `https://shawarma.mooo.com:8443/` | Пока возвращается 404 |
+| Админка | `https://shawarma.mooo.com:8443/admin/` | Маршрут подготовлен |
+| Клиентский сайт | `https://shawarma.mooo.com:8443/` | Маршрут подготовлен |
 | Grafana | `https://grafana-shawarma.mooo.com:8443/` | Сервис и маршрут закомментированы |
 
 ### Проверка после деплоя
@@ -140,8 +153,8 @@ CI проверяет конфиг с тестовыми значениями; �
 │   └── operations/                         # Документация SRE
 ├── infra/                                  # Проверки CI, тестовый стенд и Caddy
 ├── Dockerfile                              # Multi-stage сборка Java
-├── compose.app.yml                         # Стенд Java + PostgreSQL
-├── compose.server.yaml                     # Серверное дополнение с Caddy
+├── compose.server.yaml                     # Полный контейнерный стенд
+├── compose.local.yaml                      # HTTP-вход в локальный стенд
 ├── Makefile                                # Управление стендом
 ├── .env.example                            # Образец переменных без секретов
 ├── build.gradle                            # Зависимости и задачи Gradle
@@ -185,16 +198,9 @@ Linux/macOS:
 
 ## Swagger UI
 
-Запустите Docker Desktop. Если `.env` ещё нет, скопируйте `.env.example`
-и задайте `DB_PASSWORD` и `JWT_SECRET`.
-Для тестовых данных добавьте `SPRING_PROFILES_ACTIVE=dev` в `.env`.
-Затем из корня проекта:
-
-```bash
-docker compose -f compose.app.yml up -d --build --wait
-```
-
-После запуска приложения откройте [Swagger UI](http://localhost:8080/swagger-ui/index.html).
+Запустите Docker, затем выполните `make init` и `make up` из корня проекта.
+После запуска откройте [Swagger UI](http://127.0.0.1:8088/swagger-ui/index.html).
+Если используете `make backend`, Swagger доступен на порту `APP_PORT` (по умолчанию `8080`).
 
 Для закрытых запросов выполните `POST /api/v1/business/auth/login`, скопируйте
 `access_token` и вставьте его в **Authorize** без слова `Bearer`.

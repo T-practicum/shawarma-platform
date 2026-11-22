@@ -7,16 +7,19 @@ on:
 permissions:
   contents: read
 
+# Выкатываем весь стенд последовательно, даже если в main пришло несколько коммитов.
+concurrency:
+  group: shawarma-production-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy main to server
     runs-on: [self-hosted, linux, shawarma-deploy]
     # Зависшая сборка не должна занимать runner бесконечно.
     timeout-minutes: 25
-    # Обновляем стенд по одному, начатый деплой не прерываем.
-    concurrency:
-      group: shawarma-production-${{ github.repository }}
-      cancel-in-progress: false
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,8 +30,7 @@ jobs:
         env:
           # Абсолютный путь к серверному файлу с секретами вне checkout.
           COMPOSE_ENV_FILES: ${{ vars.DEPLOY_ENV_FILE }}
-          # Серверный файл добавляет Caddy к основному приложению и БД.
-          COMPOSE_FILE: compose.app.yml:compose.server.yaml
+          COMPOSE_FILE: compose.server.yaml
         run: |
           # Не допускаем запуск с локальным .env при пропущенной настройке сервера.
           if [[ ! -r "$COMPOSE_ENV_FILES" ]]; then
@@ -36,11 +38,10 @@ jobs:
             exit 1
           fi
 
-          # Если сборка упадёт, работающие контейнеры останутся на прежней версии.
-          docker compose build app caddy
+          # Собираем все образы из одного checkout до обновления контейнеров.
+          docker compose build
 
-          # Ждём готовности приложения и БД, а не только запуска процессов.
-          # При ошибке показываем состояние контейнеров и завершаем деплой с ошибкой.
+          # Ждём готовности БД, Spring и обоих фронтов по healthcheck.
           if ! docker compose up -d --no-build --wait --wait-timeout 180; then
             docker compose ps --all
             exit 1

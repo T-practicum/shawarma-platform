@@ -1,0 +1,14 @@
+# Поверх серверного Compose публикуем локальный Caddy по HTTP на loopback.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:8088:8088"
+    environment:
+      SITE_SCHEME: http
+      SITE_PORT: "8088"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8088/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s

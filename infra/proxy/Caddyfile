@@ -7,7 +7,7 @@
 	}
 }
 
-https://{$SITE_DOMAIN}:8443 {
+{$SITE_SCHEME:https}://{$SITE_DOMAIN}:{$SITE_PORT:8443} {
 	# Сохраняем исходные пути: Spring ожидает префикс /api/v1 и пути Swagger.
 	@backend path /api/v1 /api/v1/* /swagger-ui.html /swagger-ui/* /v3/api-docs /v3/api-docs/*
 	handle @backend {
@@ -19,16 +19,21 @@ https://{$SITE_DOMAIN}:8443 {
 	handle @health {
 		reverse_proxy app:8080
 	}
+	# Не передаём остальные пути API в nginx клиента, у которого есть свой API-прокси.
+	@internal path /api /api/* /actuator /actuator/*
+	handle @internal {
+		respond 404
+	}
 
-	# Включить вместе с сервисом admin. handle_path убирает /admin перед проксированием.
-	# redir /admin /admin/ 308
-	# handle_path /admin/* {
-	# 	reverse_proxy admin:80
-	# }
+	# handle_path снимает /admin, поэтому файловый сервер видит /assets и /index.html.
+	redir /admin /admin/ 308
+	handle_path /admin/* {
+		reverse_proxy admin:80
+	}
 
-	# После появления клиентского сайта заменить respond на reverse_proxy client:80.
+	# Остальные запросы обслуживает клиентский сайт, включая маршруты Vue.
 	handle {
-		respond "Frontend is not deployed yet" 404
+		reverse_proxy client:80
 	}
 }
 

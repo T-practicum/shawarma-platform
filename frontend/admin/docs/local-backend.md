@@ -1,6 +1,6 @@
 # Локальный стенд с настоящим API
 
-Для совместной проверки фронтенда и соседнего `../shawarma-platform` подготовлен
+Для совместной проверки фронтенда и бэкенда из одного репозитория подготовлен
 отдельный Docker Compose проект `shawarma-web-test` с профилем Spring `dev`.
 
 - Фронтенд: `http://127.0.0.1:5173`.
@@ -11,7 +11,7 @@
   `shawarma-web-test_postgres_data`.
 
 Существующий стенд на `8080/5432` работает отдельно. Исходники backend не меняются;
-образ собирается из текущего checkout соседнего репозитория.
+образ собирается из текущего checkout платформы.
 
 ## Учётные записи
 
@@ -30,12 +30,13 @@ Liquibase; повторный запуск не возвращает измен�
 
 ## Запуск из PowerShell
 
-Нужен запущенный Docker Desktop с Linux-контейнерами. Репозиторий
-`shawarma-platform` должен находиться рядом с папкой фронтенда и содержать
-актуальный бизнес-API. Все команды ниже выполняются из корня фронтенда.
+Нужен запущенный Docker Desktop с Linux-контейнерами. Все команды ниже выполняются из `frontend/admin`.
+Из корня платформы можно запустить `make dev APP=admin` для работы через Vite
+или `make up` для проверки админки в собранном виде на `http://127.0.0.1:8088/admin/`.
 
 Если файл `.env.integration.local` уже есть, используйте его. Для первого
-запуска создайте этот файл с такими настройками:
+запуска создайте этот файл. Для существующего файла добавьте `SITE_DOMAIN` и
+`ACME_EMAIL`, если их ещё нет.
 
 ```dotenv
 APP_PORT=8081
@@ -45,6 +46,8 @@ DB_NAME=shawarma_web_test
 DB_USER=shawarma_web_test
 DB_PASSWORD=ваш-пароль-тестовой-базы
 JWT_SECRET=сгенерированный-ключ
+SITE_DOMAIN=localhost
+ACME_EMAIL=local@example.invalid
 ```
 
 Задайте пароль тестовой БД, а ключ для `JWT_SECRET` сгенерируйте командой:
@@ -61,7 +64,7 @@ $testKeyBytes = New-Object byte[] 32
 
 ```powershell
 $testCompose = 'C:\Program Files\Docker\Docker\resources\cli-plugins\docker-compose.exe'
-& $testCompose --project-directory ../shawarma-platform -f ../shawarma-platform/docker-compose.yaml --env-file .env.integration.local -p shawarma-web-test up -d --build --wait --wait-timeout 180
+& $testCompose --project-directory ../.. -f ../../compose.server.yaml --env-file .env.integration.local -p shawarma-web-test up -d --build --wait --wait-timeout 180 app
 ```
 
 Если Docker Compose доступен как плагин CLI, можно использовать `docker compose`
@@ -82,9 +85,9 @@ VITE_ENABLE_MOCKS=false
 ## Состояние и остановка
 
 ```powershell
-& $testCompose --project-directory ../shawarma-platform -f ../shawarma-platform/docker-compose.yaml --env-file .env.integration.local -p shawarma-web-test ps
-& $testCompose --project-directory ../shawarma-platform -f ../shawarma-platform/docker-compose.yaml --env-file .env.integration.local -p shawarma-web-test logs --tail 100 app
-& $testCompose --project-directory ../shawarma-platform -f ../shawarma-platform/docker-compose.yaml --env-file .env.integration.local -p shawarma-web-test stop
+& $testCompose --project-directory ../.. -f ../../compose.server.yaml --env-file .env.integration.local -p shawarma-web-test ps
+& $testCompose --project-directory ../.. -f ../../compose.server.yaml --env-file .env.integration.local -p shawarma-web-test logs --tail 100 app
+& $testCompose --project-directory ../.. -f ../../compose.server.yaml --env-file .env.integration.local -p shawarma-web-test stop
 ```
 
 `stop` сохраняет тестовую БД. После остановки фронтенд покажет ошибку связи;

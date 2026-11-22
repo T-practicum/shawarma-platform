@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  checks:
-    name: Build, Java tests and health
+  Backend:
+    name: Backend checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -42,13 +42,16 @@ jobs:
         run: |
           docker info
           docker compose version
-      - name: Build and validate Caddy configuration
+      - name: Validate Compose and Caddy
         # Проверяем конфиг на тестовых значениях без серверных секретов и выпуска сертификатов.
         env:
           SITE_DOMAIN: shawarma.example.com
           ACME_EMAIL: ci@example.com
           GRAFANA_DOMAIN: grafana.example.com
+          DB_PASSWORD: compose-validation
+          JWT_SECRET: compose-validation
         run: |
+          docker compose -f compose.server.yaml config --quiet
           docker build -t shawarma-caddy:ci infra/proxy
           docker run --rm --network none \
             -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN \
@@ -59,8 +62,7 @@ jobs:
 
 
       # =========== Этап 2 ===========
-      # Проверяем runtime-сборку compose.app.yml уже со всеми
-      #  компонентами: PostgreSQL, Liquibase и приложением на Java
+      # Проверяем PostgreSQL, Liquibase и Java-приложение из серверного Compose.
 
       # Тесты уже выполнены выше; здесь проверяем собранный Docker-образ.
       - name: Runtime schema, health and database failure/recovery
@@ -81,10 +83,82 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  frontend:
+    name: Frontend checks (${{ matrix.app }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      # Сбой одной вебки не мешает получить результаты по другой.
+      fail-fast: false
+      matrix:
+        include:
+          - app: admin
+            node-version-file: .nvmrc
+            browsers: chromium
+          - app: client
+            node-version-file: .node-version
+            browsers: chromium webkit
+    defaults:
+      run:
+        working-directory: frontend/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/${{ matrix.app }}/${{ matrix.node-version-file }}
+          cache: npm
+          cache-dependency-path: frontend/${{ matrix.app }}/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Test admin contract tooling
+        if: matrix.app == 'admin'
+        run: npm run api:test
+      - name: Check API contract, lint and run unit tests
+        run: |
+          npm run api:lint
+          npm run api:check
+          npm run lint
+          npm test
+      - name: Build admin for its public route
+        if: matrix.app == 'admin'
+        env:
+          VITE_API_BASE_URL: /api/v1
+        run: npm run build -- --base=/admin/
+      - name: Build client
+        if: matrix.app == 'client'
+        run: npm run build
+      - name: Verify the production Docker image
+        run: docker build .
+      - name: Run browser tests
+        run: |
+          npx playwright install --with-deps ${{ matrix.browsers }}
+          npm run test:e2e
+      - name: Save browser test reports
+        if: always() && (matrix.app == 'client' || failure())
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results-${{ matrix.app }}
+          path: |
+            frontend/${{ matrix.app }}/playwright-report/
+            frontend/${{ matrix.app }}/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save client build
+        if: matrix.app == 'client' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-dist
+          path: frontend/client/dist/
+          if-no-files-found: ignore
+
   # Деплой в прод
   deploy:
     name: CD
     # Требуем проверок и делаем деплой при вливании в main
-    needs: checks
+    needs: [Backend, frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
     uses: ./.github/workflows/cd.yaml

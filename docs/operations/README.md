@@ -53,7 +53,10 @@
 
 ```mermaid
 flowchart LR
-    user[Браузер или curl] -->|127.0.0.1:8080| app[Spring Boot / JRE 25 :8080]
+    user[Браузер] -->|127.0.0.1:5174| client[Клиентский веб / Vite]
+    user -->|127.0.0.1:5173| admin[Админка / Vite]
+    client -->|/api/v1/ в режиме dev| app[Spring Boot / JRE 25 :8080]
+    admin -->|/api/v1/ в режиме dev| app
     host[IDE или psql] -->|127.0.0.1:5432| db[PostgreSQL 17 :5432]
     app -->|db:5432 / JDBC| db
     db --> volume[(postgres_data)]
@@ -93,13 +96,13 @@ flowchart TD
 
     subgraph server["Сервер — пользователь проекта, rootless Docker"]
         runner["Self-hosted runner / CD"] -->|"Сборка и обновление Compose"| stack
-        subgraph stack["compose.app.yml + compose.server.yaml"]
+        subgraph stack["compose.server.yaml"]
             caddy["Caddy :8443 / :80"] -->|"/api/v1/*, Swagger, health"| app["Spring Boot :8080"]
             app -->|"JDBC / db:5432"| db["PostgreSQL :5432"]
             db --> pgdata[("postgres_data")]
             caddy --> tlsdata[("caddy_data / caddy_config")]
-            caddy -.->|"shawarma.mooo.com /admin/*"| admin["Админка :80 — план"]
-            caddy -.->|"shawarma.mooo.com /"| client["Клиентский сайт :80 — план"]
+            caddy -->|"shawarma.mooo.com /admin/*"| admin["Админка :80"]
+            caddy -->|"shawarma.mooo.com /"| client["Клиентский сайт :80"]
             caddy -.->|"grafana-shawarma.mooo.com"| grafana["Grafana :3000 — план"]
         end
     end

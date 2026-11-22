@@ -1,59 +1,37 @@
 .DEFAULT_GOAL := help
 
-# Resolve paths relative to this file, including when invoked with make -f.
+# Пути вычисляются от Makefile, в том числе при вызове через make -f.
 PROJECT_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
-COMPOSE = docker compose --project-directory "$(PROJECT_DIR)" --env-file "$(PROJECT_DIR).env" -f "$(PROJECT_DIR)compose.app.yml"
+LOCAL = python3 "$(PROJECT_DIR)infra/local/dev.py"
+export APP
 
-.PHONY: help init build image up down status logs check ci test run
+.PHONY: help init backend up frontend dev down logs status test ci
 
 help:
-	@echo "init        Create local .env (preserves an existing file)"
-	@echo "build       Build the Java application and run checks"
-	@echo "image       Build the multi-stage Java Docker image"
-	@echo "up / down   Start / stop Java + PostgreSQL (keeps database data)"
-	@echo "status      Show container status"
-	@echo "logs        Show the last 100 log lines"
-	@echo "check       Validate Compose configuration"
-	@echo "ci          Check migration checksums, Java and runtime schema/DB recovery (JDK 25 + Docker + Python 3)"
-	@echo "test        Run Java tests (requires the project's JDK)"
-	@echo "run         Run the Java application"
+	@printf '%s\n' \
+		'init      Подготовить .env и установить зависимости обоих фронтов' \
+		'backend   Запустить Spring Boot напрямую, PostgreSQL — в Docker' \
+		'up        Запустить полный стенд в Docker на http://127.0.0.1:8088' \
+		'frontend  Запустить Vite с моками (APP=admin или APP=client для одного фронта)' \
+		'dev       Запустить backend и Vite с данными из API (также поддерживает APP)' \
+		'down      Остановить контейнеры с сохранением данных БД' \
+		'' \
+		'Проверки и диагностика' \
+		'test      Запустить Java-тесты' \
+		'ci        Выполнить локальные проверки CI' \
+		'status    Показать состояние контейнеров' \
+		'logs      Показать последние логи контейнеров'
 
 init:
-	@if [ -e "$(PROJECT_DIR).env" ]; then \
-		echo ".env already exists; unchanged."; \
-	else \
-		(umask 077; set -C; cat "$(PROJECT_DIR).env.example" > "$(PROJECT_DIR).env") && \
-		echo "Created .env. Set DB_PASSWORD and JWT_SECRET before starting the stand."; \
-	fi
+	$(LOCAL) init
+	cd "$(PROJECT_DIR)frontend/admin" && npm ci
+	cd "$(PROJECT_DIR)frontend/client" && npm ci
 
-build:
-	cd "$(PROJECT_DIR)" && ./gradlew build
-
-image:
-	$(COMPOSE) build
-
-up:
-	$(COMPOSE) up -d --build --wait --wait-timeout 180
-	$(COMPOSE) ps
-
-down:
-	$(COMPOSE) down
-
-status:
-	$(COMPOSE) ps
-
-logs:
-	$(COMPOSE) logs --tail 100
-
-# проверка синтаксиса compose.app.yml
-check:
-	$(COMPOSE) config --quiet
-
-ci:
-	python3 "$(PROJECT_DIR)infra/ci/checks.py"
+backend up frontend dev down logs status:
+	$(LOCAL) $@
 
 test:
 	cd "$(PROJECT_DIR)" && ./gradlew test
 
-run:
-	cd "$(PROJECT_DIR)" && ./gradlew bootRun
+ci:
+	python3 "$(PROJECT_DIR)infra/ci/checks.py"
