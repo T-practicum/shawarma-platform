@@ -7,7 +7,7 @@
 	}
 }
 
-https://{$SITE_DOMAIN} {
+https://{$SITE_DOMAIN}:8443 {
 	# Сохраняем исходные пути: Spring ожидает префикс /api/v1 и пути Swagger.
 	@backend path /api/v1 /api/v1/* /swagger-ui.html /swagger-ui/* /v3/api-docs /v3/api-docs/*
 	handle @backend {
@@ -33,6 +33,6 @@ https://{$SITE_DOMAIN} {
 }
 
 # Включить вместе с сервисом grafana и его постоянным томом.
-# https://{$GRAFANA_DOMAIN} {
+# https://{$GRAFANA_DOMAIN}:8443 {
 # 	reverse_proxy grafana:3000
 # }
