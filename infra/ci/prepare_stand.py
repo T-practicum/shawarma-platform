@@ -18,11 +18,12 @@ def temporary_compose():
     project = "shawarma-ci-" + secrets.token_hex(6)
     password = secrets.token_urlsafe(24)
     env = dict(os.environ, DB_NAME="ci", DB_USER="ci", DB_PASSWORD=password, DB_PORT="0", APP_PORT="0",
-               JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode())
-    # Не читаем рабочую .env. Берём сервисы проекта, но выдаём тесту отдельные ресурсы.
+               JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode(),
+               SITE_DOMAIN="shawarma.example.com", ACME_EMAIL="ci@example.com")
+    # Compose подставляет переменные всего файла, но в тестовый стенд берём только app и db.
     config = subprocess.run(
-        ["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "compose.app.yml"),
-         "config", "--format", "json"], env=env, check=True, capture_output=True, text=True, timeout=30)
+        ["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "compose.server.yaml"),
+         "config", "--format", "json", "app", "db"], env=env, check=True, capture_output=True, text=True, timeout=30)
     config = json.loads(config.stdout)
     config["name"] = project
     # config разворачивает имена томов/сетей; убираем их привязку к рабочему проекту.

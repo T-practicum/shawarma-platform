@@ -1,0 +1,410 @@
+[
+  {
+    "source": ".env.example",
+    "destination": "docs/references/business-web/.env.example",
+    "sha256": "e0ee0ec906d4cde3dfc08ef7ffa7966d0852f323344fc3f2d11f6f87500e4fe9",
+    "bytes": 89
+  },
+  {
+    "source": ".gitattributes",
+    "destination": "docs/references/business-web/.gitattributes",
+    "sha256": "c991f4d67c7ca6c76fb40d5e31dc01b33525cbe2de713c34d0cc14e92c3ef720",
+    "bytes": 173
+  },
+  {
+    "source": ".github/workflows/check.yml",
+    "destination": "docs/references/business-web/.github/workflows/check.yml",
+    "sha256": "41b17479f7826c50209861202dac2cea7f70a367927316aeecb6d6987ddaa0a0",
+    "bytes": 777
+  },
+  {
+    "source": ".nvmrc",
+    "destination": "docs/references/business-web/.nvmrc",
+    "sha256": "d9f318747a126ce2247661af67852b185def7789492eabfad7bba322be087c33",
+    "bytes": 8
+  },
+  {
+    "source": ".prettierignore",
+    "destination": "docs/references/business-web/.prettierignore",
+    "sha256": "634667d7f140d3a92328190e31ba5ef2a186a28a25c3d59603ffe933f4c5ae98",
+    "bytes": 112
+  },
+  {
+    "source": ".prettierrc.json",
+    "destination": "docs/references/business-web/.prettierrc.json",
+    "sha256": "247948f37fa595cc5c84503e35dcb06706b874f01777807691e11a4fc8ee4431",
+    "bytes": 82
+  },
+  {
+    "source": "contracts/patches/lint-baseline.md",
+    "destination": "docs/references/business-web/contracts/patches/lint-baseline.md",
+    "sha256": "df25ade2ffa6fe7f61c717ba7d08625f656cef66187dcd843a297a18aa573a6f",
+    "bytes": 2814
+  },
+  {
+    "source": "contracts/patches/lock.json",
+    "destination": "docs/references/business-web/contracts/patches/lock.json",
+    "sha256": "bf3d4ce516920d76eba63591bd63e9536e79f309d69540b63ea6b838f5b332e7",
+    "bytes": 259
+  },
+  {
+    "source": "contracts/patches/README.md",
+    "destination": "docs/references/business-web/contracts/patches/README.md",
+    "sha256": "7cd4a8ec9a00fe4b6aa0a94e4bcd98e7cafeb35bb207278329664f10cb1bef14",
+    "bytes": 3226
+  },
+  {
+    "source": "contracts/patches/remove-outer-cancellation-nullable.json",
+    "destination": "docs/references/business-web/contracts/patches/remove-outer-cancellation-nullable.json",
+    "sha256": "7ffe4f819acda166e35376890cc36d03041a0bcafef44219ed2dd876db92549e",
+    "bytes": 1147
+  },
+  {
+    "source": "contracts/README.md",
+    "destination": "docs/references/business-web/contracts/README.md",
+    "sha256": "8028c4ade9327810e22fd11224a536a902adff2559f078e91c59e60efcad6a69",
+    "bytes": 7023
+  },
+  {
+    "source": "contracts/source-lock.json",
+    "destination": "docs/references/business-web/contracts/source-lock.json",
+    "sha256": "77c5da4f4e953482a2ae09d3c8c91c3432fc03af00bc63a246589a5c83f8851c",
+    "bytes": 849
+  },
+  {
+    "source": "docs/business-contract-integration-plan.md",
+    "destination": "docs/references/business-web/docs/business-contract-integration-plan.md",
+    "sha256": "043435cfe3079c552731e2726ff712ed4ebeabb082647002d1d1d9eb898c1176",
+    "bytes": 40881
+  },
+  {
+    "source": "docs/design-guidelines.md",
+    "destination": "docs/references/business-web/docs/design-guidelines.md",
+    "sha256": "ea75701c94ff323a0f8bb9c0caa89df4f2462ee4ebd24354511b4bd69526ac47",
+    "bytes": 85434
+  },
+  {
+    "source": "docs/design-reference.png",
+    "destination": "docs/references/business-web/docs/design-reference.png",
+    "sha256": "495a0f667b07cca281e392e8658c4141fa00974d31150587205aaa78397c0d79",
+    "bytes": 131247
+  },
+  {
+    "source": "docs/design-reference.svg",
+    "destination": "docs/references/business-web/docs/design-reference.svg",
+    "sha256": "aa93fe886a6720cda7f8f0b96a31ec18cd55d552b531bed62314eac317552377",
+    "bytes": 7682
+  },
+  {
+    "source": "docs/implementation-plan.md",
+    "destination": "docs/references/business-web/docs/implementation-plan.md",
+    "sha256": "cc065b781917e1c27b4a035fafd0226fac3857e78c4e29557b624796ea0ea7f1",
+    "bytes": 98182
+  },
+  {
+    "source": "docs/local-backend.md",
+    "destination": "docs/references/business-web/docs/local-backend.md",
+    "sha256": "d49b8b464cbb064bf443a7b18772d0d5e725c0f2eabc53dd3e474d4e07b41039",
+    "bytes": 5338
+  },
+  {
+    "source": "docs/progress.md",
+    "destination": "docs/references/business-web/docs/progress.md",
+    "sha256": "fe78d99d85e39869800d6c327f7f5cefa7b5b63bba0c910053dd81fc7090ee61",
+    "bytes": 10402
+  },
+  {
+    "source": "docs/screenshots/kitchen.jpg",
+    "destination": "docs/references/business-web/docs/screenshots/kitchen.jpg",
+    "sha256": "58efa4125c2927303ba51f2e3ef00f5fee02125bd5a6399d22827ee4df1782d9",
+    "bytes": 68478
+  },
+  {
+    "source": "docs/screenshots/mobile-header.jpg",
+    "destination": "docs/references/business-web/docs/screenshots/mobile-header.jpg",
+    "sha256": "2fd0f881c6f67ae1b54a7d5c686474b4170e602575326f482df63aa16194a78f",
+    "bytes": 28116
+  },
+  {
+    "source": "eslint.config.js",
+    "destination": "docs/references/business-web/eslint.config.js",
+    "sha256": "6aae8d685e3255ff0d5a4732c578f6422c1f1efc6123fe5a9735fcd30f51f8f5",
+    "bytes": 1075
+  },
+  {
+    "source": "package.json",
+    "destination": "docs/references/business-web/package.json",
+    "sha256": "787a15cf7c32561a9aff5a887d89af3cca6a2cf13424234e8c10b194c1447a6b",
+    "bytes": 1713
+  },
+  {
+    "source": "playwright.config.ts",
+    "destination": "docs/references/business-web/playwright.config.ts",
+    "sha256": "d6da64af99fe5467c8c691e6e78f5be2e5af6ac079040271bec3c93e4d6a6ef8",
+    "bytes": 737
+  },
+  {
+    "source": "public/images/menu/category-placeholders.json",
+    "destination": "docs/references/business-web/public/images/menu/category-placeholders.json",
+    "sha256": "20de66c5c41517b39c70191c999001d364d277ba725305bc216ca61499a3d446",
+    "bytes": 195
+  },
+  {
+    "source": "public/images/menu/drinks.svg",
+    "destination": "docs/references/business-web/public/images/menu/drinks.svg",
+    "sha256": "4a1fd8c9a482d262ad9262d37431b847dea9d977f8cd3374babbf05b38248a71",
+    "bytes": 702
+  },
+  {
+    "source": "public/images/menu/fallback.svg",
+    "destination": "docs/references/business-web/public/images/menu/fallback.svg",
+    "sha256": "de74537de07da95c80e72f23d0cf9bb439527b6875f95eb8c4656b3339be5c71",
+    "bytes": 641
+  },
+  {
+    "source": "public/images/menu/README.md",
+    "destination": "docs/references/business-web/public/images/menu/README.md",
+    "sha256": "fe346e4808c47c1eb41ef4a4fcaee46018a69cbfe0774787119033030aa5669f",
+    "bytes": 2583
+  },
+  {
+    "source": "public/images/menu/shawarma.svg",
+    "destination": "docs/references/business-web/public/images/menu/shawarma.svg",
+    "sha256": "f7756e07005690e1be8e0803754204dd0633d63d18d9541fdb5fd2b75ef30e9a",
+    "bytes": 698
+  },
+  {
+    "source": "public/images/menu/snacks.svg",
+    "destination": "docs/references/business-web/public/images/menu/snacks.svg",
+    "sha256": "e31eb3e575532e410e9f7ec9a4991eb3f6e17fd9575d65d54602986a3089f37d",
+    "bytes": 768
+  },
+  {
+    "source": "public/licenses/inter-OFL.txt",
+    "destination": "docs/references/business-web/public/licenses/inter-OFL.txt",
+    "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
+    "bytes": 4477
+  },
+  {
+    "source": "README.md",
+    "destination": "docs/references/business-web/README.md",
+    "sha256": "d00b02354b3a2177bfa841c9c01c96d4078956159b0834abf9ddcef627351f4e",
+    "bytes": 5887
+  },
+  {
+    "source": "README.technical.md",
+    "destination": "docs/references/business-web/README.technical.md",
+    "sha256": "2962422a4cededfeeb0fe2d8ebfd0bc45ebfe693a95934ad3ed9876e2cdd41e9",
+    "bytes": 6005
+  },
+  {
+    "source": "redocly.yaml",
+    "destination": "docs/references/business-web/redocly.yaml",
+    "sha256": "8a230a4b80f148b0438bd5789edd7d94107b3788748ce463ec9b722cfe161251",
+    "bytes": 25
+  },
+  {
+    "source": "scripts/contract-lib.mjs",
+    "destination": "docs/references/business-web/scripts/contract-lib.mjs",
+    "sha256": "fd96ada82afefb8de7694048feb3ee9d6768748047ff50102d94ce517ac07359",
+    "bytes": 3256
+  },
+  {
+    "source": "scripts/contract.mjs",
+    "destination": "docs/references/business-web/scripts/contract.mjs",
+    "sha256": "0671708d21e12f6f292614671ac7eeb29d2f3cc88adca7b9779b0a6bdd5d7ba9",
+    "bytes": 3283
+  },
+  {
+    "source": "scripts/contract.test.mjs",
+    "destination": "docs/references/business-web/scripts/contract.test.mjs",
+    "sha256": "96a6c12180cc6a7fd330de7e91256f295275891bdb3b195074a47cc5aacec000",
+    "bytes": 1911
+  },
+  {
+    "source": "scripts/sync-contract.mjs",
+    "destination": "docs/references/business-web/scripts/sync-contract.mjs",
+    "sha256": "9935e41860a0602f40117c22e303961218a63c8b5c4071d223ea651fc3a59931",
+    "bytes": 4059
+  },
+  {
+    "source": "src/app/query.test.ts",
+    "destination": "docs/references/business-web/src/app/query.test.ts",
+    "sha256": "da55d48ea4a4e86c9bb14361c61380a6e952e85010428bfc34d575f5cc28c810",
+    "bytes": 2335
+  },
+  {
+    "source": "src/app/query.ts",
+    "destination": "docs/references/business-web/src/app/query.ts",
+    "sha256": "2b7176a990df3f4375af27357b4827f8a6f0eedd13f9f3d76a845c106ff323e0",
+    "bytes": 3973
+  },
+  {
+    "source": "src/app/theme.css",
+    "destination": "docs/references/business-web/src/app/theme.css",
+    "sha256": "e76989569c1366f23db74396f18c819170b47e5aa8804bcdb80974d874f9d840",
+    "bytes": 32980
+  },
+  {
+    "source": "src/main.ts",
+    "destination": "docs/references/business-web/src/main.ts",
+    "sha256": "b5a1861f2a5e1be3f43b2a602d0a4d50698fe7e5c10ba5e0d4aa13aa615b03b1",
+    "bytes": 2437
+  },
+  {
+    "source": "src/mocks/browser.ts",
+    "destination": "docs/references/business-web/src/mocks/browser.ts",
+    "sha256": "743c2958bb14e5b656be4b0589b44dbfb1a7c5784cc467dcafadcb2056306c97",
+    "bytes": 716
+  },
+  {
+    "source": "src/mocks/README.md",
+    "destination": "docs/references/business-web/src/mocks/README.md",
+    "sha256": "00e748cf3d7d3bc73257edf111204e229247c50ec13b3d6ba51d6a7b9d2f3327",
+    "bytes": 3498
+  },
+  {
+    "source": "src/modules/auth/LoginPage.vue",
+    "destination": "docs/references/business-web/src/modules/auth/LoginPage.vue",
+    "sha256": "0e10193f632445e5dccb07cf7b002f92bd31e6d7c80e85a4418f73815e3a133f",
+    "bytes": 5239
+  },
+  {
+    "source": "src/modules/auth/session.test.ts",
+    "destination": "docs/references/business-web/src/modules/auth/session.test.ts",
+    "sha256": "cb493cccba1821dedabb633a989a732197282ae5fd62c1d0dbdb5a2af2c4a2cf",
+    "bytes": 6744
+  },
+  {
+    "source": "src/modules/auth/session.ts",
+    "destination": "docs/references/business-web/src/modules/auth/session.ts",
+    "sha256": "ad8ab43d8e1bb41bcb68bf33a39b658f637959f4aa9a3421b89cd66ac54f9dba",
+    "bytes": 8373
+  },
+  {
+    "source": "src/modules/kitchen/CancelOrderDialog.vue",
+    "destination": "docs/references/business-web/src/modules/kitchen/CancelOrderDialog.vue",
+    "sha256": "218ff214362fc7a752f821a498bb4887a21c90de0ef68f3599b58c5078e5e783",
+    "bytes": 4088
+  },
+  {
+    "source": "src/modules/kitchen/commandState.test.ts",
+    "destination": "docs/references/business-web/src/modules/kitchen/commandState.test.ts",
+    "sha256": "6e8fa9a96dcff41fbd77ee2b8e20d49d7e7db21ed8a94e29ad764daf795e6542",
+    "bytes": 3001
+  },
+  {
+    "source": "src/modules/kitchen/commandState.ts",
+    "destination": "docs/references/business-web/src/modules/kitchen/commandState.ts",
+    "sha256": "7798c3967d218ae7377e50ceb92f0ac0505cf4abf6addc4c5057ad8aeb46cabc",
+    "bytes": 3352
+  },
+  {
+    "source": "src/modules/kitchen/useOrderActions.test.ts",
+    "destination": "docs/references/business-web/src/modules/kitchen/useOrderActions.test.ts",
+    "sha256": "c5945d9a9a6309caa613a990ae2ddd58e711be9cac7c8ea333a77bdf9642df95",
+    "bytes": 9806
+  },
+  {
+    "source": "src/modules/kitchen/useOrderActions.ts",
+    "destination": "docs/references/business-web/src/modules/kitchen/useOrderActions.ts",
+    "sha256": "aaa9d074a84c1697f31466cc742419ebaffd9fec6097f564262a906065366a14",
+    "bytes": 7207
+  },
+  {
+    "source": "src/shared/api/client.ts",
+    "destination": "docs/references/business-web/src/shared/api/client.ts",
+    "sha256": "54d41574264113074e6289e5f41db3cbe9366d083e1289f4a6b3d60514ad1578",
+    "bytes": 6863
+  },
+  {
+    "source": "src/shared/api/contract.typecheck.ts",
+    "destination": "docs/references/business-web/src/shared/api/contract.typecheck.ts",
+    "sha256": "5ad067b9f928f0885a14b7ddaa2cfcbf63d74a42329cf430ed2c6d204ee1a0dc",
+    "bytes": 1810
+  },
+  {
+    "source": "src/shared/api/errors.ts",
+    "destination": "docs/references/business-web/src/shared/api/errors.ts",
+    "sha256": "8b63b226a378cf6f39df0afc0b60154dcab867cfc848032c5d5ced44d38426ef",
+    "bytes": 6021
+  },
+  {
+    "source": "src/shared/api/fixtures.test-support.ts",
+    "destination": "docs/references/business-web/src/shared/api/fixtures.test-support.ts",
+    "sha256": "91bb7bcec6bfae290d4f24f2a2787d8952b16b364c57f55631ff58e80974096c",
+    "bytes": 1729
+  },
+  {
+    "source": "src/shared/api/models.ts",
+    "destination": "docs/references/business-web/src/shared/api/models.ts",
+    "sha256": "2f0b6f23131d03e40120df830f4b13add16614c5d8db74ee9d37e74f0ea5c728",
+    "bytes": 8269
+  },
+  {
+    "source": "src/shared/api/operations.test.ts",
+    "destination": "docs/references/business-web/src/shared/api/operations.test.ts",
+    "sha256": "f7ccd9e3f21c7e6bba28837e15c466a90e2a1affb31630662f0269ceb8804dc2",
+    "bytes": 7426
+  },
+  {
+    "source": "src/shared/api/operations.ts",
+    "destination": "docs/references/business-web/src/shared/api/operations.ts",
+    "sha256": "0fd383c599fad85f3ac4c18084b8e86407d71c07dc6107a00a35015e59d09914",
+    "bytes": 9905
+  },
+  {
+    "source": "src/shared/lib/format.ts",
+    "destination": "docs/references/business-web/src/shared/lib/format.ts",
+    "sha256": "c457121f23ae59dcf3ba297015da47ad6aec35d6d64ad8159a9820350aa04bbf",
+    "bytes": 1022
+  },
+  {
+    "source": "src/shared/lib/orders.test.ts",
+    "destination": "docs/references/business-web/src/shared/lib/orders.test.ts",
+    "sha256": "a2938580ef0ad1a130a997033babf4ef1125fca8f9a892e0185503082b1a99cb",
+    "bytes": 3649
+  },
+  {
+    "source": "src/shared/lib/orders.ts",
+    "destination": "docs/references/business-web/src/shared/lib/orders.ts",
+    "sha256": "9f4f5783a49fe0f9d4ab9630c5bca19b0320042b44b42c3dbd970f37812ecce9",
+    "bytes": 3549
+  },
+  {
+    "source": "tsconfig.json",
+    "destination": "docs/references/business-web/tsconfig.json",
+    "sha256": "900754693880eb594052e6289186b8c98ff8c0a70396ddb9bc2c7e0c0096b5c1",
+    "bytes": 501
+  },
+  {
+    "source": "vite.config.ts",
+    "destination": "docs/references/business-web/vite.config.ts",
+    "sha256": "3a762291317ce221cbca0a1f0cf220ea27444fea67f1901b7ba6b9269f1ffffe",
+    "bytes": 389
+  },
+  {
+    "source": "vitest.config.ts",
+    "destination": "docs/references/business-web/vitest.config.ts",
+    "sha256": "175043b0e6abd244b1925f6f0043bd64db41f2903d66118e4d91f83a43202f0d",
+    "bytes": 263
+  },
+  {
+    "source": "contracts/upstream/backend_api.yaml",
+    "destination": "docs/references/business-web/contracts/upstream/backend_api.yaml",
+    "sha256": "4fb7b1ad6197a33667242bd477f9a41edc83c048d0a3db2c679feb320c8a358e",
+    "bytes": 96899
+  },
+  {
+    "source": "contracts/upstream/client_api.yaml",
+    "destination": "docs/references/business-web/contracts/upstream/client_api.yaml",
+    "sha256": "61429dc7d6f46fdbbd4d1450694e66051e4c6c5c312cb099f964ec8abece66de",
+    "bytes": 51076
+  },
+  {
+    "source": "contracts/upstream/_common.yaml",
+    "destination": "docs/references/business-web/contracts/upstream/_common.yaml",
+    "sha256": "9552baca741a8f8d9ff747dd51d9d9a8814188e305d218d96e0de930f33c384d",
+    "bytes": 12796
+  }
+]

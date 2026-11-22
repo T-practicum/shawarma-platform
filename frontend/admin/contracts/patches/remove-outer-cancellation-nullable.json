@@ -1,0 +1,6 @@
+{
+  "description": "Remove only the redundant outer nullable from KitchenOrder.cancellation_reason; keep its explicit null branch.",
+  "file": "backend_api.yaml",
+  "before": "        cancellation_reason:\n          nullable: true\n          description: Причина отмены; при `CANCELLED` обязательна, `null` запрещен.\n          # В OpenAPI 3.0 nullable рядом с $ref игнорируется; null задан отдельной веткой.\n          oneOf:\n            - $ref: './_common.yaml#/components/schemas/CancellationReason'\n            - type: string\n              nullable: true\n              enum: [null]\n",
+  "after": "        cancellation_reason:\n          description: Причина отмены; при `CANCELLED` обязательна, `null` запрещен.\n          # В OpenAPI 3.0 nullable рядом с $ref игнорируется; null задан отдельной веткой.\n          oneOf:\n            - $ref: './_common.yaml#/components/schemas/CancellationReason'\n            - type: string\n              nullable: true\n              enum: [null]\n"
+}
