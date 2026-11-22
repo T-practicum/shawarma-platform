@@ -97,14 +97,14 @@ Grafana показана пунктиром, её сервис и маршрут
 flowchart TD
     main["Push в main<br/>бэкенд + оба импорта frontend"] --> ci["GitHub Actions CI<br/>Java, миграции, Compose, Caddy и два фронтенда"]
     ci -->|"Все проверки прошли"| runner
-    browser["Браузер / curl"] -->|"HTTPS shawarma.mooo.com:8443"| caddy
+    browser["Браузер / curl"] -->|"HTTPS shawarma.mooo.com"| caddy
     acme["Центр сертификации"] -->|"ACME HTTP-01 :80"| caddy
 
     subgraph server["Сервер — пользователь проекта, rootless Docker"]
         runner["Self-hosted runner / CD"] -->|"compose build → compose up --wait"| stack
         deployenv["Серверный env-файл вне checkout"] -->|"DEPLOY_ENV_FILE → COMPOSE_ENV_FILES"| runner
         subgraph stack["compose.server.yaml · профиль server"]
-            caddy["Caddy · публичные :80 и :8443"] -->|"/api/v1/*, Swagger, health"| app["Spring Boot · app:8080"]
+            caddy["Caddy · публичные :80 и :443"] -->|"/api/v1/*, Swagger, health"| app["Spring Boot · app:8080"]
             app -->|"JDBC"| db["PostgreSQL · db:5432"]
             db --> pgdata[("postgres_data")]
             caddy --> tlsdata[("caddy_data / caddy_config")]
