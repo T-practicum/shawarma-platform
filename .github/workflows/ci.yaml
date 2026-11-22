@@ -51,10 +51,15 @@ jobs:
           DB_PASSWORD: compose-validation
           JWT_SECRET: compose-validation
         run: |
-          docker compose -f compose.server.yaml config --quiet
+          docker compose -f compose.server.yaml --profile server config --quiet
+          docker compose -f compose.server.yaml --profile local config --quiet
           docker build -t shawarma-caddy:ci infra/proxy
           docker run --rm --network none \
             -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN \
+            shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker run --rm --network none \
+            -e SITE_DOMAIN=127.0.0.1 -e ACME_EMAIL=local@example.invalid \
+            -e SITE_SCHEME=http -e SITE_PORT=8088 \
             shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       # check запускает все JUnit-тесты, в том числе с PostgreSQL и Liquibase.
       - name: Java tests and migrations on fresh PostgreSQL

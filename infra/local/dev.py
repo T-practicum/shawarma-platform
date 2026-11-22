@@ -1,15 +1,11 @@
-"""Подготовка локального окружения и запуск процессов разработки."""
+"""Запуск и остановка локальных процессов Spring Boot и Vite."""
 
 import argparse
-import base64
 import json
 import os
-import re
-import secrets
 import signal
 import socket
 import subprocess
-import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,51 +18,15 @@ DOTENV = ROOT / ".env"
 FRONTENDS = {"admin": ("Админка", 5173), "client": ("Клиентский сайт", 5174)}
 COMPOSE = [
     "docker", "compose", "--env-file", str(DOTENV),
-    "-f", str(ROOT / "compose.server.yaml"), "-f", str(ROOT / "compose.local.yaml"),
+    "-f", str(ROOT / "compose.server.yaml"),
 ]
-COMPOSE_ENV = {**os.environ, "SITE_DOMAIN": "127.0.0.1", "ACME_EMAIL": "local@example.invalid"}
 READINESS = "/actuator/health/readiness"
-
-
-def init_env():
-    source = DOTENV if DOTENV.exists() else ROOT / ".env.example"
-    original = source.read_text(encoding="utf-8")
-    content = original
-
-    # Заполняем пустые и отсутствующие секреты, сохраняя остальные настройки и комментарии.
-    for key, value in {
-        "DB_PASSWORD": secrets.token_hex(32),
-        "JWT_SECRET": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
-    }.items():
-        assignment = rf"^([ \t]*(?:export[ \t]+)?{key}[ \t]*=)"
-        if re.search(assignment, content, re.MULTILINE):
-            content = re.sub(
-                rf"{assignment}(?:[ \t]*(?:\"\"|''))?(?P<comment>[ \t]+#[^\n]*)?[ \t]*$",
-                lambda match: match[1] + value + (match["comment"] or ""),
-                content, flags=re.MULTILINE,
-            )
-        else:
-            content = content.rstrip("\n") + f"\n{key}={value}\n"
-
-    if source != DOTENV or content != original:
-        # Временный файл имеет права 0600. Заменяем .env только после полной записи.
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=ROOT, delete=False) as file:
-            temporary = Path(file.name)
-            try:
-                file.write(content)
-                file.close()
-                temporary.replace(DOTENV)
-            finally:
-                temporary.unlink(missing_ok=True)
-        print("Окружение: .env готов, пустые локальные секреты заполнены.")
-    else:
-        print("Окружение: используется существующий .env.")
 
 
 def compose(*args, capture_output=False):
     if not DOTENV.is_file():
         raise RuntimeError("Запусти make init, чтобы подготовить .env.")
-    return subprocess.run(COMPOSE + list(args), env=COMPOSE_ENV, cwd=ROOT, check=True,
+    return subprocess.run(COMPOSE + list(args), cwd=ROOT, check=True,
                           text=True, stdout=subprocess.PIPE if capture_output else None).stdout
 
 
@@ -148,40 +108,28 @@ def start_frontends(children, apps, backend_url=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("init", "backend", "up", "frontend", "dev", "down", "logs", "status"))
+    parser.add_argument("command", choices=("backend", "frontend", "dev"))
     command = parser.parse_args().command
-    if command == "init":
-        init_env()
-    elif command == "up":
-        compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")
-        print("Контейнеры: клиентский сайт http://127.0.0.1:8088/, админка http://127.0.0.1:8088/admin/.")
-        print("Данные: Spring API и PostgreSQL в Docker. Настройки: .env.")
-    elif command == "down":
-        compose("down")
-    elif command == "logs":
-        compose("logs", "--tail", "100")
-    elif command == "status":
-        compose("ps")
-    else:
+    with processes() as children:
+        if command == "backend":
+            child, _ = start_backend(children)
+            return child.wait()
+
         app = os.environ.get("APP", "")
-        if command in ("frontend", "dev") and app and app not in FRONTENDS:
+        if app and app not in FRONTENDS:
             raise RuntimeError("APP должен быть admin или client.")
         apps = (app,) if app else FRONTENDS
-        with processes() as children:
-            if command == "backend":
-                child, _ = start_backend(children)
-                return child.wait()
-            backend_url = None
-            if command == "dev":
-                child, backend_url = start_backend(children)
-                wait_for_backend(child, backend_url)
-            start_frontends(children, apps, backend_url)
-            while True:
-                for child in children:
-                    if (code := child.poll()) is not None:
-                        return code
-                time.sleep(0.25)
-    return 0
+        backend_url = None
+        if command == "dev":
+            child, backend_url = start_backend(children)
+            wait_for_backend(child, backend_url)
+
+        start_frontends(children, apps, backend_url)
+        while True:
+            for child in children:
+                if (code := child.poll()) is not None:
+                    return code
+            time.sleep(0.25)
 
 
 if __name__ == "__main__":

@@ -3,35 +3,72 @@
 # Пути вычисляются от Makefile, в том числе при вызове через make -f.
 PROJECT_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 LOCAL = python3 "$(PROJECT_DIR)infra/local/dev.py"
+# Compose подставляет серверные переменные даже при выключенном профиле server.
+LOCAL_ENV = SITE_DOMAIN=127.0.0.1 ACME_EMAIL=local@example.invalid
+COMPOSE = $(LOCAL_ENV) docker compose --project-directory "$(PROJECT_DIR)" --env-file "$(PROJECT_DIR).env" -f "$(PROJECT_DIR)compose.server.yaml" --profile local
 export APP
 
-.PHONY: help init backend up frontend dev down logs status test ci
+.PHONY: help init backend up frontend dev down logs status build image check test run ci
 
 help:
 	@printf '%s\n' \
-		'init      Подготовить .env и установить зависимости обоих фронтов' \
-		'backend   Запустить Spring Boot напрямую, PostgreSQL — в Docker' \
-		'up        Запустить полный стенд в Docker на http://127.0.0.1:8088' \
-		'frontend  Запустить Vite с моками (APP=admin или APP=client для одного фронта)' \
-		'dev       Запустить backend и Vite с данными из API (также поддерживает APP)' \
+		'Локальный запуск' \
+		'init      Подготовить .env и установить npm-зависимости обоих фронтов на хосте' \
+		'backend   Spring Boot на хосте, PostgreSQL в Docker' \
+		'up        Spring Boot, PostgreSQL, оба фронта и Caddy в Docker (127.0.0.1:8088)' \
+		'frontend  Vite на хосте с моками MSW, без Spring Boot и PostgreSQL' \
+		'dev       Spring Boot и Vite на хосте с реальным API, PostgreSQL в Docker' \
+		'run       Только Spring Boot на хосте через Gradle, нужна доступная PostgreSQL' \
 		'down      Остановить контейнеры с сохранением данных БД' \
+		'          Для frontend и dev можно выбрать один фронт через APP=admin или APP=client' \
 		'' \
 		'Проверки и диагностика' \
+		'build     Собрать Java-приложение и выполнить проверки Gradle' \
+		'image     Собрать Docker-образ Java-приложения' \
+		'check     Проверить конфигурацию локального Compose' \
 		'test      Запустить Java-тесты' \
 		'ci        Выполнить локальные проверки CI' \
 		'status    Показать состояние контейнеров' \
 		'logs      Показать последние логи контейнеров'
 
 init:
-	$(LOCAL) init
+	python3 "$(PROJECT_DIR)infra/local/init_env.py"
 	cd "$(PROJECT_DIR)frontend/admin" && npm ci
 	cd "$(PROJECT_DIR)frontend/client" && npm ci
 
-backend up frontend dev down logs status:
+backend dev:
+	$(LOCAL_ENV) $(LOCAL) $@
+
+frontend:
 	$(LOCAL) $@
+
+up:
+	$(COMPOSE) up -d --build --wait --wait-timeout 180
+	@printf '%s\n' 'Клиентский сайт: http://127.0.0.1:8088/' 'Админка: http://127.0.0.1:8088/admin/'
+
+down:
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs --tail 100
+
+status:
+	$(COMPOSE) ps
+
+build:
+	cd "$(PROJECT_DIR)" && ./gradlew build
+
+image:
+	$(COMPOSE) build app
+
+check:
+	$(COMPOSE) config --quiet
 
 test:
 	cd "$(PROJECT_DIR)" && ./gradlew test
+
+run:
+	cd "$(PROJECT_DIR)" && ./gradlew bootRun
 
 ci:
 	python3 "$(PROJECT_DIR)infra/ci/checks.py"

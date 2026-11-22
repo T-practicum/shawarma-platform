@@ -1,4 +1,14 @@
 name: shawarma-platform
+
+# Оба режима используют один Caddyfile и хранят состояние в тех же томах.
+x-caddy: &caddy
+  # Конфиг входит в образ: его изменение приведёт к обновлению контейнера в CD.
+  build: ./infra/proxy
+  restart: unless-stopped
+  volumes:
+    - caddy_data:/data
+    - caddy_config:/config
+
 services:
   db:
     image: postgres:17-alpine
@@ -64,11 +74,10 @@ services:
         condition: service_healthy
 
   caddy:
-    # Конфиг входит в образ: его изменение приведёт к обновлению контейнера в CD.
-    build: ./infra/proxy
-    restart: unless-stopped
+    <<: *caddy
+    profiles: [server]
     ports:
-      # HTTP нужен для ACME; HTTPS стенда занят другим сервисом, поэтому Caddy слушает 8443 !!!!
+      # HTTP нужен для ACME. На сервере порт 443 занят, HTTPS доступен на 8443.
       - "80:80"
       - "8443:8443"
     environment:
@@ -76,10 +85,23 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
       # Понадобится после включения закомментированного блока Grafana.
       GRAFANA_DOMAIN: ${GRAFANA_DOMAIN:-grafana-shawarma.mooo.com}
-    volumes:
-      # Сертификаты и ACME-аккаунт должны переживать обновления контейнера.
-      - caddy_data:/data
-      - caddy_config:/config
+
+  caddy-local:
+    <<: *caddy
+    profiles: [local]
+    ports:
+      - "127.0.0.1:8088:8088"
+    environment:
+      SITE_DOMAIN: 127.0.0.1
+      ACME_EMAIL: local@example.invalid
+      SITE_SCHEME: http
+      SITE_PORT: "8088"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8088/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
 
   # Включить вместе с маршрутом Grafana в Caddyfile и томом ниже.
   # grafana:

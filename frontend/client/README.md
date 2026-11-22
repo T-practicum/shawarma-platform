@@ -6,6 +6,10 @@
 
 Фактические результаты проверок и оставшиеся условия выпуска — в [progress.md](docs/progress.md). [План](docs/implementation-plan.md) сохраняет последовательность и критерии приёмки; [дизайн-гайдлайн](docs/design-guidelines.md) определяет клиентский интерфейс. Исходные материалы доступны через [карту документации](docs/README.md).
 
+Изменения клиента проходят PR в [shawarma-client-web](https://github.com/T-practicum/shawarma-client-web)
+и второй PR с импортом в `develop` платформы. Порядок импорта описан в
+[README платформы](https://github.com/T-practicum/shawarma-platform/blob/develop/README.md#обновление-фронтендов).
+
 ## Запуск с настоящим API
 
 Нужен **Node.js 24** и npm. Проверьте, что `node --version` действительно показывает 24.x; это важно при нескольких установленных версиях Node.
@@ -20,9 +24,12 @@ Vite обычно открывает приложение на `http://127.0.0.1
 
 Обычный режим обращается к настоящему API. Сбой сервера показывает ошибку и не включает демонстрационные данные. Пароли и токены бэкенда не помещаются в frontend environment.
 
-Из корня платформы можно запустить `make dev APP=client` для работы через Vite
-или `make up` для проверки собранного сайта на `http://127.0.0.1:8088/`. Для отдельного интеграционного стенда запустите
-Docker и выполните из `frontend/client`:
+В общем checkout платформы после `make init` задайте в корневом `.env` значение `SPRING_PROFILES_ACTIVE=dev`.
+Запустите из корня `make dev APP=client` для Vite или `make up` для проверки собранного сайта
+на `http://127.0.0.1:8088/`. При разработке из отдельного checkout клиента можно запустить
+`make backend` в платформе и задать `BACKEND_PROXY_TARGET=http://127.0.0.1:8080` в настройках клиента.
+
+Для отдельного интеграционного стенда запустите Docker и выполните из `frontend/client` в checkout платформы:
 
 ```powershell
 ./scripts/integration/stand.ps1 init

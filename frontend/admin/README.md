@@ -6,6 +6,10 @@
 
 Проект разрабатывается в рамках учебного практикума Т-Банка.
 
+Изменения админки проходят PR в [shawarma-business-web](https://github.com/T-practicum/shawarma-business-web)
+и второй PR с импортом в `develop` платформы. Порядок импорта описан в
+[README платформы](https://github.com/T-practicum/shawarma-platform/blob/develop/README.md#обновление-фронтендов).
+
 ## Что можно делать
 
 - Смотреть очередь и состав заказа, включая добавки и пожелания клиента.
@@ -51,6 +55,13 @@ npm run dev:demo
 Для этого режима нужен запущенный [Shawarma Platform](https://github.com/T-practicum/shawarma-platform)
 с актуальным бизнес-API. Если хотите поднять его вместе с тестовой PostgreSQL,
 воспользуйтесь [инструкцией локального стенда](docs/local-backend.md).
+
+В общем checkout платформы задайте `SPRING_PROFILES_ACTIVE=dev` в корневом `.env` после
+`make init`. Из корня запустите `make dev APP=admin` для Vite или `make up`
+для проверки сборки по адресу `http://127.0.0.1:8088/admin/`.
+
+Для разработки из отдельного checkout админки запустите `make backend` в платформе,
+затем выполните команды ниже в репозитории фронтенда.
 
 1. Установите зависимости, если ещё не сделали этого:
 
