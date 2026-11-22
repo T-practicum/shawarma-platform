@@ -90,19 +90,19 @@ IDE и контейнер по умолчанию используют порт 
 
 | Компонент | Адрес | Состояние конфигурации |
 |---|---|---|
-| API | `https://shawarma.mooo.com:8443/api/v1/…` | Маршрут подготовлен |
-| Swagger | `https://shawarma.mooo.com:8443/swagger-ui/index.html` | Маршрут подготовлен |
-| Readiness | `https://shawarma.mooo.com:8443/actuator/health/readiness` | Маршрут подготовлен |
-| Админка | `https://shawarma.mooo.com:8443/admin/` | Сервис и маршрут закомментированы |
-| Клиентский сайт | `https://shawarma.mooo.com:8443/` | Пока возвращается 404 |
-| Grafana | `https://grafana-shawarma.mooo.com:8443/` | Сервис и маршрут закомментированы |
+| API | `https://shawarma.mooo.com/api/v1/…` | Маршрут подготовлен |
+| Swagger | `https://shawarma.mooo.com/swagger-ui/index.html` | Маршрут подготовлен |
+| Readiness | `https://shawarma.mooo.com/actuator/health/readiness` | Маршрут подготовлен |
+| Админка | `https://shawarma.mooo.com/admin/` | Сервис и маршрут закомментированы |
+| Клиентский сайт | `https://shawarma.mooo.com/` | Пока возвращается 404 |
+| Grafana | `https://grafana-shawarma.mooo.com/` | Сервис и маршрут закомментированы |
 
 ### Проверка после деплоя
 
 С внешней машины выполнить:
 
 ```bash
-curl --fail --show-error --max-time 10 https://shawarma.mooo.com:8443/actuator/health/readiness
+curl --fail --show-error --max-time 10 https://shawarma.mooo.com/actuator/health/readiness
 ```
 
 `curl` отправляет запрос; `--fail` считает HTTP-ошибку неуспехом, `--show-error` выводит причину ошибки,
@@ -111,7 +111,7 @@ curl --fail --show-error --max-time 10 https://shawarma.mooo.com:8443/actuator/h
 Затем открыть Swagger и выполнить запрос к API через **Try it out**.
 
 Успешные `caddy validate` и запуск контейнера не подтверждают выпуск сертификата и внешнюю доступность.
-Для этого нужны корректные DNS, доступный публичный порт 80 для ACME и успешная проверка HTTPS на 8443.
+Для этого нужны корректные DNS, доступный публичный порт 80 для ACME и успешная проверка HTTPS на 443.
 CI проверяет конфиг с тестовыми значениями; реальные серверные переменные этой проверкой не охвачены.
 
 ## Структура репозитория

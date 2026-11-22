@@ -87,14 +87,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    browser["Браузер / curl"] -->|"HTTPS :8443"| caddy
+    browser["Браузер / curl"] -->|"HTTPS :443"| caddy
     acme["Центр сертификации"] -->|"HTTP-01 :80"| caddy
     ci["GitHub Actions: успешный CI при push в main"] --> runner
 
     subgraph server["Сервер — пользователь проекта, rootless Docker"]
         runner["Self-hosted runner / CD"] -->|"Сборка и обновление Compose"| stack
         subgraph stack["compose.app.yml + compose.server.yaml"]
-            caddy["Caddy :8443 / :80"] -->|"/api/v1/*, Swagger, health"| app["Spring Boot :8080"]
+            caddy["Caddy :443 / :80"] -->|"/api/v1/*, Swagger, health"| app["Spring Boot :8080"]
             app -->|"JDBC / db:5432"| db["PostgreSQL :5432"]
             db --> pgdata[("postgres_data")]
             caddy --> tlsdata[("caddy_data / caddy_config")]

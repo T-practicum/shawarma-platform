@@ -9,9 +9,9 @@ services:
     build: ./infra/proxy
     restart: unless-stopped
     ports:
-      # HTTP нужен для ACME; HTTPS стенда занят другим сервисом, поэтому Caddy слушает 8443 !!!!
+      # HTTP нужен для ACME; HTTPS доступен на порту 443.
       - "80:80"
-      - "8443:8443"
+      - "443:443"
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
@@ -33,7 +33,7 @@ services:
   #   image: ${GRAFANA_IMAGE:?Set GRAFANA_IMAGE}
   #   restart: unless-stopped
   #   environment:
-  #     GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}:8443/
+  #     GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}/
   #     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
   #     GF_USERS_ALLOW_SIGN_UP: "false"
   #   volumes:
