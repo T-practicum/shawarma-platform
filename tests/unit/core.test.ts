@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { api, ApiError } from '../../src/shared/api/client'
+import { cartSchema, orderSchema, type Cart, type Order } from '../../src/shared/api/schemas'
+import { queryClient } from '../../src/shared/api/cache'
+import { decodeCustomerToken, useSessionStore } from '../../src/modules/auth/session'
+import { useCheckoutStore } from '../../src/modules/checkout/store'
+import { cartFingerprint, closeMarker, markerKey, readMarker, readReceipt, saveMarker, type CheckoutMarker } from '../../src/modules/checkout/marker'
+import { useCartCommands } from '../../src/modules/cart/commands'
+import { environment } from '../../src/shared/lib/storage'
+import { selectionTotal, toCents } from '../../src/shared/lib/money'
+import { safeReturnPath } from '../../src/shared/lib/navigation'
+import type { components } from '../../src/shared/api/generated/client'
+
+const body = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+const cart: Cart = { cart_id: 1, place_id: 1, items: [{ item_id: 1, menu_item_id: 1, dish_name: 'Классическая', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 270 }], total_amount: 270, updated_at: '2026-11-18T12:00:00Z' }
+const order: Order = { order_id: 105, place_id: 1, status: 'COOKING', order_type: 'PICKUP', customer_name: 'Иван', total_amount: 270, created_at: '2026-11-18T12:00:00Z', items: [{ dish_name: 'Классическая', quantity: 1, base_price: 270, subtotal: 270, modifiers_snapshot: [] }] }
+const place = { id: 1, name: 'На кампусе', address: 'Улица, 1', status: 'OPEN', opening_time: '09:00', closing_time: '23:00' }
+function token(id = 7, role = 'ROLE_CUSTOMER', expires = Math.floor(Date.now() / 1000) + 3600) {
+  return `header.${Buffer.from(JSON.stringify({ user_id: id, name: 'Иван', role, exp: expires })).toString('base64url')}.signature`
+}
+function login(id = 7) { useSessionStore().login({ access_token: token(id), token_type: 'Bearer', expires_in: 3600 }) }
+function installLocks() {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_name: string, _options: unknown, callback: (lock: unknown) => unknown) => callback({}) } })
+}
+function mockCheckout(last: Response | (() => Promise<Response>)) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/cart')) return body(cart)
+    if (url.endsWith('/business/places/1')) return body(place)
+    if (url.endsWith('/orders')) return typeof last === 'function' ? last() : last
+    throw new Error(`Unexpected request: ${url}`)
+  })
+}
+beforeEach(() => { setActivePinia(createPinia()); localStorage.clear(); sessionStorage.clear(); queryClient.clear(); installLocks() })
+afterEach(() => { useSessionStore().logout(); queryClient.clear(); vi.restoreAllMocks() })
+
+describe('money and JSON boundaries', () => {
+  it('uses integer kopecks and rejects an oversized selection without truncation', () => {
+    expect(toCents(0.29)).toBe(29)
+    expect(selectionTotal(270, [30, 0], 2)).toBe(600)
+    expect(() => selectionTotal(99999999.99, [1], 1)).toThrow(RangeError)
+  })
+  it('does not present an unavailable cart as a partial total', () => {
+    expect(cartSchema.safeParse({ ...cart, items: [{ ...cart.items[0], is_available: false, subtotal: null }], total_amount: 0 }).success).toBe(false)
+    expect(cartSchema.safeParse({ ...cart, items: [{ ...cart.items[0], is_available: false, subtotal: null }], total_amount: null }).success).toBe(true)
+  })
+  it('accepts a progressed order but requires cancellation details', () => {
+    expect(orderSchema.parse(order).status).toBe('COOKING')
+    expect(orderSchema.safeParse({ ...order, status: 'CANCELLED' }).success).toBe(false)
+    expect(orderSchema.safeParse({ ...order, items: [{ ...order.items[0]!, base_price: 250 }] }).success).toBe(false)
+  })
+  it('keeps an empty CreateOrderRequest optional after type generation', () => {
+    const request: components['schemas']['CreateOrderRequest'] = {}
+    expect(request).toEqual({})
+  })
+  it('distinguishes composition changes even when the total and timestamp agree', () => {
+    expect(cartFingerprint(cart)).not.toBe(cartFingerprint({ ...cart, items: [{ ...cart.items[0]!, menu_item_id: 2 }] }))
+    expect(cartFingerprint(cart)).toBe(cartFingerprint({ ...cart, updated_at: '2026-11-18T13:00:00Z' }))
+  })
+})
+
+describe('customer session', () => {
+  it('rejects staff roles and expired tokens', () => {
+    expect(() => decodeCustomerToken(token(7, 'ROLE_MANAGER'))).toThrow()
+    expect(() => decodeCustomerToken(token(7, 'ROLE_CUSTOMER', 1))).toThrow()
+    expect(decodeCustomerToken(token()).user.user_id).toBe(7)
+  })
+  it('allows memory-only login when session storage cannot be written', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('No storage') })
+    login()
+    expect(useSessionStore().isAuthenticated).toBe(true)
+  })
+  it('restricts return destinations to internal paths', () => {
+    expect(safeReturnPath('//evil.example')).toBe('/')
+    expect(safeReturnPath('/\\evil.example')).toBe('/')
+    expect(safeReturnPath('/places/1/items/2?from=menu')).toBe('/places/1/items/2?from=menu')
+  })
+  it('keeps stale protected responses outside a new account', async () => {
+    login()
+    let resolve!: (response: Response) => void
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((done) => { resolve = done }))
+    const pending = api.getCart()
+    login(8)
+    resolve(body(cart))
+    await expect(pending).rejects.toMatchObject({ kind: 'session-changed' })
+  })
+  it('does not attach a private token to public catalog requests', async () => {
+    login()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(body([place]))
+    await api.listPlaces()
+    const request = fetch.mock.calls[0]?.[0] as Request
+    expect(request.headers.has('Authorization')).toBe(false)
+  })
+  it('does not dispatch an old account command after lock acquisition changes session', async () => {
+    login()
+    let release!: () => void
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_name: string, _options: unknown, callback: (lock: unknown) => Promise<unknown>) => new Promise((resolve, reject) => { release = () => { void callback({}).then(resolve, reject) } }) } })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    const pending = useCartCommands().add(1, { menu_item_id: 1, quantity: 1 })
+    login(8); release()
+    await expect(pending).rejects.toMatchObject({ kind: 'session-changed' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('checkout outcomes and recovery', () => {
+  it.each([404, 500])('retains unknown after a post-commit %s response', async (status) => {
+    login(); mockCheckout(body({ code: status === 404 ? 'RESOURCE_NOT_FOUND' : 'INTERNAL_ERROR', status }, status))
+    const checkout = useCheckoutStore()
+    expect(await checkout.submit(cart)).toBeNull()
+    expect(checkout.state).toBe('unknown')
+    expect(readMarker(7)?.state).toBe('unknown')
+  })
+  it('does not send POST when writing the durable marker fails', async () => {
+    login(); const fetch = mockCheckout(body(order, 201))
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('No storage') })
+    const checkout = useCheckoutStore()
+    expect(await checkout.submit(cart)).toBeNull()
+    expect(checkout.state).toBe('idle')
+    expect(fetch.mock.calls.some(([request]) => (request as Request).method === 'POST')).toBe(false)
+  })
+  it('blocks cart mutations when an existing pending marker cannot be inspected', async () => {
+    login()
+    saveMarker({ environment, userId: 7, attemptId: 'pending', startedAt: '2026-11-18T12:00:00Z', placeId: 1, fingerprint: cartFingerprint(cart), state: 'unknown', orderId: null })
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Storage denied') })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    const checkout = useCheckoutStore()
+    expect(checkout.pendingAttempt).toBe(true)
+    expect(checkout.state).toBe('unknown')
+    expect(checkout.error).toContain('Не удалось проверить')
+    await expect(useCartCommands().add(1, { menu_item_id: 1, quantity: 1 })).rejects.toBeInstanceOf(ApiError)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('keeps corrupted pending data visibly unknown instead of treating it as absent', () => {
+    login(); localStorage.setItem(markerKey(7), '{broken')
+    const checkout = useCheckoutStore()
+    expect(checkout.marker).toBeNull()
+    expect(checkout.pendingAttempt).toBe(true)
+    expect(checkout.state).toBe('unknown')
+    expect(checkout.error).toContain('Не удалось восстановить')
+  })
+  it('asks for a new confirmation after composition changes with the same amount', async () => {
+    login(); const fetch = mockCheckout(body(order, 201))
+    const checkout = useCheckoutStore()
+    expect(await checkout.submit({ ...cart, items: [{ ...cart.items[0]!, menu_item_id: 2 }] })).toBeNull()
+    expect(checkout.error).toContain('Состав или цены')
+    expect(fetch.mock.calls).toHaveLength(1)
+  })
+  it('closes only a documented refusal before order creation', async () => {
+    login(); mockCheckout(body({ code: 'ITEM_UNAVAILABLE', status: 409 }, 409))
+    const checkout = useCheckoutStore()
+    expect(await checkout.submit(cart)).toBeNull()
+    expect(checkout.state).toBe('refused')
+    expect(readMarker(7)).toBeNull()
+  })
+  it('treats HTML and a malformed successful body as unknown', async () => {
+    login(); mockCheckout(new Response('<html>error</html>', { status: 201, headers: { 'content-type': 'text/html' } }))
+    expect(await useCheckoutStore().submit(cart)).toBeNull()
+    expect(useCheckoutStore().state).toBe('unknown')
+  })
+  it('keeps a submitting marker after reload and does not infer refusal from empty reads', async () => {
+    login()
+    const marker: CheckoutMarker = { environment, userId: 7, attemptId: 'attempt1', startedAt: '2026-11-18T12:00:00Z', placeId: 1, fingerprint: cartFingerprint(cart), state: 'submitting', orderId: null }
+    saveMarker(marker)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (input as Request).url.endsWith('/orders/latest') ? new Response(null, { status: 204 }) : body([]))
+    const checkout = useCheckoutStore()
+    expect(checkout.state).toBe('unknown')
+    expect(await checkout.recover()).toEqual([])
+    expect(checkout.state).toBe('unknown')
+    expect(localStorage.getItem(markerKey(7))).not.toBeNull()
+  })
+  it('does not close a newer attempt when an older completion arrives', () => {
+    const old: CheckoutMarker = { environment, userId: 7, attemptId: 'a1', startedAt: '2026-11-18T12:00:00Z', placeId: 1, fingerprint: 'cart', state: 'unknown', orderId: null }
+    saveMarker({ ...old, attemptId: 'a2' })
+    expect(closeMarker(old)).toBe(false)
+    expect(readMarker(7)?.attemptId).toBe('a2')
+  })
+  it('preserves a late success only for the original account and attempt', async () => {
+    login(99)
+    let resolve!: (response: Response) => void
+    mockCheckout(() => new Promise((done) => { resolve = done }))
+    const checkout = useCheckoutStore()
+    const pending = checkout.submit(cart)
+    for (let i = 0; i < 20 && !resolve; i++) await new Promise((done) => setTimeout(done, 0))
+    expect(resolve).toBeDefined()
+    const original = readMarker(99)
+    login(100)
+    resolve(body(order, 201))
+    expect(await pending).toBeNull()
+    expect(readMarker(99)).toBeNull()
+    expect(readMarker(100)).toBeNull()
+    expect(readReceipt(99)).toMatchObject({ attemptId: original?.attemptId, orderId: 105, userId: 99 })
+    expect(checkout.state).toBe('idle')
+  })
+  it('never dispatches a second POST for a rapid repeat press', async () => {
+    login()
+    let resolve!: (response: Response) => void
+    const fetch = mockCheckout(() => new Promise((done) => { resolve = done }))
+    const checkout = useCheckoutStore()
+    const pending = checkout.submit(cart)
+    expect(await checkout.submit(cart)).toBeNull()
+    for (let i = 0; i < 20 && !resolve; i++) await new Promise((done) => setTimeout(done, 0))
+    resolve(body(order, 201))
+    expect((await pending)?.order_id).toBe(105)
+    expect(fetch.mock.calls.filter(([request]) => (request as Request).method === 'POST')).toHaveLength(1)
+  })
+  it('rejects malformed JSON at the transport boundary', async () => {
+    login(); vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{bad', { status: 200, headers: { 'content-type': 'application/json' } }))
+    await expect(api.getCart()).rejects.toBeInstanceOf(ApiError)
+  })
+})

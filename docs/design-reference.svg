@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1140" viewBox="0 0 1440 1140" role="img" aria-labelledby="reference-title reference-desc">
+  <title id="reference-title">Клиентский интерфейс: меню, корзина и готовый заказ</title>
+  <desc id="reference-desc">Три мобильных экрана с белыми округлыми карточками на светлом фоне и жёлтым основным действием. Меню точки, корзина из двух позиций на 570 рублей с оплатой на кассе и заказ номер 105, готовый к выдаче. Все данные демонстрационные.</desc>
+  <defs>
+    <filter id="screen-shadow" x="-20%" y="-10%" width="140%" height="125%">
+      <feDropShadow dx="0" dy="12" stdDeviation="18" flood-color="#242528" flood-opacity="0.08"/>
+    </filter>
+    <clipPath id="menu-clip"><rect width="384" height="824" rx="28"/></clipPath>
+    <clipPath id="cart-clip"><rect width="384" height="824" rx="28"/></clipPath>
+    <clipPath id="order-clip"><rect width="384" height="824" rx="28"/></clipPath>
+    <style>
+      text { font-family: Inter, "Segoe UI", Arial, sans-serif; fill: #242528; }
+      .secondary { fill: #62666F; }
+      .link { fill: #245BCC; }
+      .success { fill: #187443; }
+      .danger { fill: #B42318; }
+      .semibold { font-weight: 600; }
+      .bold { font-weight: 700; }
+      .numbers { font-variant-numeric: tabular-nums; }
+    </style>
+  </defs>
+
+  <rect width="1440" height="1140" fill="#FFFFFF"/>
+  <text x="64" y="72" font-size="36" class="bold">Клиентский интерфейс</text>
+  <text x="64" y="108" font-size="18" class="secondary">Выбрать. Заказать. Забрать.</text>
+  <text x="1376" y="82" text-anchor="end" font-size="14" class="secondary">Пример интерфейса · данные демонстрационные</text>
+
+  <text x="64" y="160" font-size="20" class="semibold">Меню</text>
+  <text x="528" y="160" font-size="20" class="semibold">Корзина</text>
+  <text x="992" y="160" font-size="20" class="semibold">Заказ готов</text>
+
+  <!-- Меню точки: компактная шапка, широкие карточки, одна нижняя панель. -->
+  <g transform="translate(64 188)">
+    <rect width="384" height="824" rx="28" fill="#F5F6F7" filter="url(#screen-shadow)"/>
+    <g clip-path="url(#menu-clip)">
+      <rect width="384" height="56" fill="#FFFFFF"/>
+      <text x="16" y="35" font-size="14" class="semibold">Shawarma Platform</text>
+      <text x="368" y="35" font-size="15" text-anchor="end" class="link semibold">Заказы</text>
+      <line x1="0" x2="384" y1="56" y2="56" stroke="#E3E5E8"/>
+
+      <rect x="16" y="72" width="352" height="114" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="98" font-size="13" class="secondary">Точка самовывоза</text>
+      <text x="352" y="98" text-anchor="end" font-size="14" class="link">Сменить</text>
+      <text x="32" y="124" font-size="20" class="semibold">Шаурма у Вуза</text>
+      <text x="32" y="147" font-size="14" class="secondary">ул. Заки Валиди, 32</text>
+      <circle cx="36" cy="167" r="4" fill="#187443"/>
+      <text x="48" y="172" font-size="14" class="success">Приём открыт</text>
+      <text x="352" y="172" text-anchor="end" font-size="14" class="secondary">10:00–22:00</text>
+
+      <text x="16" y="224" font-size="28" class="bold">Меню</text>
+      <rect x="16" y="242" width="112" height="44" rx="22" fill="#FFF4CC"/>
+      <text x="72" y="270" font-size="16" text-anchor="middle" class="semibold">Шаурма</text>
+      <rect x="136" y="242" width="112" height="44" rx="22" fill="#FFFFFF"/>
+      <text x="192" y="270" font-size="16" text-anchor="middle">Напитки</text>
+      <rect x="256" y="242" width="112" height="44" rx="22" fill="#FFFFFF"/>
+      <text x="312" y="270" font-size="16" text-anchor="middle">Закуски</text>
+
+      <rect x="16" y="306" width="352" height="172" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="341" font-size="18" class="semibold">Классическая</text>
+      <text x="32" y="367" font-size="14" class="secondary">Курица, овощи,</text>
+      <text x="32" y="387" font-size="14" class="secondary">чесночный соус</text>
+      <image x="264" y="322" width="88" height="88" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjgiIGhlaWdodD0iMTI4IiB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9InRpdGxlIj4KICA8dGl0bGUgaWQ9InRpdGxlIj7QqNCw0YPRgNC80LAg4oCUINGD0YHQu9C+0LLQvdC+0LUg0LjQt9C+0LHRgNCw0LbQtdC90LjQtSDQutCw0YLQtdCz0L7RgNC40Lg8L3RpdGxlPgogIDxyZWN0IHg9IjQiIHk9IjQiIHdpZHRoPSIxMjAiIGhlaWdodD0iMTIwIiByeD0iMjgiIGZpbGw9IiNGRkY0Q0MiLz4KICA8ZyBzdHJva2U9IiMyNDI1MjgiIHN0cm9rZS13aWR0aD0iMy41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPgogICAgPHBhdGggZD0iTTM4IDQzYzAtMTQgMTEtMjMgMjYtMjNzMjYgOSAyNiAyM2wtMTIgNTlINTBaIiBmaWxsPSIjRkZENTRBIi8+CiAgICA8cGF0aCBkPSJtNDAgNDIgOC05IDEwIDYgOS0xMCAxMCA5IDEwLTQiIGZpbGw9Im5vbmUiLz4KICAgIDxwYXRoIGQ9Ik0zOSA0NmMxMiAyIDIzIDggMzEgMThsMTctMTktOSA1N0g1MFoiIGZpbGw9IiNGRkZGRkYiLz4KICAgIDxwYXRoIGQ9Im00MiA2MCAzNCAyNk00OSA4MWwyMCAxNCIgZmlsbD0ibm9uZSIvPgogICAgPHBhdGggZD0ibTcwIDY0LTcgMTAiIGZpbGw9Im5vbmUiLz4KICA8L2c+Cjwvc3ZnPgo="/>
+      <text x="32" y="451" font-size="20" class="semibold numbers">270 ₽</text>
+      <rect x="234" y="414" width="118" height="48" rx="12" fill="#F0F1F3"/>
+      <text x="293" y="444" font-size="16" text-anchor="middle" class="semibold">Добавить</text>
+
+      <rect x="16" y="490" width="352" height="172" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="525" font-size="18" class="semibold">Острая</text>
+      <text x="32" y="551" font-size="14" class="secondary">Курица, овощи,</text>
+      <text x="32" y="571" font-size="14" class="secondary">халапеньо и соус</text>
+      <image x="264" y="506" width="88" height="88" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjgiIGhlaWdodD0iMTI4IiB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9InRpdGxlIj4KICA8dGl0bGUgaWQ9InRpdGxlIj7QqNCw0YPRgNC80LAg4oCUINGD0YHQu9C+0LLQvdC+0LUg0LjQt9C+0LHRgNCw0LbQtdC90LjQtSDQutCw0YLQtdCz0L7RgNC40Lg8L3RpdGxlPgogIDxyZWN0IHg9IjQiIHk9IjQiIHdpZHRoPSIxMjAiIGhlaWdodD0iMTIwIiByeD0iMjgiIGZpbGw9IiNGRkY0Q0MiLz4KICA8ZyBzdHJva2U9IiMyNDI1MjgiIHN0cm9rZS13aWR0aD0iMy41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPgogICAgPHBhdGggZD0iTTM4IDQzYzAtMTQgMTEtMjMgMjYtMjNzMjYgOSAyNiAyM2wtMTIgNTlINTBaIiBmaWxsPSIjRkZENTRBIi8+CiAgICA8cGF0aCBkPSJtNDAgNDIgOC05IDEwIDYgOS0xMCAxMCA5IDEwLTQiIGZpbGw9Im5vbmUiLz4KICAgIDxwYXRoIGQ9Ik0zOSA0NmMxMiAyIDIzIDggMzEgMThsMTctMTktOSA1N0g1MFoiIGZpbGw9IiNGRkZGRkYiLz4KICAgIDxwYXRoIGQ9Im00MiA2MCAzNCAyNk00OSA4MWwyMCAxNCIgZmlsbD0ibm9uZSIvPgogICAgPHBhdGggZD0ibTcwIDY0LTcgMTAiIGZpbGw9Im5vbmUiLz4KICA8L2c+Cjwvc3ZnPgo="/>
+      <text x="32" y="635" font-size="20" class="semibold numbers">290 ₽</text>
+      <rect x="234" y="598" width="118" height="48" rx="12" fill="#F0F1F3"/>
+      <text x="293" y="628" font-size="16" text-anchor="middle" class="semibold">Добавить</text>
+
+      <rect x="0" y="724" width="384" height="100" fill="#FFFFFF"/>
+      <line x1="0" x2="384" y1="724" y2="724" stroke="#E3E5E8"/>
+      <rect x="16" y="744" width="352" height="56" rx="12" fill="#FFDD2D"/>
+      <text x="192" y="779" text-anchor="middle" font-size="16" class="semibold numbers">Корзина · 2 блюда · 570 ₽</text>
+    </g>
+    <rect width="384" height="824" rx="28" fill="none" stroke="#D9DCE1"/>
+  </g>
+
+  <!-- Корзина: состав и последствия оформления видны до основного действия. -->
+  <g transform="translate(528 188)">
+    <rect width="384" height="824" rx="28" fill="#F5F6F7" filter="url(#screen-shadow)"/>
+    <g clip-path="url(#cart-clip)">
+      <rect width="384" height="56" fill="#FFFFFF"/>
+      <text x="16" y="35" font-size="15" class="link">‹ Меню</text>
+      <text x="368" y="35" text-anchor="end" font-size="15" class="link">Заказы</text>
+      <line x1="0" x2="384" y1="56" y2="56" stroke="#E3E5E8"/>
+      <text x="16" y="101" font-size="28" class="bold">Корзина</text>
+
+      <rect x="16" y="120" width="352" height="128" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="149" font-size="14" class="secondary">Самовывоз</text>
+      <text x="32" y="175" font-size="18" class="semibold">Шаурма у Вуза</text>
+      <text x="32" y="199" font-size="14" class="secondary">ул. Заки Валиди, 32</text>
+      <text x="32" y="226" font-size="15" class="semibold">Оплата на кассе</text>
+
+      <rect x="16" y="264" width="352" height="150" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="298" font-size="18" class="semibold">Классическая</text>
+      <text x="352" y="298" text-anchor="end" font-size="14" class="danger">Удалить</text>
+      <text x="32" y="324" font-size="14" class="secondary">Сыр +30 ₽</text>
+      <rect x="32" y="350" width="136" height="48" rx="12" fill="#F0F1F3"/>
+      <text x="54" y="381" font-size="24" text-anchor="middle" class="secondary">−</text>
+      <text x="100" y="380" font-size="16" text-anchor="middle" class="semibold numbers">1</text>
+      <text x="146" y="381" font-size="24" text-anchor="middle">+</text>
+      <text x="352" y="382" text-anchor="end" font-size="20" class="semibold numbers">300 ₽</text>
+
+      <rect x="16" y="430" width="352" height="150" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="464" font-size="18" class="semibold">Классическая</text>
+      <text x="352" y="464" text-anchor="end" font-size="14" class="danger">Удалить</text>
+      <text x="32" y="490" font-size="14" class="secondary">Без лука</text>
+      <rect x="32" y="516" width="136" height="48" rx="12" fill="#F0F1F3"/>
+      <text x="54" y="547" font-size="24" text-anchor="middle" class="secondary">−</text>
+      <text x="100" y="546" font-size="16" text-anchor="middle" class="semibold numbers">1</text>
+      <text x="146" y="547" font-size="24" text-anchor="middle">+</text>
+      <text x="352" y="548" text-anchor="end" font-size="20" class="semibold numbers">270 ₽</text>
+
+      <rect x="16" y="598" width="352" height="98" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="631" font-size="18" class="semibold">Итого</text>
+      <text x="352" y="632" text-anchor="end" font-size="24" class="bold numbers">570 ₽</text>
+      <text x="32" y="663" font-size="14" class="secondary">2 позиции · оплата при получении</text>
+
+      <rect x="0" y="724" width="384" height="100" fill="#FFFFFF"/>
+      <line x1="0" x2="384" y1="724" y2="724" stroke="#E3E5E8"/>
+      <rect x="16" y="744" width="352" height="56" rx="12" fill="#FFDD2D"/>
+      <text x="192" y="779" text-anchor="middle" font-size="18" class="semibold numbers">Заказать · 570 ₽</text>
+    </g>
+    <rect width="384" height="824" rx="28" fill="none" stroke="#D9DCE1"/>
+  </g>
+
+  <!-- Готовый заказ: номер, место получения и сумма оплаты имеют приоритет. -->
+  <g transform="translate(992 188)">
+    <rect width="384" height="824" rx="28" fill="#F5F6F7" filter="url(#screen-shadow)"/>
+    <g clip-path="url(#order-clip)">
+      <rect width="384" height="56" fill="#FFFFFF"/>
+      <text x="16" y="35" font-size="15" class="link">‹ К заказам</text>
+      <line x1="0" x2="384" y1="56" y2="56" stroke="#E3E5E8"/>
+      <text x="16" y="103" font-size="40" class="bold numbers">Заказ №105</text>
+
+      <rect x="16" y="122" width="352" height="132" rx="24" fill="#E6F5EC"/>
+      <text x="32" y="163" font-size="24" class="success semibold">Можно забирать</text>
+      <text x="32" y="196" font-size="15" class="success">Назовите номер заказа на кассе</text>
+      <text x="32" y="223" font-size="14" class="success">Готов с 12:35</text>
+
+      <rect x="16" y="272" width="352" height="128" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="302" font-size="18" class="semibold">Шаурма у Вуза</text>
+      <text x="32" y="328" font-size="14" class="secondary">ул. Заки Валиди, 32</text>
+      <line x1="32" x2="352" y1="348" y2="348" stroke="#E3E5E8"/>
+      <text x="32" y="378" font-size="16" class="semibold numbers">Оплата на кассе · 570 ₽</text>
+
+      <text x="16" y="438" font-size="18" class="semibold">Состав заказа</text>
+      <rect x="16" y="456" width="352" height="170" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="488" font-size="17" class="semibold">Классическая</text>
+      <text x="352" y="488" text-anchor="end" font-size="15" class="numbers">1 × 300 ₽</text>
+      <text x="32" y="514" font-size="14" class="secondary">Сыр +30 ₽</text>
+      <line x1="32" x2="352" y1="538" y2="538" stroke="#E3E5E8"/>
+      <text x="32" y="570" font-size="17" class="semibold">Классическая</text>
+      <text x="352" y="570" text-anchor="end" font-size="15" class="numbers">1 × 270 ₽</text>
+      <text x="32" y="596" font-size="14" class="secondary">Без лука</text>
+
+      <rect x="16" y="644" width="352" height="60" rx="20" fill="#FFFFFF"/>
+      <text x="32" y="682" font-size="16">К оплате</text>
+      <text x="352" y="682" text-anchor="end" font-size="22" class="bold numbers">570 ₽</text>
+
+      <rect x="0" y="724" width="384" height="100" fill="#FFFFFF"/>
+      <line x1="0" x2="384" y1="724" y2="724" stroke="#E3E5E8"/>
+      <rect x="16" y="744" width="352" height="56" rx="12" fill="#F0F1F3"/>
+      <text x="192" y="779" text-anchor="middle" font-size="16" class="semibold">Открыть меню</text>
+    </g>
+    <rect width="384" height="824" rx="28" fill="none" stroke="#D9DCE1"/>
+  </g>
+
+  <g transform="translate(64 1072)">
+    <rect y="-16" width="28" height="28" rx="8" fill="#FFDD2D"/>
+    <text x="42" y="4" font-size="14" class="secondary">Акцент #FFDD2D</text>
+    <rect x="246" y="-16" width="28" height="28" rx="8" fill="#F5F6F7" stroke="#E3E5E8"/>
+    <text x="288" y="4" font-size="14" class="secondary">Светлая основа</text>
+    <rect x="502" y="-16" width="28" height="28" rx="8" fill="#242528"/>
+    <text x="544" y="4" font-size="14" class="secondary">Ясная типографика</text>
+    <text x="1312" y="4" text-anchor="end" font-size="14" class="secondary">Ширина каждого экрана — 384 px</text>
+  </g>
+</svg>

@@ -1,0 +1,43 @@
+name: shawarma-client-integration
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: client_integration
+      POSTGRES_USER: client_integration
+      POSTGRES_PASSWORD: ${CLIENT_INTEGRATION_DB_PASSWORD:?Run scripts/integration/stand.ps1 init}
+    volumes:
+      - client_integration_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U client_integration -d client_integration"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: "no"
+  app:
+    build:
+      context: ../shawarma-platform
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: client_integration
+      DB_USER: client_integration
+      DB_PASSWORD: ${CLIENT_INTEGRATION_DB_PASSWORD:?Run scripts/integration/stand.ps1 init}
+      JWT_SECRET: ${CLIENT_INTEGRATION_JWT_SECRET:?Run scripts/integration/stand.ps1 init}
+      SPRING_PROFILES_ACTIVE: dev
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--max-time", "3", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+      start_period: 20s
+    restart: "no"
+
+volumes:
+  client_integration_data:
