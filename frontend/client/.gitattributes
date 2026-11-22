@@ -1,0 +1,4 @@
+# Keep imported reference files byte-identical to the source snapshots.
+docs/api/*.yaml -text
+docs/references/** -text
+docs/diagrams/*.md -text

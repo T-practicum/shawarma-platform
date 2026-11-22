@@ -1,0 +1,4 @@
+# Preserve the exact bytes recorded in contracts/source-lock.json.
+contracts/upstream/*.yaml -text
+src/shared/api/generated/*.ts text eol=lf
+contracts/patches/* text eol=lf
