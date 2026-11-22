@@ -1,0 +1,74 @@
+import { z } from 'zod'
+
+export const idSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+export const moneySchema = z.number().finite().min(0).max(99999999.99).refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 0.0001, 'Сумма должна быть указана в копейках')
+export const dateSchema = z.iso.datetime({ offset: true })
+const quantitySchema = z.number().int().min(1).max(2147483647)
+const modifierTypeSchema = z.enum(['ADDON', 'EXCLUSION'])
+export const placeStatusSchema = z.enum(['OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED'])
+export const orderStatusSchema = z.enum(['CREATED', 'ACCEPTED', 'COOKING', 'READY', 'COMPLETED', 'CANCELLED'])
+const cancellationSchema = z.enum(['OUT_OF_STOCK', 'KITCHEN_OVERLOADED', 'TECHNICAL_FAILURE', 'CLIENT_CANCELLED', 'CLIENT_NO_SHOW'])
+
+export const placeSchema = z.object({
+  id: idSchema, name: z.string().min(1), address: z.string().min(1), status: placeStatusSchema,
+  opening_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), closing_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  paused_until: dateSchema.nullish(),
+})
+export const modifierSchema = z.object({ id: idSchema, name: z.string().min(1), price: moneySchema, type: modifierTypeSchema, is_available: z.boolean() })
+  .refine((m) => m.type !== 'EXCLUSION' || m.price === 0, 'Исключение не имеет цены')
+export const menuItemSchema = z.object({
+  id: idSchema, name: z.string().min(1), description: z.string().nullish(), base_price: moneySchema.refine((n) => n >= 1),
+  category: z.enum(['SHAWARMA', 'DRINKS', 'SNACKS']), is_available: z.boolean(), modifiers: z.array(modifierSchema).default([]),
+})
+const selectedModifierSchema = z.object({ modifier_id: idSchema, type: modifierTypeSchema, name: z.string().min(1), price: moneySchema, is_available: z.boolean() })
+  .refine((m) => m.type !== 'EXCLUSION' || m.price === 0, 'Исключение не имеет цены')
+export const cartItemSchema = z.object({
+  item_id: idSchema, menu_item_id: idSchema, dish_name: z.string().min(1), quantity: quantitySchema,
+  selected_modifiers: z.array(selectedModifierSchema).nullable(), is_available: z.boolean(), subtotal: moneySchema.nullable(),
+}).refine((i) => i.is_available ? i.subtotal !== null && (i.selected_modifiers ?? []).every((modifier) => modifier.is_available) : i.subtotal === null, 'Некорректная доступность позиции')
+export const cartSchema = z.object({
+  cart_id: idSchema.nullable(), place_id: idSchema.nullable(), items: z.array(cartItemSchema), total_amount: moneySchema.nullable(), updated_at: dateSchema.nullable(),
+}).superRefine((cart, ctx) => {
+  const empty = cart.items.length === 0
+  if (empty && (cart.cart_id !== null || cart.place_id !== null || cart.updated_at !== null || cart.total_amount !== 0))
+    ctx.addIssue({ code: 'custom', message: 'Некорректная пустая корзина' })
+  if (!empty && (cart.cart_id === null || cart.place_id === null || cart.updated_at === null))
+    ctx.addIssue({ code: 'custom', message: 'У корзины нет точки или идентификатора' })
+  const unavailable = cart.items.some((item) => !item.is_available)
+  if (unavailable !== (cart.total_amount === null)) ctx.addIssue({ code: 'custom', message: 'Недоступный состав не имеет полного итога' })
+  if (!unavailable && cart.total_amount !== null) {
+    const sum = cart.items.reduce((total, item) => total + Math.round((item.subtotal ?? 0) * 100), 0)
+    if (!Number.isSafeInteger(sum) || sum !== Math.round(cart.total_amount * 100)) ctx.addIssue({ code: 'custom', message: 'Итог не соответствует позициям' })
+  }
+})
+const orderModifierSchema = z.object({ type: modifierTypeSchema, name: z.string().min(1), price: moneySchema })
+  .refine((m) => m.type !== 'EXCLUSION' || m.price === 0, 'Исключение не имеет цены')
+const orderItemSchema = z.object({ dish_name: z.string().min(1), base_price: moneySchema.refine((n) => n >= 1), quantity: quantitySchema, subtotal: moneySchema, modifiers_snapshot: z.array(orderModifierSchema).nullish() })
+  .refine((item) => {
+    const unit = BigInt(Math.round(item.base_price * 100)) + (item.modifiers_snapshot ?? []).reduce((sum, modifier) => sum + BigInt(Math.round(modifier.price * 100)), 0n)
+    return unit * BigInt(item.quantity) === BigInt(Math.round(item.subtotal * 100))
+  }, 'Стоимость позиции не соответствует снимку')
+export const orderSchema = z.object({
+  order_id: idSchema, place_id: idSchema, status: orderStatusSchema, order_type: z.literal('PICKUP'), customer_name: z.string().min(1),
+  total_amount: moneySchema.refine((n) => n > 0), created_at: dateSchema, items: z.array(orderItemSchema).min(1),
+  cooking_started_at: dateSchema.nullish(), ready_at: dateSchema.nullish(), completed_at: dateSchema.nullish(), cancelled_at: dateSchema.nullish(),
+  cancellation_reason: cancellationSchema.nullish(), cancellation_comment: z.string().nullish(),
+}).superRefine((order, ctx) => {
+  if (order.status === 'CANCELLED' && (!order.cancelled_at || !order.cancellation_reason)) ctx.addIssue({ code: 'custom', message: 'Нет данных об отмене заказа' })
+  const sum = order.items.reduce((total, item) => total + Math.round(item.subtotal * 100), 0)
+  if (!Number.isSafeInteger(sum) || sum !== Math.round(order.total_amount * 100)) ctx.addIssue({ code: 'custom', message: 'Итог заказа не соответствует снимку' })
+})
+export const tokenResponseSchema = z.object({ access_token: z.string().min(1), token_type: z.literal('Bearer'), expires_in: z.number().int().positive() })
+export const registerResponseSchema = z.object({ user_id: idSchema, name: z.string().min(1), phone: z.string(), created_at: dateSchema })
+export const errorResponseSchema = z.object({ code: z.string().min(1), message: z.string().optional(), status: z.number().int().optional(), path: z.string().optional(), timestamp: z.string().optional() })
+
+export type Place = z.infer<typeof placeSchema>
+export type MenuItem = z.infer<typeof menuItemSchema>
+export type Modifier = z.infer<typeof modifierSchema>
+export type Cart = z.infer<typeof cartSchema>
+export type CartItem = z.infer<typeof cartItemSchema>
+export type Order = z.infer<typeof orderSchema>
+export type TokenResponse = z.infer<typeof tokenResponseSchema>
+export type RegisterRequest = { name: string; phone: string; password: string }
+export type LoginRequest = { phone: string; password: string }
+export type AddCartItemRequest = { menu_item_id: number; quantity: number; selected_modifiers?: { modifier_id: number }[] }

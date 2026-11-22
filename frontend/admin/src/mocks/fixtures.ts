@@ -1,0 +1,160 @@
+import type { components as BusinessComponents } from '../shared/api/generated/business'
+import type { components as ClientComponents } from '../shared/api/generated/client'
+
+type KitchenOrder = BusinessComponents['schemas']['KitchenOrder']
+type OrderItem = BusinessComponents['schemas']['OrderItemSnapshot']
+type Modifier = BusinessComponents['schemas']['OrderModifier']
+
+export const demoAccounts = [
+  {
+    username: 'cook',
+    password: 'demo1234',
+    employee_id: 1,
+    place_id: 1,
+    role: 'COOK',
+    full_name: 'Александр Соколов',
+  },
+  {
+    username: 'manager',
+    password: 'demo1234',
+    employee_id: 2,
+    place_id: 1,
+    role: 'MANAGER',
+    full_name: 'Мария Волкова',
+  },
+  {
+    username: 'cook_2',
+    password: 'demo1234',
+    employee_id: 3,
+    place_id: 2,
+    role: 'COOK',
+    full_name: 'Дамир Каримов',
+  },
+  {
+    username: 'manager_2',
+    password: 'demo1234',
+    employee_id: 4,
+    place_id: 2,
+    role: 'MANAGER',
+    full_name: 'Анна Петрова',
+  },
+] as const
+
+export type DemoAccount = (typeof demoAccounts)[number]
+
+export const demoPlaces: ClientComponents['schemas']['Place'][] = [
+  {
+    id: 1,
+    name: 'Шаурма у Вуза',
+    address: 'Уфа, ул. Заки Валиди, 32',
+    status: 'OPEN',
+    paused_until: null,
+    opening_time: '10:00',
+    closing_time: '22:00',
+  },
+  {
+    id: 2,
+    name: 'Шаурма на Ленина',
+    address: 'Уфа, ул. Ленина, 20',
+    status: 'OPEN',
+    paused_until: null,
+    opening_time: '10:00',
+    closing_time: '22:00',
+  },
+]
+
+function item(
+  id: number | null,
+  name: string,
+  price: number,
+  quantity = 1,
+  modifiers: Modifier[] | null = null,
+): OrderItem {
+  const cents =
+    Math.round(price * 100) +
+    (modifiers ?? []).reduce((sum, modifier) => sum + Math.round(modifier.price * 100), 0)
+  return {
+    menu_item_id: id,
+    dish_name: name,
+    base_price: price,
+    quantity,
+    subtotal: (cents * quantity) / 100,
+    modifiers_snapshot: modifiers,
+  }
+}
+
+function order(
+  now: number,
+  id: number,
+  placeId: number,
+  status: 'ACCEPTED' | 'COOKING' | 'READY',
+  minutes: number,
+  name: string,
+  items: OrderItem[],
+): KitchenOrder {
+  const createdAt = now - minutes * 60_000
+  return {
+    order_id: id,
+    place_id: placeId,
+    status,
+    order_type: 'PICKUP',
+    customer_name: name,
+    created_at: new Date(createdAt).toISOString(),
+    cooking_started_at: status !== 'ACCEPTED' ? new Date(createdAt + 60_000).toISOString() : null,
+    ready_at: status === 'READY' ? new Date(createdAt + 5 * 60_000).toISOString() : null,
+    completed_at: null,
+    cancelled_at: null,
+    cancellation_reason: null,
+    cancellation_comment: null,
+    total_amount:
+      items.reduce((sum, position) => sum + Math.round(position.subtotal * 100), 0) / 100,
+    items,
+  }
+}
+
+/** Fresh snapshots are created for each mock instance, using its own server clock. */
+export function createDemoOrders(now: number): KitchenOrder[] {
+  return [
+    order(now, 104, 1, 'READY', 38, 'Артём', [
+      item(1, 'Шаурма классическая', 270, 1),
+      item(6, 'Морс клюквенный', 110),
+    ]),
+    order(now, 105, 1, 'COOKING', 14, 'Екатерина', [
+      item(2, 'Шаурма сырная', 310, 2, [{ type: 'EXCLUSION', name: 'Без лука', price: 0 }]),
+    ]),
+    order(now, 106, 1, 'READY', 11, 'Дамир', [
+      item(3, 'Шаурма острая', 290, 1, [{ type: 'ADDON', name: 'Халапеньо', price: 30 }]),
+      item(7, 'Картофель по-деревенски', 160),
+    ]),
+    order(now, 107, 1, 'ACCEPTED', 7, 'Александра', [
+      item(1, 'Шаурма классическая', 270, 1, [
+        { type: 'EXCLUSION', name: 'Без лука', price: 0 },
+        { type: 'ADDON', name: 'Сыр', price: 40 },
+      ]),
+      item(1, 'Шаурма классическая', 270, 1, [
+        { type: 'EXCLUSION', name: 'Без чесночного соуса', price: 0 },
+      ]),
+    ]),
+    order(now, 108, 1, 'COOKING', 6, 'Михаил', [
+      item(null, 'Шаурма с запечёнными овощами, курицей и фирменным йогуртовым соусом', 349.5, 1, [
+        { type: 'EXCLUSION', name: 'Без томатов', price: 0 },
+      ]),
+    ]),
+    order(now, 109, 1, 'ACCEPTED', 4, 'Алина', [
+      item(2, 'Шаурма сырная', 310, 2),
+      item(6, 'Морс клюквенный', 110, 2),
+    ]),
+    order(now, 110, 1, 'ACCEPTED', 2, 'Тимур', [
+      item(3, 'Шаурма острая', 290, 1, [{ type: 'ADDON', name: 'Двойная курица', price: 90 }]),
+    ]),
+    order(now, 111, 1, 'ACCEPTED', 1, 'Полина ☀️', [
+      item(7, 'Картофель по-деревенски', 160),
+      item(6, 'Морс клюквенный', 110),
+    ]),
+    order(now, 201, 2, 'COOKING', 12, 'Руслан', [item(11, 'Шаурма классическая', 270, 2)]),
+    order(now, 202, 2, 'READY', 10, 'Софья', [item(12, 'Шаурма сырная', 310)]),
+    order(now, 203, 2, 'ACCEPTED', 3, 'Илья', [
+      item(11, 'Шаурма классическая', 270, 1, [{ type: 'EXCLUSION', name: 'Без лука', price: 0 }]),
+    ]),
+  ]
+}

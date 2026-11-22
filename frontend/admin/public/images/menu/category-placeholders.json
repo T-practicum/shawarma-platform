@@ -1,0 +1,8 @@
+{
+  "byCategory": {
+    "SHAWARMA": "/images/menu/shawarma.svg",
+    "DRINKS": "/images/menu/drinks.svg",
+    "SNACKS": "/images/menu/snacks.svg"
+  },
+  "fallback": "/images/menu/fallback.svg"
+}

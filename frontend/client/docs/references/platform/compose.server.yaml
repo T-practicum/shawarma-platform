@@ -1,0 +1,50 @@
+services:
+  app:
+    environment:
+      # Spring строит внешние ссылки Swagger с HTTPS и портом из заголовков Caddy.
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+
+  caddy:
+    # Конфиг входит в образ: его изменение приведёт к обновлению контейнера в CD.
+    build: ./infra/proxy
+    restart: unless-stopped
+    ports:
+      # HTTP нужен для ACME; HTTPS стенда занят другим сервисом, поэтому Caddy слушает 8443 !!!!
+      - "80:80"
+      - "8443:8443"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+      # Понадобится после включения закомментированного блока Grafana.
+      GRAFANA_DOMAIN: ${GRAFANA_DOMAIN:-grafana-shawarma.mooo.com}
+    volumes:
+      # Сертификаты и ACME-аккаунт должны переживать обновления контейнера.
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Включить после подготовки образа админки со сборкой Vite base=/admin/.
+  # Образ должен отдавать dist из / и возвращать index.html для SPA-маршрутов.
+  # admin:
+  #   image: ${ADMIN_IMAGE:?Set ADMIN_IMAGE}
+  #   restart: unless-stopped
+
+  # Включить вместе с маршрутом Grafana в Caddyfile и томом ниже.
+  # grafana:
+  #   image: ${GRAFANA_IMAGE:?Set GRAFANA_IMAGE}
+  #   restart: unless-stopped
+  #   environment:
+  #     GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}:8443/
+  #     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
+  #     GF_USERS_ALLOW_SIGN_UP: "false"
+  #   volumes:
+  #     - grafana_data:/var/lib/grafana
+
+  # Включить после появления образа клиентского сайта, слушающего порт 80.
+  # client:
+  #   image: ${CLIENT_IMAGE:?Set CLIENT_IMAGE}
+  #   restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+  # grafana_data:

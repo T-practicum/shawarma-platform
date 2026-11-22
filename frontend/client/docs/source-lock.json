@@ -1,0 +1,781 @@
+{
+  "schemaVersion": 1,
+  "importedOn": "2026-11-18",
+  "timezone": "Asia/Karachi",
+  "sourceKind": "local-working-tree-files",
+  "repositories": {
+    "shawarma-platform": {
+      "url": "https://github.com/T-practicum/shawarma-platform",
+      "localPath": "../shawarma-platform",
+      "branch": "develop",
+      "commit": "41361b75c7cb878b5a75ba25819c8a3fcdd2e7a6",
+      "workingTree": "clean"
+    },
+    "shawarma-business-web": {
+      "url": "https://github.com/T-practicum/shawarma-business-web",
+      "localPath": "../shawarma-business-web",
+      "branch": "dev",
+      "commit": "16378fd945c8e69e6f02131b4f324a573f922278",
+      "workingTree": "clean"
+    }
+  },
+  "canonicalApiDirectory": "docs/api",
+  "historicalBusinessApi": {
+    "directory": "docs/references/business-web/contracts/upstream",
+    "backendCommit": "e21dfac39d428e0c516cbe99cb0574eb273256e5",
+    "lockFile": "docs/references/business-web/contracts/source-lock.json"
+  },
+  "files": [
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/api/_common.yaml",
+      "destinationPath": "docs/api/_common.yaml",
+      "bytes": 12999,
+      "sha256": "06cfad1046d953cc200de460578c374a04d91a9c373fba930a65fd38c97e0cd4"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/api/backend_api.yaml",
+      "destinationPath": "docs/api/backend_api.yaml",
+      "bytes": 98761,
+      "sha256": "e03c2c46217cb6a027912a2262025473881c57834e4fdf2ce4f954217c7c74a0"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/api/client_api.yaml",
+      "destinationPath": "docs/api/client_api.yaml",
+      "bytes": 52250,
+      "sha256": "8312a0875a82c623bb99d8be6ca1ac5db91b0a32f03927360656c7c0b28afb8f"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/diagrams/c4_architecture.md",
+      "destinationPath": "docs/diagrams/c4_architecture.md",
+      "bytes": 2046,
+      "sha256": "7360095712d7401a55c3b217bd8bed65e7ba6aa773c9482dadb0a76c273d433b"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/diagrams/order_sequence.md",
+      "destinationPath": "docs/diagrams/order_sequence.md",
+      "bytes": 3425,
+      "sha256": "8e654cf89ed2283213235a0f02125d1e653bd2e118a09ec7fc73a1eb898012a2"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": ".env.example",
+      "destinationPath": "docs/references/business-web/.env.example",
+      "bytes": 89,
+      "sha256": "e0ee0ec906d4cde3dfc08ef7ffa7966d0852f323344fc3f2d11f6f87500e4fe9"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": ".gitattributes",
+      "destinationPath": "docs/references/business-web/.gitattributes",
+      "bytes": 173,
+      "sha256": "c991f4d67c7ca6c76fb40d5e31dc01b33525cbe2de713c34d0cc14e92c3ef720"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": ".github/workflows/check.yml",
+      "destinationPath": "docs/references/business-web/.github/workflows/check.yml",
+      "bytes": 777,
+      "sha256": "41b17479f7826c50209861202dac2cea7f70a367927316aeecb6d6987ddaa0a0"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": ".nvmrc",
+      "destinationPath": "docs/references/business-web/.nvmrc",
+      "bytes": 8,
+      "sha256": "d9f318747a126ce2247661af67852b185def7789492eabfad7bba322be087c33"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": ".prettierignore",
+      "destinationPath": "docs/references/business-web/.prettierignore",
+      "bytes": 112,
+      "sha256": "634667d7f140d3a92328190e31ba5ef2a186a28a25c3d59603ffe933f4c5ae98"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": ".prettierrc.json",
+      "destinationPath": "docs/references/business-web/.prettierrc.json",
+      "bytes": 82,
+      "sha256": "247948f37fa595cc5c84503e35dcb06706b874f01777807691e11a4fc8ee4431"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/patches/lint-baseline.md",
+      "destinationPath": "docs/references/business-web/contracts/patches/lint-baseline.md",
+      "bytes": 2814,
+      "sha256": "df25ade2ffa6fe7f61c717ba7d08625f656cef66187dcd843a297a18aa573a6f"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/patches/lock.json",
+      "destinationPath": "docs/references/business-web/contracts/patches/lock.json",
+      "bytes": 259,
+      "sha256": "bf3d4ce516920d76eba63591bd63e9536e79f309d69540b63ea6b838f5b332e7"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/patches/README.md",
+      "destinationPath": "docs/references/business-web/contracts/patches/README.md",
+      "bytes": 3226,
+      "sha256": "7cd4a8ec9a00fe4b6aa0a94e4bcd98e7cafeb35bb207278329664f10cb1bef14"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/patches/remove-outer-cancellation-nullable.json",
+      "destinationPath": "docs/references/business-web/contracts/patches/remove-outer-cancellation-nullable.json",
+      "bytes": 1147,
+      "sha256": "7ffe4f819acda166e35376890cc36d03041a0bcafef44219ed2dd876db92549e"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/README.md",
+      "destinationPath": "docs/references/business-web/contracts/README.md",
+      "bytes": 7023,
+      "sha256": "8028c4ade9327810e22fd11224a536a902adff2559f078e91c59e60efcad6a69"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/source-lock.json",
+      "destinationPath": "docs/references/business-web/contracts/source-lock.json",
+      "bytes": 849,
+      "sha256": "77c5da4f4e953482a2ae09d3c8c91c3432fc03af00bc63a246589a5c83f8851c"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/upstream/_common.yaml",
+      "destinationPath": "docs/references/business-web/contracts/upstream/_common.yaml",
+      "bytes": 12796,
+      "sha256": "9552baca741a8f8d9ff747dd51d9d9a8814188e305d218d96e0de930f33c384d"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/upstream/backend_api.yaml",
+      "destinationPath": "docs/references/business-web/contracts/upstream/backend_api.yaml",
+      "bytes": 96899,
+      "sha256": "4fb7b1ad6197a33667242bd477f9a41edc83c048d0a3db2c679feb320c8a358e"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "contracts/upstream/client_api.yaml",
+      "destinationPath": "docs/references/business-web/contracts/upstream/client_api.yaml",
+      "bytes": 51076,
+      "sha256": "61429dc7d6f46fdbbd4d1450694e66051e4c6c5c312cb099f964ec8abece66de"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/business-contract-integration-plan.md",
+      "destinationPath": "docs/references/business-web/docs/business-contract-integration-plan.md",
+      "bytes": 40881,
+      "sha256": "043435cfe3079c552731e2726ff712ed4ebeabb082647002d1d1d9eb898c1176"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/design-guidelines.md",
+      "destinationPath": "docs/references/business-web/docs/design-guidelines.md",
+      "bytes": 85434,
+      "sha256": "ea75701c94ff323a0f8bb9c0caa89df4f2462ee4ebd24354511b4bd69526ac47"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/design-reference.png",
+      "destinationPath": "docs/references/business-web/docs/design-reference.png",
+      "bytes": 131247,
+      "sha256": "495a0f667b07cca281e392e8658c4141fa00974d31150587205aaa78397c0d79"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/design-reference.svg",
+      "destinationPath": "docs/references/business-web/docs/design-reference.svg",
+      "bytes": 7682,
+      "sha256": "aa93fe886a6720cda7f8f0b96a31ec18cd55d552b531bed62314eac317552377"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/implementation-plan.md",
+      "destinationPath": "docs/references/business-web/docs/implementation-plan.md",
+      "bytes": 98182,
+      "sha256": "cc065b781917e1c27b4a035fafd0226fac3857e78c4e29557b624796ea0ea7f1"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/local-backend.md",
+      "destinationPath": "docs/references/business-web/docs/local-backend.md",
+      "bytes": 5338,
+      "sha256": "d49b8b464cbb064bf443a7b18772d0d5e725c0f2eabc53dd3e474d4e07b41039"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/progress.md",
+      "destinationPath": "docs/references/business-web/docs/progress.md",
+      "bytes": 10402,
+      "sha256": "fe78d99d85e39869800d6c327f7f5cefa7b5b63bba0c910053dd81fc7090ee61"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/screenshots/kitchen.jpg",
+      "destinationPath": "docs/references/business-web/docs/screenshots/kitchen.jpg",
+      "bytes": 68478,
+      "sha256": "58efa4125c2927303ba51f2e3ef00f5fee02125bd5a6399d22827ee4df1782d9"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "docs/screenshots/mobile-header.jpg",
+      "destinationPath": "docs/references/business-web/docs/screenshots/mobile-header.jpg",
+      "bytes": 28116,
+      "sha256": "2fd0f881c6f67ae1b54a7d5c686474b4170e602575326f482df63aa16194a78f"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "eslint.config.js",
+      "destinationPath": "docs/references/business-web/eslint.config.js",
+      "bytes": 1075,
+      "sha256": "6aae8d685e3255ff0d5a4732c578f6422c1f1efc6123fe5a9735fcd30f51f8f5"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "package.json",
+      "destinationPath": "docs/references/business-web/package.json",
+      "bytes": 1713,
+      "sha256": "787a15cf7c32561a9aff5a887d89af3cca6a2cf13424234e8c10b194c1447a6b"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "playwright.config.ts",
+      "destinationPath": "docs/references/business-web/playwright.config.ts",
+      "bytes": 737,
+      "sha256": "d6da64af99fe5467c8c691e6e78f5be2e5af6ac079040271bec3c93e4d6a6ef8"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "public/images/menu/category-placeholders.json",
+      "destinationPath": "docs/references/business-web/public/images/menu/category-placeholders.json",
+      "bytes": 195,
+      "sha256": "20de66c5c41517b39c70191c999001d364d277ba725305bc216ca61499a3d446"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "public/images/menu/drinks.svg",
+      "destinationPath": "docs/references/business-web/public/images/menu/drinks.svg",
+      "bytes": 702,
+      "sha256": "4a1fd8c9a482d262ad9262d37431b847dea9d977f8cd3374babbf05b38248a71"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "public/images/menu/fallback.svg",
+      "destinationPath": "docs/references/business-web/public/images/menu/fallback.svg",
+      "bytes": 641,
+      "sha256": "de74537de07da95c80e72f23d0cf9bb439527b6875f95eb8c4656b3339be5c71"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "public/images/menu/README.md",
+      "destinationPath": "docs/references/business-web/public/images/menu/README.md",
+      "bytes": 2583,
+      "sha256": "fe346e4808c47c1eb41ef4a4fcaee46018a69cbfe0774787119033030aa5669f"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "public/images/menu/shawarma.svg",
+      "destinationPath": "docs/references/business-web/public/images/menu/shawarma.svg",
+      "bytes": 698,
+      "sha256": "f7756e07005690e1be8e0803754204dd0633d63d18d9541fdb5fd2b75ef30e9a"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "public/images/menu/snacks.svg",
+      "destinationPath": "docs/references/business-web/public/images/menu/snacks.svg",
+      "bytes": 768,
+      "sha256": "e31eb3e575532e410e9f7ec9a4991eb3f6e17fd9575d65d54602986a3089f37d"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "public/licenses/inter-OFL.txt",
+      "destinationPath": "docs/references/business-web/public/licenses/inter-OFL.txt",
+      "bytes": 4477,
+      "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "README.md",
+      "destinationPath": "docs/references/business-web/README.md",
+      "bytes": 5887,
+      "sha256": "d00b02354b3a2177bfa841c9c01c96d4078956159b0834abf9ddcef627351f4e"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "README.technical.md",
+      "destinationPath": "docs/references/business-web/README.technical.md",
+      "bytes": 6005,
+      "sha256": "2962422a4cededfeeb0fe2d8ebfd0bc45ebfe693a95934ad3ed9876e2cdd41e9"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "redocly.yaml",
+      "destinationPath": "docs/references/business-web/redocly.yaml",
+      "bytes": 25,
+      "sha256": "8a230a4b80f148b0438bd5789edd7d94107b3788748ce463ec9b722cfe161251"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "scripts/contract-lib.mjs",
+      "destinationPath": "docs/references/business-web/scripts/contract-lib.mjs",
+      "bytes": 3256,
+      "sha256": "fd96ada82afefb8de7694048feb3ee9d6768748047ff50102d94ce517ac07359"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "scripts/contract.mjs",
+      "destinationPath": "docs/references/business-web/scripts/contract.mjs",
+      "bytes": 3283,
+      "sha256": "0671708d21e12f6f292614671ac7eeb29d2f3cc88adca7b9779b0a6bdd5d7ba9"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "scripts/contract.test.mjs",
+      "destinationPath": "docs/references/business-web/scripts/contract.test.mjs",
+      "bytes": 1911,
+      "sha256": "96a6c12180cc6a7fd330de7e91256f295275891bdb3b195074a47cc5aacec000"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "scripts/sync-contract.mjs",
+      "destinationPath": "docs/references/business-web/scripts/sync-contract.mjs",
+      "bytes": 4059,
+      "sha256": "9935e41860a0602f40117c22e303961218a63c8b5c4071d223ea651fc3a59931"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/app/query.test.ts",
+      "destinationPath": "docs/references/business-web/src/app/query.test.ts",
+      "bytes": 2335,
+      "sha256": "da55d48ea4a4e86c9bb14361c61380a6e952e85010428bfc34d575f5cc28c810"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/app/query.ts",
+      "destinationPath": "docs/references/business-web/src/app/query.ts",
+      "bytes": 3973,
+      "sha256": "2b7176a990df3f4375af27357b4827f8a6f0eedd13f9f3d76a845c106ff323e0"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/app/theme.css",
+      "destinationPath": "docs/references/business-web/src/app/theme.css",
+      "bytes": 32980,
+      "sha256": "e76989569c1366f23db74396f18c819170b47e5aa8804bcdb80974d874f9d840"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/main.ts",
+      "destinationPath": "docs/references/business-web/src/main.ts",
+      "bytes": 2437,
+      "sha256": "b5a1861f2a5e1be3f43b2a602d0a4d50698fe7e5c10ba5e0d4aa13aa615b03b1"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/mocks/browser.ts",
+      "destinationPath": "docs/references/business-web/src/mocks/browser.ts",
+      "bytes": 716,
+      "sha256": "743c2958bb14e5b656be4b0589b44dbfb1a7c5784cc467dcafadcb2056306c97"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/mocks/README.md",
+      "destinationPath": "docs/references/business-web/src/mocks/README.md",
+      "bytes": 3498,
+      "sha256": "00e748cf3d7d3bc73257edf111204e229247c50ec13b3d6ba51d6a7b9d2f3327"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/auth/LoginPage.vue",
+      "destinationPath": "docs/references/business-web/src/modules/auth/LoginPage.vue",
+      "bytes": 5239,
+      "sha256": "0e10193f632445e5dccb07cf7b002f92bd31e6d7c80e85a4418f73815e3a133f"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/auth/session.test.ts",
+      "destinationPath": "docs/references/business-web/src/modules/auth/session.test.ts",
+      "bytes": 6744,
+      "sha256": "cb493cccba1821dedabb633a989a732197282ae5fd62c1d0dbdb5a2af2c4a2cf"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/auth/session.ts",
+      "destinationPath": "docs/references/business-web/src/modules/auth/session.ts",
+      "bytes": 8373,
+      "sha256": "ad8ab43d8e1bb41bcb68bf33a39b658f637959f4aa9a3421b89cd66ac54f9dba"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/kitchen/CancelOrderDialog.vue",
+      "destinationPath": "docs/references/business-web/src/modules/kitchen/CancelOrderDialog.vue",
+      "bytes": 4088,
+      "sha256": "218ff214362fc7a752f821a498bb4887a21c90de0ef68f3599b58c5078e5e783"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/kitchen/commandState.test.ts",
+      "destinationPath": "docs/references/business-web/src/modules/kitchen/commandState.test.ts",
+      "bytes": 3001,
+      "sha256": "6e8fa9a96dcff41fbd77ee2b8e20d49d7e7db21ed8a94e29ad764daf795e6542"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/kitchen/commandState.ts",
+      "destinationPath": "docs/references/business-web/src/modules/kitchen/commandState.ts",
+      "bytes": 3352,
+      "sha256": "7798c3967d218ae7377e50ceb92f0ac0505cf4abf6addc4c5057ad8aeb46cabc"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/kitchen/useOrderActions.test.ts",
+      "destinationPath": "docs/references/business-web/src/modules/kitchen/useOrderActions.test.ts",
+      "bytes": 9806,
+      "sha256": "c5945d9a9a6309caa613a990ae2ddd58e711be9cac7c8ea333a77bdf9642df95"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/modules/kitchen/useOrderActions.ts",
+      "destinationPath": "docs/references/business-web/src/modules/kitchen/useOrderActions.ts",
+      "bytes": 7207,
+      "sha256": "aaa9d074a84c1697f31466cc742419ebaffd9fec6097f564262a906065366a14"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/api/client.ts",
+      "destinationPath": "docs/references/business-web/src/shared/api/client.ts",
+      "bytes": 6863,
+      "sha256": "54d41574264113074e6289e5f41db3cbe9366d083e1289f4a6b3d60514ad1578"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/api/contract.typecheck.ts",
+      "destinationPath": "docs/references/business-web/src/shared/api/contract.typecheck.ts",
+      "bytes": 1810,
+      "sha256": "5ad067b9f928f0885a14b7ddaa2cfcbf63d74a42329cf430ed2c6d204ee1a0dc"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/api/errors.ts",
+      "destinationPath": "docs/references/business-web/src/shared/api/errors.ts",
+      "bytes": 6021,
+      "sha256": "8b63b226a378cf6f39df0afc0b60154dcab867cfc848032c5d5ced44d38426ef"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/api/fixtures.test-support.ts",
+      "destinationPath": "docs/references/business-web/src/shared/api/fixtures.test-support.ts",
+      "bytes": 1729,
+      "sha256": "91bb7bcec6bfae290d4f24f2a2787d8952b16b364c57f55631ff58e80974096c"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/api/models.ts",
+      "destinationPath": "docs/references/business-web/src/shared/api/models.ts",
+      "bytes": 8269,
+      "sha256": "2f0b6f23131d03e40120df830f4b13add16614c5d8db74ee9d37e74f0ea5c728"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/api/operations.test.ts",
+      "destinationPath": "docs/references/business-web/src/shared/api/operations.test.ts",
+      "bytes": 7426,
+      "sha256": "f7ccd9e3f21c7e6bba28837e15c466a90e2a1affb31630662f0269ceb8804dc2"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/api/operations.ts",
+      "destinationPath": "docs/references/business-web/src/shared/api/operations.ts",
+      "bytes": 9905,
+      "sha256": "0fd383c599fad85f3ac4c18084b8e86407d71c07dc6107a00a35015e59d09914"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/lib/format.ts",
+      "destinationPath": "docs/references/business-web/src/shared/lib/format.ts",
+      "bytes": 1022,
+      "sha256": "c457121f23ae59dcf3ba297015da47ad6aec35d6d64ad8159a9820350aa04bbf"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/lib/orders.test.ts",
+      "destinationPath": "docs/references/business-web/src/shared/lib/orders.test.ts",
+      "bytes": 3649,
+      "sha256": "a2938580ef0ad1a130a997033babf4ef1125fca8f9a892e0185503082b1a99cb"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "src/shared/lib/orders.ts",
+      "destinationPath": "docs/references/business-web/src/shared/lib/orders.ts",
+      "bytes": 3549,
+      "sha256": "9f4f5783a49fe0f9d4ab9630c5bca19b0320042b44b42c3dbd970f37812ecce9"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "tsconfig.json",
+      "destinationPath": "docs/references/business-web/tsconfig.json",
+      "bytes": 501,
+      "sha256": "900754693880eb594052e6289186b8c98ff8c0a70396ddb9bc2c7e0c0096b5c1"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "vite.config.ts",
+      "destinationPath": "docs/references/business-web/vite.config.ts",
+      "bytes": 389,
+      "sha256": "3a762291317ce221cbca0a1f0cf220ea27444fea67f1901b7ba6b9269f1ffffe"
+    },
+    {
+      "repository": "shawarma-business-web",
+      "sourcePath": "vitest.config.ts",
+      "destinationPath": "docs/references/business-web/vitest.config.ts",
+      "bytes": 263,
+      "sha256": "175043b0e6abd244b1925f6f0043bd64db41f2903d66118e4d91f83a43202f0d"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "compose.app.yml",
+      "destinationPath": "docs/references/platform/compose.app.yml",
+      "bytes": 2037,
+      "sha256": "e88971076c48157c654bde68d6cfe8745a430ace2974b1099f92fcccefa2e4ca"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "compose.server.yaml",
+      "destinationPath": "docs/references/platform/compose.server.yaml",
+      "bytes": 2209,
+      "sha256": "aeb0d586751fb15a9a196f00f0694b73165a21f5e0f0536e29037179859d80ad"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/architecture/implementation_guide.md",
+      "destinationPath": "docs/references/platform/docs/architecture/implementation_guide.md",
+      "bytes": 31320,
+      "sha256": "e8427070463097ec0a78df095d94c62c9161c6d6d6ef250a4f90f35ddd3c2ecb"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/architecture/project_structure.md",
+      "destinationPath": "docs/references/platform/docs/architecture/project_structure.md",
+      "bytes": 10022,
+      "sha256": "e275ec606e6696803359dd8866dd6d507dd9f5b7e971d92eaa0699fbb4594dde"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/architecture/security.md",
+      "destinationPath": "docs/references/platform/docs/architecture/security.md",
+      "bytes": 12220,
+      "sha256": "1a9ab45b973d34e21f47eb4cd6cf9a8aa79babaef1278d195e72e5366f0d2c14"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/db/database_specification.md",
+      "destinationPath": "docs/references/platform/docs/db/database_specification.md",
+      "bytes": 54043,
+      "sha256": "f3aa808dceba969cddf4f3958b4034f948d4eaaf81d4cdc4cbe5260b0f0c11b7"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/diagrams/c4_architecture.md",
+      "destinationPath": "docs/references/platform/docs/diagrams/c4_architecture.md",
+      "bytes": 2046,
+      "sha256": "7360095712d7401a55c3b217bd8bed65e7ba6aa773c9482dadb0a76c273d433b"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/diagrams/cancelled_diagram.md",
+      "destinationPath": "docs/references/platform/docs/diagrams/cancelled_diagram.md",
+      "bytes": 2240,
+      "sha256": "a730a4c79dc4f8991b90b656a88327190be571f24404a575049cec865e53d7bc"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/diagrams/order_sequence.md",
+      "destinationPath": "docs/references/platform/docs/diagrams/order_sequence.md",
+      "bytes": 3425,
+      "sha256": "8e654cf89ed2283213235a0f02125d1e653bd2e118a09ec7fc73a1eb898012a2"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/operations/README.md",
+      "destinationPath": "docs/references/platform/docs/operations/README.md",
+      "bytes": 6834,
+      "sha256": "35610b9bcb454ff225811dd00b982d90d5c55706ac609ab65e86b5cabc1a82d5"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/qa/Smoke-чек-листы.md",
+      "destinationPath": "docs/references/platform/docs/qa/Smoke-чек-листы.md",
+      "bytes": 1059,
+      "sha256": "3985733f22d21a56e7546bf3770e0194847222b6da3515df4214494e9bc960d0"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/qa/test_cases_com2.md",
+      "destinationPath": "docs/references/platform/docs/qa/test_cases_com2.md",
+      "bytes": 13496,
+      "sha256": "f349d52e202dbe96bb71b624cde589243940ae878eb40623d4447d6eb252e9a0"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/qa/testing_plan_mvp_com2.md",
+      "destinationPath": "docs/references/platform/docs/qa/testing_plan_mvp_com2.md",
+      "bytes": 12347,
+      "sha256": "a78457c0be6312ad177bd6cb57ef471da25549a9eadc6207c2f89a55e93aeb7d"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/qa/План тестрования.md",
+      "destinationPath": "docs/references/platform/docs/qa/План тестрования.md",
+      "bytes": 7292,
+      "sha256": "407e7b8ca3d0add106dd2398be3e53a58ed2987ad2f710af1945086ce52c105d"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/qa/Тест-кейсы.md",
+      "destinationPath": "docs/references/platform/docs/qa/Тест-кейсы.md",
+      "bytes": 3082,
+      "sha256": "1d8316b16a6fa636bb3e9c764d1e5cb60b238cbae85c118c65718afc325ead17"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/qa/Шаблон баг-репорта.md",
+      "destinationPath": "docs/references/platform/docs/qa/Шаблон баг-репорта.md",
+      "bytes": 703,
+      "sha256": "77cfe1fad0f46a186bbb39827da1f25c0ad4604a7066c70042e6ced525b56a2e"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/requirements/business/requirements_and_scenarios.md",
+      "destinationPath": "docs/references/platform/docs/requirements/business/requirements_and_scenarios.md",
+      "bytes": 26177,
+      "sha256": "c065560208bdbd1305491e3ff0fbfa71b620537630efbb13804a60fb88709de5"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/requirements/client/requirements_and_scenarios.md",
+      "destinationPath": "docs/references/platform/docs/requirements/client/requirements_and_scenarios.md",
+      "bytes": 26112,
+      "sha256": "72a4d195f3a0dc61f62bf416045aaaa7f59ce3359c66ced6256e3bcc2b922672"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/requirements/client/roles.md",
+      "destinationPath": "docs/references/platform/docs/requirements/client/roles.md",
+      "bytes": 1643,
+      "sha256": "16026838d89a1bd8450b664e5fbd1ecfdc008526c9152f0f5e8555d757ea688f"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/requirements/README.md",
+      "destinationPath": "docs/references/platform/docs/requirements/README.md",
+      "bytes": 623,
+      "sha256": "f31f8f3e8dfd670a703c3853106f1f6761c2262121b1552953c971f8a3b5588a"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "docs/requirements/shared/platform_specification.md",
+      "destinationPath": "docs/references/platform/docs/requirements/shared/platform_specification.md",
+      "bytes": 24584,
+      "sha256": "f3fe41ed013155d85c50b8b7b4b48c86011646dfcf0d7bad770ea443749343ea"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "infra/proxy/Caddyfile",
+      "destinationPath": "docs/references/platform/infra/proxy/Caddyfile",
+      "bytes": 1357,
+      "sha256": "f9e1b4762b44da0ad35455b5cce3fd0c0ca767e88f626f83dc82e852be9a1adb"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "README.md",
+      "destinationPath": "docs/references/platform/README.md",
+      "bytes": 18782,
+      "sha256": "d19f6d49a7b1db46d19198d70e8f293b7b353ff92682ebd5d04088c9a423af34"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "src/main/resources/application-dev.properties",
+      "destinationPath": "docs/references/platform/src/main/resources/application-dev.properties",
+      "bytes": 31,
+      "sha256": "348e952cb7fadc9b632146de2ce7d1ef5d7f998a956402c600dcf7700eb49578"
+    },
+    {
+      "repository": "shawarma-platform",
+      "sourcePath": "src/main/resources/application.properties",
+      "destinationPath": "docs/references/platform/src/main/resources/application.properties",
+      "bytes": 2070,
+      "sha256": "20aaf77ce0f94f1bc60880da8d075651e4b54b8fbe96b4883571d644304739eb"
+    }
+  ],
+  "authoredFiles": [
+    "README.md",
+    ".gitattributes",
+    "docs/README.md",
+    "docs/source-lock.json",
+    "docs/design-guidelines.md",
+    "docs/backend-integration-notes.md",
+    "docs/business-web-notes.md",
+    "docs/client-context-notes.md",
+    "docs/references/platform/docs/api/README.md",
+    "docs/references/business-web/REFERENCE.md",
+    "docs/references/business-web/import-map.json",
+    "docs/design-reference.svg",
+    "docs/design-reference.png",
+    "docs/implementation-plan.md",
+    "docs/backend-release-tasks.md",
+    "docs/integration-status.md",
+    "docs/progress.md",
+    "docs/verification.json"
+  ],
+  "backendRecheck": {
+    "checkedOn": "2026-11-18",
+    "previousBranch": "main",
+    "previousCommit": "6ced178e9e778c160c7edbd27f297fe81a9046b3",
+    "branch": "develop",
+    "commit": "41361b75c7cb878b5a75ba25819c8a3fcdd2e7a6",
+    "comparedBackendFiles": 30,
+    "changedBackendReferenceFiles": 0,
+    "orderOperationsPresent": 4,
+    "method": "source-code-and-existing-test-review",
+    "testsRun": false,
+    "httpServerChecked": false
+  },
+  "clientDesignGuideline": {
+    "version": "2.0",
+    "adaptedOn": "2026-11-18",
+    "path": "docs/design-guidelines.md",
+    "sourceGuideline": "docs/references/business-web/docs/design-guidelines.md",
+    "visualReference": "docs/design-reference.svg",
+    "preview": "docs/design-reference.png",
+    "artifactKind": "design-document-and-static-reference",
+    "applicationImplemented": true
+  },
+  "implementationPlan": {
+    "version": "1.2",
+    "createdOn": "2026-11-18",
+    "auditedOn": "2026-11-18",
+    "path": "docs/implementation-plan.md",
+    "basedOnDesignVersion": "2.0",
+    "backendCommit": "41361b75c7cb878b5a75ba25819c8a3fcdd2e7a6",
+    "artifactKind": "implementation-plan",
+    "auditMethod": "plan-cross-check-with-api-source-and-delivery-criteria",
+    "applicationImplemented": true
+  },
+  "authoredFilesScope": "documentation-and-import-metadata",
+  "implementation": {
+    "completedOn": "2026-11-18",
+    "framework": "Vue 3 + TypeScript + Vite",
+    "status": "frontend-implemented-and-locally-verified",
+    "releaseAccepted": false,
+    "progress": "docs/progress.md",
+    "verification": "docs/verification.json",
+    "integration": "docs/integration-status.md",
+    "backendReleaseTasks": "docs/backend-release-tasks.md"
+  }
+}

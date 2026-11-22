@@ -1,0 +1,388 @@
+{
+  "schemaVersion": 1,
+  "checkedOn": "2026-11-18T16:47:52.980Z",
+  "scope": "local-frontend-and-isolated-backend-verification",
+  "framework": "Vue 3 + TypeScript + Vite",
+  "backendCommit": "41361b75c7cb878b5a75ba25819c8a3fcdd2e7a6",
+  "originals": {
+    "files": 98,
+    "bytesAndSha256Match": true
+  },
+  "contract": {
+    "generatedTypesMatch": true,
+    "lintErrors": 0,
+    "upstreamLintWarnings": 10
+  },
+  "staticChecks": {
+    "typecheck": "passed",
+    "eslint": "passed",
+    "viteBuild": "passed",
+    "dockerBuildAndHealth": "passed"
+  },
+  "vitest": {
+    "passed": 32,
+    "core": 24,
+    "ui": 8
+  },
+  "browser": {
+    "projects": [
+      "Chromium desktop",
+      "Chromium mobile",
+      "WebKit"
+    ],
+    "totalCases": 42,
+    "passed": 42,
+    "method": "39 passed in full run; 3 keyboard-focus cases passed after targeted fix",
+    "fixtureApi": true,
+    "remoteCiRun": false
+  },
+  "realApi": {
+    "passed": true,
+    "origin": "http://127.0.0.1:18080",
+    "requests": 30,
+    "clientOperations": 14,
+    "kitchenTransitions": [
+      "COOKING",
+      "READY",
+      "COMPLETED"
+    ],
+    "finishedAt": "2026-11-18T16:13:13.660Z"
+  },
+  "realBrowser": {
+    "passed": true,
+    "checkedOn": "2026-11-18",
+    "origin": "http://127.0.0.1:18081",
+    "device": "Playwright Pixel 7 emulation",
+    "fixtureApi": false,
+    "steps": [
+      "registration",
+      "explicit add",
+      "checkout",
+      "reload",
+      "READY",
+      "COMPLETED",
+      "second checkout",
+      "CANCELLED with reason/comment/time",
+      "reload cancelled",
+      "latest without duplicate"
+    ]
+  },
+  "productionProxy": {
+    "startedAt": "2026-11-18T16:45:54.314Z",
+    "origin": "http://127.0.0.1:18081",
+    "checks": [
+      {
+        "route": "/",
+        "status": 200,
+        "contentType": "text/html",
+        "cacheControl": "no-cache",
+        "encoding": null
+      },
+      {
+        "route": "/index.html",
+        "status": 200,
+        "contentType": "text/html",
+        "cacheControl": "no-cache",
+        "encoding": null
+      },
+      {
+        "route": "/places/1",
+        "status": 200,
+        "contentType": "text/html",
+        "cacheControl": "no-cache",
+        "encoding": null
+      },
+      {
+        "route": "/cart",
+        "status": 200,
+        "contentType": "text/html",
+        "cacheControl": "no-cache",
+        "encoding": null
+      },
+      {
+        "route": "/orders/3",
+        "status": 200,
+        "contentType": "text/html",
+        "cacheControl": "no-cache",
+        "encoding": null
+      },
+      {
+        "route": "/assets/index-D0VGe3_3.js",
+        "status": 200,
+        "contentType": "application/javascript",
+        "cacheControl": "public, max-age=31536000, immutable",
+        "encoding": "gzip"
+      },
+      {
+        "route": "/assets/index-CW2SARVg.css",
+        "status": 200,
+        "contentType": "text/css",
+        "cacheControl": "public, max-age=31536000, immutable",
+        "encoding": "gzip"
+      },
+      {
+        "route": "/assets/non-existing-bundle.js",
+        "status": 404,
+        "contentType": "text/html",
+        "cacheControl": null,
+        "encoding": null
+      },
+      {
+        "route": "/assets/non-existing-style.css",
+        "status": 404,
+        "contentType": "text/html",
+        "cacheControl": null,
+        "encoding": null
+      },
+      {
+        "route": "/non-existing.js",
+        "status": 404,
+        "contentType": "text/html",
+        "cacheControl": null,
+        "encoding": null
+      },
+      {
+        "route": "/api/v1/non-existing",
+        "status": 401,
+        "contentType": "application/json",
+        "cacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+        "encoding": null
+      }
+    ],
+    "passed": true,
+    "finishedAt": "2026-11-18T16:45:54.487Z",
+    "credentialsIncluded": false
+  },
+  "performance": {
+    "measuredOn": "2026-11-18T16:43:32.614Z",
+    "kind": "production-lab-with-fixture-api",
+    "baseUrl": "http://127.0.0.1:18081",
+    "browser": "158.0.8127.18",
+    "node": "v24.22.3",
+    "machine": {
+      "platform": "win32",
+      "arch": "x64",
+      "cpu": "Intel(R) Core(TM) i5-10300H CPU @ 2.50GHz",
+      "logicalCpus": 8,
+      "memoryGiB": 16
+    },
+    "profile": {
+      "width": 360,
+      "height": 800,
+      "cpuSlowdown": 4,
+      "downloadBitsPerSecond": 1600000,
+      "latencyMs": 150,
+      "coldRuns": 3,
+      "cacheDisabled": true
+    },
+    "budgets": {
+      "medianLcpMs": 2500,
+      "maxClsPerRun": 0.1,
+      "maxInteractionResponseMs": 200
+    },
+    "routes": [
+      {
+        "path": "/",
+        "runs": [
+          {
+            "lcpMs": 1752,
+            "cls": 0.00036962246365017365,
+            "lcpElement": "P."
+          },
+          {
+            "lcpMs": 1536,
+            "cls": 0.00036962246365017365,
+            "lcpElement": "P."
+          },
+          {
+            "lcpMs": 1568,
+            "cls": 0.00036962246365017365,
+            "lcpElement": "P."
+          }
+        ],
+        "medianLcpMs": 1568,
+        "passed": true
+      },
+      {
+        "path": "/places/1",
+        "runs": [
+          {
+            "lcpMs": 2080,
+            "cls": 0.0004158002387152778,
+            "lcpElement": "P.menu-card__description"
+          },
+          {
+            "lcpMs": 2056,
+            "cls": 0.0004158002387152778,
+            "lcpElement": "P.menu-card__description"
+          },
+          {
+            "lcpMs": 2176,
+            "cls": 0.0004158002387152778,
+            "lcpElement": "P.menu-card__description"
+          }
+        ],
+        "medianLcpMs": 2080,
+        "passed": true
+      }
+    ],
+    "responsiveness": {
+      "kind": "lab-click-to-frame-after-verified-dom-update",
+      "method": "Capture-phase performance.now() to requestAnimationFrame after the expected Vue DOM and focus state; checkout responses are held until the visible busy state is measured.",
+      "fieldInpMeasured": false,
+      "budgetMs": 200,
+      "profile": {
+        "width": 360,
+        "height": 800,
+        "cpuSlowdown": 4,
+        "downloadBitsPerSecond": 1600000,
+        "latencyMs": 150,
+        "runs": 3
+      },
+      "runs": [
+        {
+          "run": 1,
+          "samples": [
+            {
+              "action": "modifier-selection",
+              "clickToFrameMs": 27.3,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "quantity-change",
+              "clickToFrameMs": 27.6,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "clear-dialog-open",
+              "clickToFrameMs": 56.6,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "checkout-start",
+              "clickToFrameMs": 19.2,
+              "domVerified": true,
+              "passed": true,
+              "beforeFixtureResponse": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "run": 2,
+          "samples": [
+            {
+              "action": "modifier-selection",
+              "clickToFrameMs": 24.4,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "quantity-change",
+              "clickToFrameMs": 20.8,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "clear-dialog-open",
+              "clickToFrameMs": 34.4,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "checkout-start",
+              "clickToFrameMs": 24.5,
+              "domVerified": true,
+              "passed": true,
+              "beforeFixtureResponse": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "run": 3,
+          "samples": [
+            {
+              "action": "modifier-selection",
+              "clickToFrameMs": 24,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "quantity-change",
+              "clickToFrameMs": 18.6,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "clear-dialog-open",
+              "clickToFrameMs": 29.7,
+              "domVerified": true,
+              "passed": true
+            },
+            {
+              "action": "checkout-start",
+              "clickToFrameMs": 20.7,
+              "domVerified": true,
+              "passed": true,
+              "beforeFixtureResponse": true
+            }
+          ],
+          "passed": true
+        }
+      ],
+      "actions": [
+        {
+          "action": "modifier-selection",
+          "completedRuns": 3,
+          "medianMs": 24.4,
+          "maxMs": 27.3,
+          "passed": true
+        },
+        {
+          "action": "quantity-change",
+          "completedRuns": 3,
+          "medianMs": 20.8,
+          "maxMs": 27.6,
+          "passed": true
+        },
+        {
+          "action": "clear-dialog-open",
+          "completedRuns": 3,
+          "medianMs": 34.4,
+          "maxMs": 56.6,
+          "passed": true
+        },
+        {
+          "action": "checkout-start",
+          "completedRuns": 3,
+          "medianMs": 20.7,
+          "maxMs": 24.5,
+          "passed": true
+        }
+      ],
+      "passed": true
+    },
+    "mainJavaScript": {
+      "bytesKb": 294.6,
+      "gzipKb": 97.85
+    },
+    "fieldInpMeasured": false
+  },
+  "npmRuntimeAudit": {
+    "vulnerabilities": 0,
+    "command": "npm audit --omit=dev",
+    "devDependenciesIncluded": false
+  },
+  "releaseAccepted": false,
+  "outstanding": [
+    "server idempotency/attempt lookup",
+    "controlled backend Clock and failure injection",
+    "atomic snapshot/price decision",
+    "3-5 real users and real phones/screenreader",
+    "published HTTPS deployment and A/B/rollback acceptance"
+  ]
+}

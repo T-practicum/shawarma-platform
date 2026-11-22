@@ -1,0 +1,6 @@
+src/shared/api/generated/
+public/mockServiceWorker.js
+contracts/upstream/
+node_modules/
+dist/
+package-lock.json

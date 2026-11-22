@@ -1,0 +1,62 @@
+{
+  "name": "shawarma-business-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "dev:demo": "vite --mode demo --host 127.0.0.1",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "vue-tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write src tests scripts *.{json,ts,js,html}",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "api:lint": "node scripts/contract.mjs lint",
+    "api:generate": "node scripts/contract.mjs generate",
+    "api:check": "node scripts/contract.mjs check",
+    "api:test": "node --test scripts/contract.test.mjs",
+    "api:sync": "node scripts/sync-contract.mjs"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@lucide/vue": "1.71.0",
+    "@tanstack/vue-query": "5.107.1",
+    "openapi-fetch": "0.17.0",
+    "pinia": "3.0.4",
+    "primevue": "4.5.5",
+    "vee-validate": "4.15.1",
+    "vue": "3.5.45",
+    "vue-router": "4.6.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.65.0",
+    "@redocly/cli": "2.77.0",
+    "@types/node": "24.19.2",
+    "@vitejs/plugin-vue": "6.0.10",
+    "@vue/test-utils": "2.5.1",
+    "eslint": "9.39.5",
+    "eslint-plugin-vue": "10.12.1",
+    "globals": "16.5.0",
+    "jsdom": "26.1.0",
+    "msw": "2.15.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.9.10",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.2",
+    "vite": "7.3.8",
+    "vitest": "5.1.0",
+    "vue-tsc": "3.3.14"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
+  }
+}

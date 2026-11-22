@@ -1,50 +1,121 @@
+name: shawarma-platform
+
+# Оба режима используют один Caddyfile и хранят состояние в тех же томах.
+x-caddy: &caddy
+  # Конфиг входит в образ: его изменение приведёт к обновлению контейнера в CD.
+  build: ./infra/proxy
+  restart: unless-stopped
+  volumes:
+    - caddy_data:/data
+    - caddy_config:/config
+
 services:
-  app:
+  db:
+    image: postgres:17-alpine
+    # обновляем в пределах версии
+    pull_policy: always
+    # Docker перезапустит завершившийся процесс, но сохранит ручную остановку.
+    restart: unless-stopped
     environment:
+      POSTGRES_DB: ${DB_NAME:-shawarma}
+      POSTGRES_USER: ${DB_USER:-shawarma}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+  app:
+    build: .
+    # Docker перезапустит завершившийся процесс, но сохранит ручную остановку.
+    restart: unless-stopped
+    environment:
+      # db — имя сервиса во внутренней сети; localhost указывал бы на сам app.
+      DB_HOST: db
       # Spring строит внешние ссылки Swagger с HTTPS и портом из заголовков Caddy.
       SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-shawarma}
+      DB_USER: ${DB_USER:-shawarma}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    # При запуске ждём готовности PostgreSQL, а не только старта её процесса.
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # curl завершится с ошибкой при HTTP 503 или ожидании ответа дольше 3 секунд.
+      test: ["CMD", "curl", "--fail", "--max-time", "3", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+
+  admin:
+    # Собираем админку из того же коммита, что и бэкенд.
+    build: ./frontend/admin
+    restart: unless-stopped
+
+  client:
+    build: ./frontend/client
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: app:8080
+    depends_on:
+      app:
+        condition: service_healthy
 
   caddy:
-    # Конфиг входит в образ: его изменение приведёт к обновлению контейнера в CD.
-    build: ./infra/proxy
-    restart: unless-stopped
+    <<: *caddy
+    profiles: [server]
     ports:
-      # HTTP нужен для ACME; HTTPS стенда занят другим сервисом, поэтому Caddy слушает 8443 !!!!
+      # HTTP нужен для ACME; HTTPS доступен на стандартном порту 443.
       - "80:80"
-      - "8443:8443"
+      - "443:443"
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
       # Понадобится после включения закомментированного блока Grafana.
       GRAFANA_DOMAIN: ${GRAFANA_DOMAIN:-grafana-shawarma.mooo.com}
-    volumes:
-      # Сертификаты и ACME-аккаунт должны переживать обновления контейнера.
-      - caddy_data:/data
-      - caddy_config:/config
 
-  # Включить после подготовки образа админки со сборкой Vite base=/admin/.
-  # Образ должен отдавать dist из / и возвращать index.html для SPA-маршрутов.
-  # admin:
-  #   image: ${ADMIN_IMAGE:?Set ADMIN_IMAGE}
-  #   restart: unless-stopped
+  caddy-local:
+    <<: *caddy
+    profiles: [local]
+    ports:
+      - "127.0.0.1:8088:8088"
+    environment:
+      SITE_DOMAIN: 127.0.0.1
+      ACME_EMAIL: local@example.invalid
+      SITE_SCHEME: http
+      SITE_PORT: "8088"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8088/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
 
   # Включить вместе с маршрутом Grafana в Caddyfile и томом ниже.
   # grafana:
   #   image: ${GRAFANA_IMAGE:?Set GRAFANA_IMAGE}
   #   restart: unless-stopped
   #   environment:
-  #     GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}:8443/
+  #     GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}/
   #     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
   #     GF_USERS_ALLOW_SIGN_UP: "false"
   #   volumes:
   #     - grafana_data:/var/lib/grafana
 
-  # Включить после появления образа клиентского сайта, слушающего порт 80.
-  # client:
-  #   image: ${CLIENT_IMAGE:?Set CLIENT_IMAGE}
-  #   restart: unless-stopped
-
 volumes:
+  postgres_data:
   caddy_data:
   caddy_config:
   # grafana_data:

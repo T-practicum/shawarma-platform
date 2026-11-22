@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowLeft, Eye, EyeOff, ShoppingBag, LoaderCircle, ShieldCheck } from '@lucide/vue'
+import { api, ApiError, errorMessage } from '@/shared/api/client'
+import { safeReturnPath } from '@/shared/lib/navigation'
+import { useSessionStore } from '@/modules/auth/session'
+import { useDraftStore } from '@/modules/catalog/draft'
+const route = useRoute()
+const router = useRouter()
+const session = useSessionStore()
+const draft = useDraftStore()
+const register = computed(() => route.path === '/register')
+const returnTo = computed(() => safeReturnPath(route.query.returnTo, draft.placeId && draft.itemId ? `/places/${draft.placeId}/items/${draft.itemId}` : '/'))
+const name = ref('')
+const phone = ref(typeof route.query.phone === 'string' ? route.query.phone : '')
+const password = ref('')
+const showPassword = ref(false)
+const busy = ref(false)
+const stage = ref<'register' | 'login'>('login')
+const error = ref('')
+const accountCreatedNotice = computed(() => error.value.startsWith('Аккаунт создан.'))
+const suggestLogin = ref(false)
+const touched = reactive({ name: false, phone: false, password: false })
+const form = ref<HTMLFormElement>()
+let controller: AbortController | undefined
+function normalizePhone(value: string) {
+  if (/[^\d+\s()-]/.test(value)) return ''
+  let digits = value.replace(/\D/g, '')
+  if (digits.length === 10) digits = `7${digits}`
+  if (digits.length === 11 && digits.startsWith('8')) digits = `7${digits.slice(1)}`
+  return `+${digits}`
+}
+function passwordError() {
+  const points = [...password.value]
+  if (points.some(value => value.length === 1 && value.charCodeAt(0) >= 0xd800 && value.charCodeAt(0) <= 0xdfff)) return 'Пароль содержит некорректный символ. Введите его заново.'
+  if (points.length === 0) return 'Введите пароль'
+  if (register.value && points.length < 8) return 'Пароль должен содержать не меньше 8 символов'
+  if (points.length > 64) return 'Пароль должен содержать не больше 64 символов'
+  return ''
+}
+const errors = computed(() => ({
+  name: register.value && (name.value.trim().length < 2 || name.value.trim().length > 100) ? 'Имя — от 2 до 100 символов' : '',
+  phone: /^\+7\d{10}$/.test(normalizePhone(phone.value)) ? '' : 'Введите телефон в формате +7 999 123-45-67',
+  password: passwordError(),
+}))
+const switchQuery = computed(() => ({ returnTo: returnTo.value, ...(phone.value ? { phone: phone.value } : {}) }))
+watch(() => route.path, () => { error.value = ''; suggestLogin.value = false; touched.name = false; touched.phone = false; touched.password = false })
+watch(() => route.query.phone, (value) => { if (typeof value === 'string') phone.value = value })
+onMounted(() => { if (session.isAuthenticated) void router.replace(returnTo.value) })
+onBeforeUnmount(() => { controller?.abort(); password.value = '' })
+async function submit() {
+  if (busy.value) return
+  touched.name = true; touched.phone = true; touched.password = true
+  error.value = ''; suggestLogin.value = false
+  if (errors.value.name || errors.value.phone || errors.value.password) {
+    await nextTick(); form.value?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); return
+  }
+  busy.value = true
+  controller = new AbortController()
+  const generation = session.generation
+  let accountCreated = false
+  try {
+    const credentials = { phone: normalizePhone(phone.value), password: password.value }
+    if (register.value) {
+      stage.value = 'register'
+      await api.register({ name: name.value.trim(), ...credentials }, controller.signal)
+      accountCreated = true
+    }
+    if (session.generation !== generation) return
+    stage.value = 'login'
+    const token = await api.login(credentials, controller.signal)
+    if (session.generation !== generation) return
+    session.login(token)
+    password.value = ''
+    // Adding the selected dish remains an explicit action after the return.
+    await router.replace(returnTo.value)
+  } catch (caught) {
+    if (session.generation !== generation) return
+    if (accountCreated) {
+      password.value = ''
+      await router.replace({ path: '/login', query: { ...switchQuery.value, registered: '1' } })
+      error.value = 'Аккаунт создан. Войдите, чтобы продолжить.'
+    } else {
+      error.value = errorMessage(caught)
+      if (register.value && caught instanceof ApiError && caught.code === 'PHONE_ALREADY_REGISTERED') suggestLogin.value = true
+      else if (register.value && caught instanceof ApiError && caught.outcomeUnknown) {
+        error.value = 'Ответ не пришёл. Аккаунт мог быть создан. Попробуйте войти с этим телефоном.'
+        suggestLogin.value = true
+      }
+    }
+  } finally { busy.value = false }
+}
+</script>
+
+<template>
+  <main id="main-content" class="auth-page">
+    <RouterLink :to="returnTo" class="back-link"><ArrowLeft :size="18" aria-hidden="true" />Вернуться к выбору</RouterLink>
+    <div class="auth-layout">
+      <aside class="auth-context"><span class="auth-context__symbol"><ShoppingBag :size="36" aria-hidden="true" /></span><h2>Ваш заказ — в ваших руках</h2><p>Выберите блюда, заберите в удобной точке и оплатите на кассе.</p><p v-if="draft.itemId">Выбранное блюдо и опции сохранены. После входа вернёмся к ним.</p><div class="row small muted"><ShieldCheck :size="20" aria-hidden="true" />Ваши заказы доступны только вам</div></aside>
+      <section class="surface auth-card">
+        <div class="auth-card__heading"><h1>{{ register ? 'Создайте аккаунт' : 'Войдите, чтобы продолжить заказ' }}</h1><p class="small muted">{{ register ? 'Имя поможет выдать ваш заказ на кассе.' : 'Заказы и корзина будут под рукой.' }}</p></div>
+        <div v-if="route.query.registered === '1' && !error" class="notice notice--success" role="status">Аккаунт создан. Войдите, чтобы продолжить.</div>
+        <div v-if="error" class="notice" :class="accountCreatedNotice ? 'notice--success' : 'notice--error'" role="alert"><div class="notice__copy"><p>{{ error }}</p><RouterLink v-if="suggestLogin" :to="{ path: '/login', query: switchQuery }" class="text-link">Войти с этим телефоном</RouterLink></div></div>
+        <form ref="form" class="auth-form" novalidate @submit.prevent="submit">
+          <div v-if="register" class="form-field"><label for="customer-name">Имя</label><input id="customer-name" v-model="name" name="name" autocomplete="given-name" :disabled="busy" :aria-invalid="touched.name && !!errors.name" :aria-describedby="touched.name && errors.name ? 'name-error' : undefined" @blur="touched.name = true" /><p v-if="touched.name && errors.name" id="name-error" class="field-error">{{ errors.name }}</p></div>
+          <div class="form-field"><label for="customer-phone">Телефон</label><input id="customer-phone" v-model="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" :disabled="busy" :aria-invalid="touched.phone && !!errors.phone" :aria-describedby="touched.phone && errors.phone ? 'phone-error' : undefined" @blur="touched.phone = true" /><p v-if="touched.phone && errors.phone" id="phone-error" class="field-error">{{ errors.phone }}</p></div>
+          <div class="form-field"><label for="customer-password">Пароль</label><div class="password-field"><input id="customer-password" v-model="password" name="password" :type="showPassword ? 'text' : 'password'" :autocomplete="register ? 'new-password' : 'current-password'" :disabled="busy" :aria-invalid="touched.password && !!errors.password" :aria-describedby="touched.password && errors.password ? 'password-error' : register ? 'password-hint' : undefined" @blur="touched.password = true" /><button type="button" class="icon-button" :aria-label="showPassword ? 'Скрыть пароль' : 'Показать пароль'" :aria-pressed="showPassword" :disabled="busy" @click="showPassword = !showPassword"><EyeOff v-if="showPassword" :size="20" aria-hidden="true" /><Eye v-else :size="20" aria-hidden="true" /></button></div><p v-if="touched.password && errors.password" id="password-error" class="field-error">{{ errors.password }}</p><p v-else-if="register" id="password-hint" class="field-hint">От 8 до 64 символов</p></div>
+          <div class="auth-form__footer"><button type="submit" class="button button--primary button--full" :disabled="busy"><LoaderCircle v-if="busy" class="spin" :size="20" aria-hidden="true" />{{ busy ? stage === 'register' ? 'Создаём аккаунт…' : 'Входим…' : register ? 'Создать аккаунт' : 'Войти' }}</button><p v-if="draft.itemId" class="field-hint">Выбранное блюдо сохранено. После входа вы сможете проверить и добавить его.</p></div>
+        </form>
+        <p class="auth-switch">{{ register ? 'Уже есть аккаунт?' : 'Впервые здесь?' }}<RouterLink :to="{ path: register ? '/login' : '/register', query: switchQuery }" class="text-link">{{ register ? 'Войти' : 'Создать аккаунт' }}</RouterLink></p>
+      </section>
+    </div>
+  </main>
+</template>

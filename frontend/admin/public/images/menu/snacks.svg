@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Закуски — условное изображение категории</title>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#FFF4CC"/>
+  <g stroke="#242528" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m35 63-5-31 11-2 6 35" fill="#FFD54A"/>
+    <path d="M48 64V22h12v42" fill="#FFD54A"/>
+    <path d="M64 64V30h12v34" fill="#FFD54A"/>
+    <path d="m80 65 5-42 12 2-5 38" fill="#FFD54A"/>
+    <path d="M31 59c9 0 12 8 33 8s24-8 33-8l-10 41a5 5 0 0 1-5 4H46a5 5 0 0 1-5-4Z" fill="#FFFFFF"/>
+    <path d="M49 80h30l-4 13H53Z" fill="#FFD54A" stroke="none"/>
+  </g>
+</svg>
