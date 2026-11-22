@@ -32,6 +32,7 @@ jobs:
           COMPOSE_ENV_FILES: ${{ vars.DEPLOY_ENV_FILE }}
           COMPOSE_FILE: compose.server.yaml
           COMPOSE_PROFILES: server
+          SPRING_PROFILES_ACTIVE: prod
         run: |
           # Не допускаем запуск с локальным .env при пропущенной настройке сервера.
           if [[ ! -r "$COMPOSE_ENV_FILES" ]]; then
