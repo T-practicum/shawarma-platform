@@ -1,0 +1,208 @@
+import { z } from 'zod'
+import type { components as BusinessComponents } from './generated/business'
+import type { components as ClientComponents } from './generated/client'
+
+export type KitchenOrder = BusinessComponents['schemas']['KitchenOrder']
+export type Place = ClientComponents['schemas']['Place']
+export type TokenResponse = BusinessComponents['schemas']['TokenResponse']
+export type Employee = BusinessComponents['schemas']['EmployeeDTO']
+export type EmployeeCreate = BusinessComponents['schemas']['EmployeeCreateRequest']
+export type EmployeeUpdate = BusinessComponents['schemas']['EmployeeUpdateRequest']
+export type ManagedPlace = BusinessComponents['schemas']['ManagedPlaceResponse']
+export type PlaceScheduleUpdate = BusinessComponents['schemas']['PlaceScheduleUpdateRequest']
+export type PlaceStatusResponse = BusinessComponents['schemas']['PlaceStatusResponse']
+export type PlacePause = BusinessComponents['schemas']['PlacePauseRequest']
+export type OrderStatus = KitchenOrder['status']
+export type CancellationReason = NonNullable<KitchenOrder['cancellation_reason']>
+export type OrderStatusCommand =
+  | {
+      status: 'COOKING' | 'READY' | 'COMPLETED'
+      cancellation_reason?: never
+      cancellation_comment?: never
+    }
+  | {
+      status: 'CANCELLED'
+      cancellation_reason: CancellationReason
+      cancellation_comment?: string | null
+    }
+
+export const safeIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+const dateTimeSchema = z.string().datetime({ offset: true })
+const moneySchema = z.number().finite().min(0).max(99999999.99)
+const textSchema = z.string().refine((value) => value.trim().length > 0)
+export const cancellationReasonSchema = z.enum([
+  'OUT_OF_STOCK',
+  'KITCHEN_OVERLOADED',
+  'TECHNICAL_FAILURE',
+  'CLIENT_CANCELLED',
+  'CLIENT_NO_SHOW',
+])
+
+// Validate the fields used by the interface before enabling commands. DTO types
+// remain generated from OpenAPI; these are checks at the untrusted JSON boundary.
+export const kitchenOrderSchema = z
+  .object({
+    order_id: safeIdSchema,
+    place_id: safeIdSchema,
+    created_at: dateTimeSchema,
+    cooking_started_at: dateTimeSchema.nullable(),
+    ready_at: dateTimeSchema.nullable(),
+    completed_at: dateTimeSchema.nullable(),
+    cancelled_at: dateTimeSchema.nullable(),
+    cancellation_reason: cancellationReasonSchema.nullable(),
+    cancellation_comment: z.string().nullable(),
+    status: z.enum(['CREATED', 'ACCEPTED', 'COOKING', 'READY', 'COMPLETED', 'CANCELLED']),
+    order_type: z.literal('PICKUP'),
+    customer_name: textSchema,
+    total_amount: moneySchema.positive(),
+    items: z
+      .array(
+        z.object({
+          menu_item_id: safeIdSchema.nullable().optional(),
+          dish_name: textSchema,
+          base_price: moneySchema.min(1),
+          quantity: z.number().int().min(1).max(2147483647),
+          subtotal: moneySchema,
+          modifiers_snapshot: z
+            .array(
+              z
+                .object({
+                  type: z.enum(['ADDON', 'EXCLUSION']),
+                  name: textSchema,
+                  price: moneySchema,
+                })
+                .refine((modifier) => modifier.type !== 'EXCLUSION' || modifier.price === 0),
+            )
+            .nullable(),
+        }),
+      )
+      .min(1),
+  })
+  .superRefine((order, context) => {
+    const fail = (field: string) =>
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [field],
+        message: 'Missing stage data',
+      })
+    if (['COOKING', 'READY', 'COMPLETED'].includes(order.status) && !order.cooking_started_at)
+      fail('cooking_started_at')
+    if (['READY', 'COMPLETED'].includes(order.status) && !order.ready_at) fail('ready_at')
+    if (order.status === 'COMPLETED' && !order.completed_at) fail('completed_at')
+    if (order.status === 'CANCELLED' && (!order.cancelled_at || !order.cancellation_reason))
+      fail('cancellation_reason')
+  })
+
+export const queueSchema = z.array(kitchenOrderSchema).superRefine((orders, context) => {
+  const ids = new Set<number>()
+  for (const order of orders) {
+    if (ids.has(order.order_id) || !['ACCEPTED', 'COOKING', 'READY'].includes(order.status)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid active queue' })
+    }
+    ids.add(order.order_id)
+  }
+})
+
+export const placeSchema = z.object({
+  id: safeIdSchema,
+  name: textSchema,
+  address: textSchema,
+  status: z.enum(['OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED']),
+  paused_until: dateTimeSchema.nullable().optional(),
+  opening_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/),
+  closing_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/),
+})
+
+export const tokenResponseSchema = z.object({
+  access_token: z.string().min(1),
+  token_type: z.literal('Bearer'),
+  expires_in: z.literal(3600),
+})
+
+/** API lengths count Unicode code points; preserve the original text exactly. */
+export function isWellFormedUnicode(value: string) {
+  return Array.from(value).every((character) => {
+    const code = character.codePointAt(0)!
+    return code < 0xd800 || code > 0xdfff
+  })
+}
+
+function unicodeText(maximum: number, databaseText = true) {
+  return z.string().superRefine((value, context) => {
+    const characters = Array.from(value)
+    if (!characters.length || characters.length > maximum)
+      context.addIssue({ code: 'custom', message: `Введите от 1 до ${maximum} символов.` })
+    if (!isWellFormedUnicode(value) || (databaseText && value.includes('\u0000')))
+      context.addIssue({ code: 'custom', message: 'Текст содержит недопустимый символ.' })
+  })
+}
+
+export const employeeUsernameSchema = unicodeText(50)
+export const employeeNameSchema = unicodeText(100)
+export const employeePasswordSchema = unicodeText(64, false)
+export const employeeRoleSchema = z.enum(['COOK', 'MANAGER'])
+export const employeeSchema = z.object({
+  id: safeIdSchema,
+  place_id: safeIdSchema,
+  username: employeeUsernameSchema,
+  full_name: employeeNameSchema,
+  role: employeeRoleSchema,
+  is_active: z.boolean(),
+  created_at: dateTimeSchema,
+})
+export const employeesSchema = z
+  .array(employeeSchema)
+  .refine(
+    (employees) => new Set(employees.map((employee) => employee.id)).size === employees.length,
+    'Список содержит повторяющиеся идентификаторы.',
+  )
+export const employeeCreateSchema = z.strictObject({
+  username: employeeUsernameSchema,
+  password: employeePasswordSchema,
+  full_name: employeeNameSchema,
+  role: employeeRoleSchema,
+})
+export const employeeUpdateSchema = z
+  .strictObject({
+    full_name: employeeNameSchema.optional(),
+    role: employeeRoleSchema.optional(),
+    is_active: z.boolean().optional(),
+    password: employeePasswordSchema.optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Измените хотя бы одно поле.',
+  })
+
+export const placeTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Введите время в формате ЧЧ:ММ.')
+export const placeScheduleUpdateSchema = z
+  .strictObject({
+    opening_time: placeTimeSchema.optional(),
+    closing_time: placeTimeSchema.optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Измените время открытия или закрытия.',
+  })
+  .refine(
+    (body) => !body.opening_time || !body.closing_time || body.opening_time < body.closing_time,
+    {
+      path: ['closing_time'],
+      message: 'Закрытие должно быть позже открытия в тот же день.',
+    },
+  )
+export const placeStatusResponseSchema = z.object({
+  place_id: safeIdSchema,
+  status: z.enum(['OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED']),
+  paused_until: dateTimeSchema.nullable(),
+})
+export const managedPlaceSchema = placeStatusResponseSchema
+  .extend({
+    name: unicodeText(150),
+    opening_time: placeTimeSchema,
+    closing_time: placeTimeSchema,
+  })
+  .refine((place) => place.opening_time < place.closing_time)
+export const placePauseSchema = z.strictObject({
+  pause_minutes: z.number().int().min(1).max(2147483647).nullable().optional(),
+})

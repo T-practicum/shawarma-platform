@@ -1,0 +1,1 @@
+<template><div class="empty-state"><span class="eyebrow">404</span><h1>Такой страницы нет</h1><p>Возможно, ссылка устарела. Вернёмся к текущим заказам.</p><RouterLink class="button primary" to="/kitchen">Перейти на кухню</RouterLink></div></template>

@@ -1,0 +1,335 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { setupServer } from 'msw/node'
+import { createMockApi } from '../../src/mocks/handlers'
+import type { components } from '../../src/shared/api/generated/business'
+
+type KitchenOrder = components['schemas']['KitchenOrder']
+type TokenResponse = components['schemas']['TokenResponse']
+type Employee = components['schemas']['EmployeeDTO']
+type ManagedPlace = components['schemas']['ManagedPlaceResponse']
+
+const initialTime = Date.UTC(2026, 10, 11, 9, 0)
+let serverTime = initialTime
+const api = createMockApi({ now: () => serverTime, latency: 0 })
+const server = setupServer(...api.handlers)
+const baseUrl = 'http://localhost/api/v1'
+
+async function request(path: string, token?: string, body?: unknown, method?: string) {
+  const headers: Record<string, string> = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  return fetch(`${baseUrl}${path}`, {
+    method: method ?? (body === undefined ? 'GET' : 'PATCH'),
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+}
+
+async function login(username = 'cook', password = 'demo1234') {
+  return fetch(`${baseUrl}/business/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+}
+
+async function token(username = 'cook') {
+  const response = await login(username)
+  const body = (await response.json()) as TokenResponse
+  return body.access_token
+}
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterAll(() => server.close())
+beforeEach(() => {
+  serverTime = initialTime
+  api.reset()
+  server.resetHandlers()
+})
+
+describe('updated business demo contract', () => {
+  it('creates staff with 201, no secrets and globally reserved usernames', async () => {
+    const manager = await token('manager')
+    const body = {
+      username: 'new_cook',
+      full_name: 'Новый повар 🌯',
+      password: ' пароль ',
+      role: 'COOK',
+    }
+    const created = await request('/business/places/1/employees', manager, body, 'POST')
+    expect(created.status).toBe(201)
+    const employee = (await created.json()) as Employee
+    expect(employee).toMatchObject({ username: body.username, is_active: true, place_id: 1 })
+    expect(employee).not.toHaveProperty('password')
+    expect(employee).not.toHaveProperty('password_hash')
+    expect(created.headers.get('Location')).toBe(
+      `/api/v1/business/places/1/employees/${employee.id}`,
+    )
+    expect((await login(body.username, body.password)).status).toBe(200)
+    expect(
+      (
+        await request(
+          '/business/places/1/employees',
+          manager,
+          { ...body, username: 'manager_2' },
+          'POST',
+        )
+      ).status,
+    ).toBe(409)
+    expect(
+      (await request(`/business/places/1/employees/${employee.id}`, manager, { is_active: false }))
+        .status,
+    ).toBe(200)
+    expect((await login(body.username, body.password)).status).toBe(401)
+    expect((await request('/business/places/1/employees', manager, body, 'POST')).status).toBe(409)
+  })
+
+  it('uses current roles for staff while preserving already issued JWT claims', async () => {
+    const manager = await token('manager')
+    await request('/business/places/1/employees/1', manager, { role: 'MANAGER' })
+    const promoted = await token('cook')
+    await request('/business/places/1/employees/1', manager, { role: 'COOK' })
+    expect(await (await request('/business/auth/me', promoted)).json()).toMatchObject({
+      role: 'COOK',
+    })
+    expect((await request('/business/places/1/employees', promoted)).status).toBe(403)
+    expect((await request('/business/places/1/status', promoted)).status).toBe(200)
+    await request('/business/places/1/employees/1', manager, { is_active: false })
+    expect((await request('/business/auth/me', promoted)).status).toBe(401)
+    expect((await request('/business/places/1/employees', promoted)).status).toBe(401)
+  })
+
+  it('rejects self lockout atomically and validates partial staff changes', async () => {
+    const manager = await token('manager')
+    const denied = await request('/business/places/1/employees/2', manager, {
+      full_name: 'Не сохранить',
+      role: 'COOK',
+    })
+    expect(denied.status).toBe(409)
+    expect(await denied.json()).toMatchObject({ code: 'EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED' })
+    expect(await (await request('/business/auth/me', manager)).json()).toMatchObject({
+      full_name: 'Мария Волкова',
+    })
+    for (const body of [
+      {},
+      { full_name: null },
+      { username: 'rename' },
+      { full_name: '\ud800' },
+      { full_name: 'A\0B' },
+      { password: '🌯'.repeat(65) },
+    ])
+      expect((await request('/business/places/1/employees/1', manager, body)).status).toBe(400)
+    expect((await request('/business/places/2/employees', manager)).status).toBe(403)
+    expect((await request('/business/places/1/employees', await token('cook'))).status).toBe(403)
+  })
+
+  it('reconciles a lost create response using the reserved username', async () => {
+    const manager = await token('manager')
+    api.failNext('lost-response')
+    await expect(
+      request(
+        '/business/places/1/employees',
+        manager,
+        {
+          username: 'lost_reply',
+          full_name: 'Повар',
+          password: 'demo1234',
+          role: 'COOK',
+        },
+        'POST',
+      ),
+    ).rejects.toThrow()
+    const staff = (await (
+      await request('/business/places/1/employees', manager)
+    ).json()) as Employee[]
+    expect(staff.filter((employee) => employee.username === 'lost_reply')).toHaveLength(1)
+  })
+
+  it('recalculates pauses and schedules on its server clock without changing orders', async () => {
+    const manager = await token('manager')
+    const getPlace = async () =>
+      (await (await request('/business/places/1/status', manager)).json()) as ManagedPlace
+    const before = await (await request('/kitchen/orders/107', manager)).json()
+    expect((await getPlace()).status).toBe('OPEN')
+    expect((await request('/business/places/1/pause', manager, {}, 'POST')).status).toBe(200)
+    expect((await getPlace()).status).toBe('PAUSED')
+    const changed = await request('/business/places/1/schedule', manager, { closing_time: '13:00' })
+    expect(await changed.json()).toMatchObject({
+      status: 'CLOSED',
+      paused_until: null,
+      closing_time: '13:00',
+    })
+    await request('/business/places/1/schedule', manager, { closing_time: '22:00' })
+    expect((await getPlace()).status).toBe('OPEN')
+    expect(
+      (await request('/business/places/1/schedule', manager, { opening_time: '22:00' })).status,
+    ).toBe(400)
+    expect((await getPlace()).opening_time).toBe('10:00')
+    await request('/business/places/1/pause', manager, { pause_minutes: 1 }, 'POST')
+    serverTime += 60_000
+    expect((await getPlace()).status).toBe('OPEN')
+    expect(await (await request('/kitchen/orders/107', manager)).json()).toEqual(before)
+  })
+})
+
+describe('demo server contract', () => {
+  it('uses real login validation and expires sessions on its clock', async () => {
+    expect((await login('cook', '')).status).toBe(400)
+    expect((await login('cook', '\ud800')).status).toBe(400)
+    expect((await login('cook', '🌯'.repeat(65))).status).toBe(401)
+    expect((await login('cook', 'wrong')).status).toBe(401)
+    expect((await request('/kitchen/orders?place_id=1')).status).toBe(401)
+    const accessToken = await token()
+    expect((await request('/kitchen/orders?place_id=1', accessToken)).status).toBe(200)
+    serverTime += 3600_000
+    expect((await request('/kitchen/orders?place_id=1', accessToken)).status).toBe(401)
+  })
+
+  it('isolates queues and details for both employee roles', async () => {
+    const cookToken = await token()
+    const managerToken = await token('manager_2')
+    expect((await request('/kitchen/orders?place_id=2', cookToken)).status).toBe(403)
+    expect((await request('/kitchen/orders/201', cookToken)).status).toBe(403)
+    const response = await request('/kitchen/orders?place_id=2', managerToken)
+    const orders = (await response.json()) as KitchenOrder[]
+    expect(orders.length).toBeGreaterThan(0)
+    expect(orders.every((order) => order.place_id === 2)).toBe(true)
+    expect((await request('/kitchen/orders/9999', cookToken)).status).toBe(404)
+    expect((await request('/business/places/1')).status).toBe(200)
+  })
+
+  it('keeps snapshot lines distinct and orders sorted by creation time', async () => {
+    const accessToken = await token()
+    const response = await request('/kitchen/orders?place_id=1', accessToken)
+    const orders = (await response.json()) as KitchenOrder[]
+    expect(orders.map((order) => order.order_id)).toEqual([104, 105, 106, 107, 108, 109, 110, 111])
+    const order = orders.find((entry) => entry.order_id === 107)!
+    expect(order.items).toHaveLength(2)
+    expect(order.items[0]?.menu_item_id).toBe(order.items[1]?.menu_item_id)
+    expect(order.items[0]?.modifiers_snapshot).not.toEqual(order.items[1]?.modifiers_snapshot)
+    expect(orders.some((entry) => entry.items.some((item) => item.menu_item_id === null))).toBe(
+      true,
+    )
+    expect(
+      orders.some((entry) => entry.items.some((item) => item.modifiers_snapshot === null)),
+    ).toBe(true)
+  })
+
+  it('only advances one step, then removes completed orders from the queue but retains details', async () => {
+    const accessToken = await token()
+    expect(
+      (await request('/kitchen/orders/107/status', accessToken, { status: 'READY' })).status,
+    ).toBe(409)
+    const before = (await (
+      await request('/kitchen/orders/107', accessToken)
+    ).json()) as KitchenOrder
+    for (const status of ['COOKING', 'READY', 'COMPLETED']) {
+      serverTime += 1000
+      expect((await request('/kitchen/orders/107/status', accessToken, { status })).status).toBe(
+        200,
+      )
+    }
+    const queue = (await (
+      await request('/kitchen/orders?place_id=1', accessToken)
+    ).json()) as KitchenOrder[]
+    expect(queue.some((order) => order.order_id === 107)).toBe(false)
+    const completed = (await (
+      await request('/kitchen/orders/107', accessToken)
+    ).json()) as KitchenOrder
+    expect(completed.status).toBe('COMPLETED')
+    expect(completed.completed_at).not.toBeNull()
+    expect(completed.items).toEqual(before.items)
+    expect(
+      (await request('/kitchen/orders/107/status', accessToken, { status: 'COMPLETED' })).status,
+    ).toBe(409)
+  })
+
+  it('validates cancellation fields and counts Unicode code points', async () => {
+    const accessToken = await token()
+    expect(
+      (
+        await request('/kitchen/orders/107/status', accessToken, {
+          status: 'COOKING',
+          cancellation_comment: null,
+        })
+      ).status,
+    ).toBe(400)
+    expect(
+      (await request('/kitchen/orders/107/status', accessToken, { status: 'CANCELLED' })).status,
+    ).toBe(400)
+    expect(
+      (
+        await request('/kitchen/orders/105/status', accessToken, {
+          status: 'CANCELLED',
+          cancellation_reason: 'CLIENT_CANCELLED',
+        })
+      ).status,
+    ).toBe(409)
+    expect(
+      (
+        await request('/kitchen/orders/107/status', accessToken, {
+          status: 'CANCELLED',
+          cancellation_reason: 'CLIENT_CANCELLED',
+          cancellation_comment: '🌯'.repeat(501),
+        })
+      ).status,
+    ).toBe(400)
+    const response = await request('/kitchen/orders/107/status', accessToken, {
+      status: 'CANCELLED',
+      cancellation_reason: 'CLIENT_CANCELLED',
+      cancellation_comment: '🌯'.repeat(500),
+    })
+    expect(response.status).toBe(200)
+    const cancelled = (await response.json()) as KitchenOrder
+    expect(cancelled.cancellation_comment).toBe('🌯'.repeat(500))
+    expect(cancelled.cancelled_at).not.toBeNull()
+    const queue = (await (
+      await request('/kitchen/orders?place_id=1', accessToken)
+    ).json()) as KitchenOrder[]
+    expect(queue.some((order) => order.order_id === 107)).toBe(false)
+  })
+
+  it('allows no-show cancellation exactly 30 minutes after ready_at', async () => {
+    const accessToken = await token()
+    const order = (await (await request('/kitchen/orders/106', accessToken)).json()) as KitchenOrder
+    serverTime = Date.parse(order.ready_at!) + 30 * 60_000 - 1
+    const body = { status: 'CANCELLED', cancellation_reason: 'CLIENT_NO_SHOW' }
+    expect((await request('/kitchen/orders/106/status', accessToken, body)).status).toBe(409)
+    serverTime += 1
+    expect((await request('/kitchen/orders/106/status', accessToken, body)).status).toBe(200)
+  })
+
+  it('lets a read reconcile a saved command after its response was lost', async () => {
+    const accessToken = await token()
+    api.failNext('lost-response')
+    await expect(
+      request('/kitchen/orders/107/status', accessToken, { status: 'COOKING' }),
+    ).rejects.toThrow()
+    const order = (await (await request('/kitchen/orders/107', accessToken)).json()) as KitchenOrder
+    expect(order.status).toBe('COOKING')
+    expect(
+      (await request('/kitchen/orders/107/status', accessToken, { status: 'COOKING' })).status,
+    ).toBe(409)
+  })
+
+  it('fails closed for unimplemented API requests', async () => {
+    expect((await request('/business/places/1/menu', await token())).status).toBe(501)
+  })
+
+  it('restores an issued demo session after a browser reload', async () => {
+    const values = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value)
+      },
+      removeItem: (key: string) => {
+        values.delete(key)
+      },
+    }
+    server.use(...createMockApi({ now: () => serverTime, latency: 0, storage }).handlers)
+    const accessToken = await token()
+    server.resetHandlers(...createMockApi({ now: () => serverTime, latency: 0, storage }).handlers)
+    expect((await request('/kitchen/orders?place_id=1', accessToken)).status).toBe(200)
+  })
+})
