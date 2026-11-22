@@ -1,0 +1,63 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import type { useSessionStore } from '../modules/auth/session'
+
+export function safeRedirect(value: unknown): string {
+  if (typeof value !== 'string') return '/kitchen'
+  return /^\/(?:kitchen(?:\/orders\/[1-9]\d*)?|place|employees(?:\/(?:new|[1-9]\d*))?)$/.test(value)
+    ? value
+    : '/kitchen'
+}
+
+export function createAppRouter(session: ReturnType<typeof useSessionStore>) {
+  const router = createRouter({
+    history: createWebHistory(import.meta.env.BASE_URL),
+    routes: [
+      { path: '/', redirect: '/kitchen' },
+      {
+        path: '/login',
+        component: () => import('../modules/auth/LoginPage.vue'),
+        meta: { public: true },
+      },
+      { path: '/kitchen', component: () => import('../modules/kitchen/KitchenPage.vue') },
+      {
+        path: '/kitchen/orders/:orderId',
+        component: () => import('../modules/kitchen/OrderPage.vue'),
+      },
+      { path: '/place', component: () => import('../modules/place/PlacePage.vue') },
+      {
+        path: '/employees',
+        component: () => import('../modules/employees/EmployeeListPage.vue'),
+        meta: { manager: true },
+      },
+      {
+        path: '/employees/new',
+        component: () => import('../modules/employees/EmployeeFormPage.vue'),
+        meta: { manager: true },
+      },
+      {
+        path: '/employees/:employeeId',
+        component: () => import('../modules/employees/EmployeeFormPage.vue'),
+        meta: { manager: true },
+      },
+      { path: '/:pathMatch(.*)*', component: () => import('./NotFoundPage.vue') },
+    ],
+    scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+  })
+  router.beforeEach(async (to) => {
+    if (!session.initialized) session.restore()
+    if (!to.meta.public && !session.isAuthenticated)
+      return { path: '/login', query: { redirect: to.fullPath } }
+    if (to.path === '/login' && session.isAuthenticated) return safeRedirect(to.query.redirect)
+    if (to.meta.manager) {
+      try {
+        await session.ensureProfile()
+      } catch {
+        return session.isAuthenticated
+          ? '/kitchen'
+          : { path: '/login', query: { redirect: to.path } }
+      }
+      if (!session.canManage) return '/kitchen'
+    }
+  })
+  return router
+}

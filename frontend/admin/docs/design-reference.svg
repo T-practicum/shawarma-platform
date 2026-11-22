@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1040" viewBox="0 0 1440 1040" role="img" aria-labelledby="title description">
+  <title id="title">Shawarma Platform — визуальная памятка</title>
+  <desc id="description">Светлая палитра с тёплым жёлтым акцентом, типографика, состояния кнопок и статическая карточка нового заказа с выделенным исключением «Без лука».</desc>
+  <style>
+    text { font-family: Inter, "Segoe UI", Arial, sans-serif; fill: #242528; }
+    .label { font-size: 14px; fill: #62666F; }
+    .section { font-size: 20px; font-weight: 600; }
+    .body { font-size: 16px; }
+    .medium { font-weight: 600; }
+    .numeric { font-variant-numeric: tabular-nums; }
+  </style>
+  <rect width="1440" height="1040" fill="#F5F6F7"/>
+  <rect x="56" y="48" width="8" height="20" rx="4" fill="#FFD54A"/>
+  <text x="76" y="64" class="label medium" letter-spacing="1.2">SHAWARMA PLATFORM · ДИЗАЙН</text>
+  <text x="56" y="120" font-size="40" font-weight="700">Спокойный интерфейс. Ясное действие.</text>
+  <text x="56" y="161" font-size="18" style="fill:#62666F">Светлые поверхности, крупный текст и заметные детали заказа.</text>
+  <rect x="1272" y="48" width="112" height="32" rx="16" fill="#FFFFFF"/>
+  <text x="1328" y="69" class="label medium" text-anchor="middle">Версия 1.1</text>
+
+  <rect x="56" y="208" width="756" height="230" rx="20" fill="#FFFFFF"/>
+  <text x="80" y="249" class="section">Палитра</text>
+  <rect x="80" y="272" width="104" height="64" rx="12" fill="#FFD54A"/>
+  <rect x="200" y="272" width="104" height="64" rx="12" fill="#F5F6F7" stroke="#E3E5E8"/>
+  <rect x="320" y="272" width="104" height="64" rx="12" fill="#242528"/>
+  <rect x="440" y="272" width="104" height="64" rx="12" fill="#245BCC"/>
+  <rect x="560" y="272" width="104" height="64" rx="12" fill="#187443"/>
+  <rect x="680" y="272" width="104" height="64" rx="12" fill="#B42318"/>
+  <text x="80" y="362" class="body medium">Действие</text>
+  <text x="200" y="362" class="body medium">Фон</text>
+  <text x="320" y="362" class="body medium">Текст</text>
+  <text x="440" y="362" class="body medium">Информация</text>
+  <text x="560" y="362" class="body medium">Успех</text>
+  <text x="680" y="362" class="body medium">Ошибка</text>
+  <text x="80" y="390" class="label numeric">#FFD54A</text>
+  <text x="200" y="390" class="label numeric">#F5F6F7</text>
+  <text x="320" y="390" class="label numeric">#242528</text>
+  <text x="440" y="390" class="label numeric">#245BCC</text>
+  <text x="560" y="390" class="label numeric">#187443</text>
+  <text x="680" y="390" class="label numeric">#B42318</text>
+
+  <rect x="56" y="462" width="756" height="230" rx="20" fill="#FFFFFF"/>
+  <text x="80" y="504" class="section">Типографика</text>
+  <text x="80" y="559" font-size="32" font-weight="700">Кухня</text>
+  <text x="528" y="553" class="label numeric">32 / 40 px · 700</text>
+  <text x="80" y="603" font-size="20" font-weight="600">Шаурма с курицей</text>
+  <text x="528" y="600" class="label numeric">20 / 28 px · 600</text>
+  <text x="80" y="647" class="body medium">Исключения всегда на виду</text>
+  <text x="528" y="645" class="label numeric">16 / 24 px · 600</text>
+
+  <rect x="56" y="716" width="756" height="264" rx="20" fill="#FFFFFF"/>
+  <text x="80" y="760" class="section">Действия и состояния</text>
+  <rect x="80" y="784" width="240" height="56" rx="12" fill="#FFD54A"/>
+  <text x="200" y="819" class="body medium" text-anchor="middle">Сохранить блюдо</text>
+  <rect x="336" y="784" width="220" height="56" rx="12" fill="#F0F1F3"/>
+  <text x="446" y="819" class="body medium" text-anchor="middle">Проверить статус</text>
+  <rect x="581" y="779" width="198" height="66" rx="17" fill="none" stroke="#245BCC" stroke-width="3"/>
+  <rect x="586" y="784" width="188" height="56" rx="12" fill="#F0F1F3"/>
+  <text x="680" y="819" class="body medium" text-anchor="middle">В фокусе</text>
+  <rect x="80" y="872" width="96" height="32" rx="16" fill="#EAF1FF"/>
+  <text x="128" y="894" font-size="14" font-weight="600" text-anchor="middle" style="fill:#245BCC">Новый</text>
+  <rect x="192" y="872" width="124" height="32" rx="16" fill="#FFF4D6"/>
+  <text x="254" y="894" font-size="14" font-weight="600" text-anchor="middle" style="fill:#805700">Готовится</text>
+  <rect x="332" y="872" width="124" height="32" rx="16" fill="#E6F5EC"/>
+  <text x="394" y="894" font-size="14" font-weight="600" text-anchor="middle" style="fill:#187443">К выдаче</text>
+  <rect x="472" y="872" width="124" height="32" rx="16" fill="#FEECEA"/>
+  <text x="534" y="894" font-size="14" font-weight="600" text-anchor="middle" style="fill:#B42318">Отменён</text>
+  <text x="80" y="945" class="label">Цвет дополняет подпись. На карточке одно основное действие.</text>
+
+  <rect x="844" y="208" width="540" height="540" rx="20" fill="#FFFFFF" stroke="#E3E5E8"/>
+  <text x="864" y="255" font-size="24" font-weight="700" class="numeric">№ 1284</text>
+  <rect x="1252" y="230" width="112" height="32" rx="16" fill="#EAF1FF"/>
+  <text x="1308" y="252" font-size="14" font-weight="600" text-anchor="middle" style="fill:#245BCC">Новый</text>
+  <text x="864" y="288" class="label">Алексей · 8 мин в очереди</text>
+  <line x1="864" y1="308" x2="1364" y2="308" stroke="#E3E5E8"/>
+  <text x="864" y="345" class="body medium">2 × Шаурма с курицей</text>
+  <text x="864" y="373" class="body">Добавить: сыр</text>
+  <rect x="864" y="390" width="500" height="48" rx="12" fill="#FFF4D6"/>
+  <text x="880" y="420" class="body medium" style="fill:#805700">Без лука</text>
+  <text x="864" y="478" class="body medium">1 × Морс</text>
+  <text x="864" y="502" class="label">Без изменений</text>
+  <line x1="864" y1="524" x2="1364" y2="524" stroke="#E3E5E8"/>
+  <text x="864" y="558" class="body medium">Итого</text>
+  <text x="1364" y="558" font-size="24" font-weight="600" text-anchor="end" class="numeric">750 ₽</text>
+  <text x="864" y="590" class="label">Оплата на кассе</text>
+  <rect x="864" y="618" width="500" height="56" rx="12" fill="#FFD54A"/>
+  <text x="1114" y="653" class="body medium" text-anchor="middle">Начать готовить</text>
+  <text x="864" y="716" class="body medium" style="fill:#245BCC">Подробнее</text>
+  <text x="1364" y="716" class="body" text-anchor="end" style="fill:#B42318">Отменить заказ</text>
+
+  <rect x="844" y="776" width="540" height="204" rx="20" fill="#FFFFFF"/>
+  <text x="868" y="820" class="section">Правила кухни</text>
+  <circle cx="873" cy="853" r="4" fill="#FFD54A"/>
+  <text x="892" y="859" class="body">Одна большая кнопка на заказ</text>
+  <circle cx="873" cy="889" r="4" fill="#FFD54A"/>
+  <text x="892" y="895" class="body">Добавки и исключения видны сразу</text>
+  <circle cx="873" cy="925" r="4" fill="#FFD54A"/>
+  <text x="892" y="931" class="body">Статус подтверждается сервером</text>
+  <text x="56" y="1014" class="label">Статическая памятка · демонстрационные данные · подробные правила — в design-guidelines.md</text>
+</svg>
