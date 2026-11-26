@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Shawarma Platform">
+  <rect width="64" height="64" rx="18" fill="#FFDD2D"/>
+  <g transform="rotate(40 32 32)">
+    <path d="M22.5 20.5C21.5 16.5 24.5 13.5 28 15C30 12 35 12.5 36.5 16C39.5 14.5 42.5 16.5 41.5 20.5Q32 23 22.5 20.5Z" fill="#242528"/>
+    <path d="M35.6 15.8C36.6 17.5 36.3 19.3 35.2 21" fill="none" stroke="#FFDD2D" stroke-width="2" stroke-linecap="round"/>
+    <path d="M21 21.8Q32 25 43 21.8L39.5 46.5Q32 52 24.5 46.5Z" fill="#242528"/>
+    <path d="M27 26.2L34.5 29M25.5 29.8L32 32.2" stroke="#FFDD2D" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M42 29.5Q36 33.5 31 37" fill="none" stroke="#FFDD2D" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M21.5 32.5Q31 35.5 40 42.5" fill="none" stroke="#FFDD2D" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+</svg>

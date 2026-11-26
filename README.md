@@ -1,4 +1,4 @@
-# Shawarma Platform
+# <img src="docs/assets/logo.svg" alt="Shawarma Platform" width="36" height="36" align="absmiddle">&nbsp; Shawarma Platform
 
 Цифровая платформа для точек продажи шаурмы: клиентский сервис для заказа на самовывоз и панель управления для сотрудников и кухни. Проект создан в рамках проектного практикума Т-Банка.
 
