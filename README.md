@@ -106,7 +106,6 @@ npm run preview
 `index.html` для маршрутов приложения.
 
 ## Проверки
-
 ```sh
 npm test             # Тесты
 npm run typecheck    # Проверка TypeScript
@@ -114,7 +113,6 @@ npm run lint         # Проверка кода
 ```
 
 Для браузерных тестов сначала установите Chromium:
-
 ```sh
 npx playwright install chromium
 npm run test:e2e
