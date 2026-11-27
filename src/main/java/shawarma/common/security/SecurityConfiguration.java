@@ -63,6 +63,7 @@ public class SecurityConfiguration {
 								"/actuator/health",
 								"/actuator/health/liveness",
 								"/actuator/health/readiness",
+								"/actuator/prometheus",
 								"/api/v1/business/places",
 								"/api/v1/business/places/{placeId}",
 								"/api/v1/places/{placeId}/menu").permitAll()
