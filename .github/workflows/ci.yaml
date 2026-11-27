@@ -11,48 +11,31 @@ permissions:
   contents: read
 
 jobs:
-  Backend:
-    name: Backend checks
+  infra:
+    name: Infra & monitoring checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
+    # Тестовые значения для проверки Compose и Caddy без серверных секретов и выпуска сертификатов.
+    env:
+      SITE_DOMAIN: shawarma.example.com
+      ACME_EMAIL: ci@example.com
+      GRAFANA_DOMAIN: grafana.example.com
+      GRAFANA_PASSWORD: compose-validation
+      DB_PASSWORD: compose-validation
+      JWT_SECRET: compose-validation
     steps:
-      # =========== Этап 1 ===========
-      # Testcontainers поднимает PostgreSQL; Liquibase выполняет миграции из JVM Java-тестов.
-      # Testcontainers напрямую обращается к Docker на runner, поэтому не нужен docker-compose.
-      - uses: actions/checkout@v6
+      - name: Checkout repository
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
-          # Для сравнения SQL нужны коммиты до изменений, а не только текущий снимок.
-          fetch-depth: 0
-      - name: Migration file checksums
-        # PR сравниваем с целевой веткой; push — с состоянием до отправки.
-        # При ручном запуске HEAD проверяет только локальные правки файлов.
-        env:
-          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-        run: |
-          python3 -m unittest discover -s infra/ci -p 'test_*.py'
-          python3 infra/ci/migrations.py
-      # Java-тесты идут на runner: Testcontainers напрямую обращается к его Docker.
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-      - name: Check Docker and Compose
-        run: |
-          docker info
-          docker compose version
-      - name: Validate Compose and Caddy
-        # Проверяем конфиг на тестовых значениях без серверных секретов и выпуска сертификатов.
-        env:
-          SITE_DOMAIN: shawarma.example.com
-          ACME_EMAIL: ci@example.com
-          GRAFANA_DOMAIN: grafana.example.com
-          DB_PASSWORD: compose-validation
-          JWT_SECRET: compose-validation
+
+      - name: Validate Docker Compose profiles (server & local)
         run: |
           docker compose -f compose.server.yaml --profile server config --quiet
           docker compose -f compose.server.yaml --profile local config --quiet
+
+      - name: Build and validate Caddy reverse proxy
+        run: |
           docker build -t shawarma-caddy:ci infra/proxy
           docker run --rm --network none \
             -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN \
@@ -60,22 +43,61 @@ jobs:
           docker run --rm --network none \
             -e SITE_DOMAIN=127.0.0.1 -e ACME_EMAIL=local@example.invalid \
             -e SITE_SCHEME=http -e SITE_PORT=8088 \
+            -e GRAFANA_SCHEME=http -e GRAFANA_DOMAIN=127.0.0.1 -e GRAFANA_PORT=8089 \
             shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      # check запускает все JUnit-тесты, в том числе с PostgreSQL и Liquibase.
-      - name: Java tests and migrations on fresh PostgreSQL
+
+      - name: Build and validate Prometheus config & alert rules
+        run: docker build -t shawarma-prometheus:ci infra/prometheus
+
+      - name: Build and validate Alertmanager config generation
+        run: |
+          docker build -t shawarma-alertmanager:ci infra/alertmanager
+          docker run --rm --network none shawarma-alertmanager:ci --validate-only
+          docker run --rm --network none \
+            -e GRAFANA_IRM_WEBHOOK_URL=https://oncall.example.invalid/integrations/v1/alertmanager/test/ \
+            -e DMS_WEBHOOK_URL=https://oncall.example.invalid/integrations/v1/alertmanager/test/heartbeat/ \
+            shawarma-alertmanager:ci --validate-only
+
+      - name: Build Grafana image with provisioned dashboards
+        run: docker build -t shawarma-grafana:ci infra/grafana
+
+  Backend:
+    name: Backend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # =========== Этап 1: миграции и Java-тесты ===========
+      # Testcontainers напрямую обращается к Docker на runner и поднимает PostgreSQL.
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # Для сравнения SQL нужны коммиты до изменений, а не только текущий снимок.
+          fetch-depth: 0
+
+      - name: Verify SQL migration immutability & CI scripts
+        # PR сравниваем с целевой веткой; push — с состоянием до отправки; ручной запуск — с HEAD.
+        env:
+          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          python3 -m unittest discover -s infra/ci -p 'test_*.py'
+          python3 infra/ci/migrations.py
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Run Java tests & Liquibase migrations
         run: ./gradlew --no-daemon check
 
-
-      # =========== Этап 2 ===========
-      # Проверяем PostgreSQL, Liquibase и Java-приложение из серверного Compose.
-
-      # Тесты уже выполнены выше; здесь проверяем собранный Docker-образ.
-      - name: Runtime schema, health and database failure/recovery
+      # =========== Этап 2: runtime-образ и отказоустойчивость ===========
+      # Проверяем собранный Docker-образ приложения, схему БД, health и восстановление после сбоя БД.
+      - name: Verify runtime image, schema & DB recovery
         run: python3 infra/ci/checks.py --runtime-only
 
-      # ========= Финальный этап =========
-      # сохранение результатов тестов и логов в артефакты GitHub Actions.
-      # always сохраняет диагностику даже после ошибки предыдущего шага.
+      # ========= Финальный этап: диагностика =========
       - name: Save test reports and runtime logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -161,8 +183,8 @@ jobs:
   # Деплой в прод
   deploy:
     name: CD
-    # Требуем проверок и делаем деплой при вливании в main
-    needs: [Backend, frontend]
+    # Требуем прохождения всех проверок и делаем деплой при вливании в main.
+    needs: [infra, Backend, frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
