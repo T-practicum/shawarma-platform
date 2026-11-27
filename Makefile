@@ -4,7 +4,7 @@
 PROJECT_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 LOCAL = python3 "$(PROJECT_DIR)infra/local/dev.py"
 # Compose подставляет серверные переменные даже при выключенном профиле server.
-LOCAL_ENV = SITE_DOMAIN=127.0.0.1 ACME_EMAIL=local@example.invalid
+LOCAL_ENV = SITE_DOMAIN=127.0.0.1 ACME_EMAIL=local@example.invalid GRAFANA_ROOT_URL=http://127.0.0.1:8089/
 COMPOSE = $(LOCAL_ENV) docker compose --project-directory "$(PROJECT_DIR)" --env-file "$(PROJECT_DIR).env" -f "$(PROJECT_DIR)compose.server.yaml" --profile local
 export APP
 
@@ -15,7 +15,7 @@ help:
 		'Локальный запуск' \
 		'init      Подготовить .env и установить npm-зависимости обоих фронтов на хосте' \
 		'backend   Spring Boot на хосте, PostgreSQL в Docker' \
-		'up        Spring Boot, PostgreSQL, оба фронта и Caddy в Docker (127.0.0.1:8088)' \
+		'up        Полный стенд в Docker: приложение, БД, фронты, Caddy и мониторинг (8088, Grafana 8089)' \
 		'frontend  Vite на хосте с моками MSW, без Spring Boot и PostgreSQL' \
 		'dev       Spring Boot и Vite на хосте с реальным API, PostgreSQL в Docker' \
 		'run       Только Spring Boot на хосте через Gradle, нужна доступная PostgreSQL' \
@@ -44,7 +44,7 @@ frontend:
 
 up:
 	$(COMPOSE) up -d --build --wait --wait-timeout 180
-	@printf '%s\n' 'Клиентский сайт: http://127.0.0.1:8088/' 'Админка: http://127.0.0.1:8088/admin/'
+	@printf '%s\n' 'Клиентский сайт: http://127.0.0.1:8088/' 'Админка: http://127.0.0.1:8088/admin/' 'Grafana: http://127.0.0.1:8089/'
 
 down:
 	$(COMPOSE) down

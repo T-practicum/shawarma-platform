@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.menu.application.StopListService.Change;
 import shawarma.business.menu.application.StopListService.ItemType;
@@ -19,6 +20,7 @@ import shawarma.business.menu.persistence.ModifierRepository;
 import shawarma.business.place.persistence.PlaceRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,7 +39,8 @@ class StopListServiceTest {
 	private final MenuItemRepository menu = mock(MenuItemRepository.class);
 	private final ModifierRepository modifiers = mock(ModifierRepository.class);
 	private final Clock clock = mock(Clock.class);
-	private final StopListService service = new StopListService(access, places, menu, modifiers, clock);
+	private final BusinessMetrics metrics = new BusinessMetrics(new SimpleMeterRegistry());
+	private final StopListService service = new StopListService(access, places, menu, modifiers, clock, metrics);
 
 	@ParameterizedTest
 	@ValueSource(booleans = {true, false})

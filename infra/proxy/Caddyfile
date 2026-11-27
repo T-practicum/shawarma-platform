@@ -32,7 +32,8 @@
 	}
 }
 
-# Включить вместе с сервисом grafana и его постоянным томом.
-# https://{$GRAFANA_DOMAIN} {
-# 	reverse_proxy grafana:3000
-# }
+# {$VAR:default} берёт переменную из env или значение после двоеточия.
+# Пример: на сервере → https://grafana-shawarma.mooo.com:443, локально → http://127.0.0.1:8089.
+{$GRAFANA_SCHEME:https}://{$GRAFANA_DOMAIN:grafana-shawarma.mooo.com}:{$GRAFANA_PORT:443} {
+	reverse_proxy grafana:3000
+}

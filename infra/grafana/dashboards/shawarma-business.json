@@ -1,0 +1,319 @@
+{
+  "uid": "shawarma-business",
+  "title": "01 · Shawarma — Business & Kitchen",
+  "tags": ["shawarma", "business", "kitchen"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "links": [
+    {
+      "title": "Shawarma Dashboards",
+      "type": "dashboards",
+      "tags": ["shawarma"],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "place_id",
+        "label": "Точка (place_id)",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(shawarma_orders_created_total, place_id)",
+        "query": {
+          "query": "label_values(shawarma_orders_created_total, place_id)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 100,
+      "type": "row",
+      "title": "KPI за 24 часа",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+    },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Заказов за 24ч",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(shawarma_orders_created_total{place_id=~\"$place_id\"}[24h]))",
+          "legendFormat": "Заказы"
+        }
+      ],
+      "fieldConfig": { "defaults": { "decimals": 0, "noValue": "0" } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Выручка (GMV) за 24ч",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(shawarma_order_amount_rub_sum{place_id=~\"$place_id\"}[24h]))",
+          "legendFormat": "GMV"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyRUB", "noValue": "0" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Средний чек за 24ч",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(shawarma_order_amount_rub_sum{place_id=~\"$place_id\"}[24h])) / clamp_min(sum(increase(shawarma_order_amount_rub_count{place_id=~\"$place_id\"}[24h])), 1)",
+          "legendFormat": "Средний чек"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyRUB", "noValue": "0" } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Отмены за 24ч",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(shawarma_orders_cancelled_total{place_id=~\"$place_id\"}[24h]))",
+          "legendFormat": "Отмены"
+        }
+      ],
+      "fieldConfig": { "defaults": { "decimals": 0, "noValue": "0" } }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Доля отмен за 24ч (%)",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "(sum(increase(shawarma_orders_cancelled_total{place_id=~\"$place_id\"}[24h])) / clamp_min(sum(increase(shawarma_orders_created_total{place_id=~\"$place_id\"}[24h])), 1)) * 100",
+          "legendFormat": "Отмены %"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 10 },
+              { "color": "red", "value": 15 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Регистрации за 24ч",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(shawarma_customer_registrations_total[24h]))",
+          "legendFormat": "Регистрации"
+        }
+      ],
+      "fieldConfig": { "defaults": { "decimals": 0, "noValue": "0" } }
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "Поток заказов и SLA кухни",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Переходы заказов по статусам (за 15м)",
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(shawarma_orders_created_total{place_id=~\"$place_id\"}[15m]))",
+          "legendFormat": "CREATED"
+        },
+        {
+          "expr": "sum by (status) (increase(shawarma_orders_status_transitions_total{place_id=~\"$place_id\"}[15m]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "SLA кухни — Ожидание в очереди (p50 / p95)",
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(shawarma_orders_queue_wait_seconds_bucket{place_id=~\"$place_id\"}[15m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shawarma_orders_queue_wait_seconds_bucket{place_id=~\"$place_id\"}[15m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": { "thresholdsStyle": { "mode": "line" } },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 600 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "SLA кухни — Длительность готовки (p50 / p95)",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(shawarma_orders_cooking_duration_seconds_bucket{place_id=~\"$place_id\"}[15m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shawarma_orders_cooking_duration_seconds_bucket{place_id=~\"$place_id\"}[15m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": { "thresholdsStyle": { "mode": "line" } },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1200 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "Потери, доступность точек и стоп-лист",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Отмены заказов по причинам (за 15м)",
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (reason) (increase(shawarma_orders_cancelled_total{place_id=~\"$place_id\"}[15m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Отказы при оформлении по причинам (за 15м)",
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (reason) (increase(shawarma_orders_rejected_total[15m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Паузы точек и изменения стоп-листа (за 15м)",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (place_id, action) (increase(shawarma_place_pause_events_total{place_id=~\"$place_id\"}[15m]))",
+          "legendFormat": "place {{place_id}}: {{action}}"
+        },
+        {
+          "expr": "sum by (item_type, action) (increase(shawarma_stoplist_changes_total{place_id=~\"$place_id\"}[15m]))",
+          "legendFormat": "stoplist {{item_type}}: {{action}}"
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "type": "row",
+      "title": "Аутентификация и рост клиентской базы",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 21 }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Попытки входа клиентов и сотрудников (за 15м)",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 22 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (actor, result) (increase(shawarma_auth_logins_total[15m]))",
+          "legendFormat": "{{actor}} ({{result}})"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Регистрации новых клиентов (за 15м)",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 22 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "increase(shawarma_customer_registrations_total[15m])",
+          "legendFormat": "registrations"
+        }
+      ]
+    }
+  ]
+}

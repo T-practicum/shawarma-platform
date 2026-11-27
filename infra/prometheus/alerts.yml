@@ -1,0 +1,220 @@
+groups:
+  - name: watchdog
+    rules:
+      # vector(1) всегда возвращает «1» — алерт горит постоянно и служит пульсом для Dead Man's Switch.
+      # Пример: пока Alertmanager шлёт этот сигнал каждые 5 мин в DMS_WEBHOOK_URL, внешний сервис знает, что мониторинг жив.
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Dead Man's Switch: Prometheus и Alertmanager работают"
+          description: "Этот алерт активен всегда и подтверждает, что цепочка алертинга жива."
+
+  - name: availability
+    rules:
+      - alert: ApplicationDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend-приложение недоступно для Prometheus"
+          description: "Цель {{ $labels.instance }} не отвечает на /actuator/prometheus больше 1 минуты."
+
+      - alert: PostgresDown
+        expr: pg_up == 0 or up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL или postgres_exporter недоступны"
+          description: "БД или экспортер {{ $labels.instance }} не отвечают больше 1 минуты."
+
+      # Оператор !~ означает «не совпадает с регуляркой»: проверяем все экспортеры, кроме app и postgres.
+      # Пример: если упадёт node-exporter или cadvisor, сработает этот алерт.
+      - alert: TargetScrapeDown
+        expr: up{job!~"app|postgres"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Недоступен источник метрик {{ $labels.job }}"
+          description: "Экспортер {{ $labels.job }} ({{ $labels.instance }}) не отвечает больше 2 минут."
+
+  - name: golden_signals_and_red
+    rules:
+      # clamp_min(..., 0.001) защищает от деления на ноль, если запросов не было.
+      # Пример: 2 ошибки 5xx из 20 запросов за 5 мин → доля 0.10 (> 0.05) → алерт сработает.
+      # Шаблон {{ $value | humanizePercentage }} форматирует число 0.10 как «10%».
+      - alert: HighHttp5xxRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{outcome="SERVER_ERROR"}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.001)
+          ) > 0.05
+          and sum(rate(http_server_requests_seconds_count[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Высокая доля HTTP 5xx ошибок (> 5%)"
+          description: "Доля серверных ошибок за 5 минут: {{ $value | humanizePercentage }}."
+
+      # histogram_quantile(0.95, ...) считает 95-й перцентиль по корзинам (le) гистограммы, исключая /actuator/*.
+      # Пример: если 95% запросов отвечают быстрее 1.3s, а 5% — ещё дольше, p95 = 1.3s (> 1s) → алерт.
+      - alert: HighHttpLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая задержка API (p95 > 1s)"
+          description: "95-й перцентиль времени ответа API составляет {{ $value | humanizeDuration }}."
+
+      - alert: HikariPoolExhausted
+        expr: max(hikaricp_connections_pending) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Очередь ожидания соединений в HikariCP"
+          description: "Потоки ожидают свободное соединение с БД (pending={{ $value }})."
+
+  - name: infrastructure_use
+    rules:
+      - alert: HighHostCpuUsage
+        expr: (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая загрузка CPU хоста (> 85%)"
+          description: "Загрузка CPU сервера: {{ $value | humanizePercentage }}."
+
+      - alert: HighHostMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Занято более 85% оперативной памяти хоста"
+          description: "Использование RAM хоста: {{ $value | humanizePercentage }}."
+
+      - alert: LowDiskSpace
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+            /
+            node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+          ) < 0.15
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Мало свободного места на диске (< 15%)"
+          description: "На корневом разделе осталось {{ $value | humanizePercentage }} свободного места."
+
+      - alert: HighPostgresConnections
+        expr: |
+          (
+            sum(pg_stat_activity_count)
+            /
+            clamp_min(max(pg_settings_max_connections), 1)
+          ) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Занято более 80% лимита подключений PostgreSQL"
+          description: "Использование подключений к БД: {{ $value | humanizePercentage }}."
+
+      - alert: HighContainerMemoryUsage
+        expr: |
+          (
+            container_memory_working_set_bytes{name!=""}
+            /
+            container_spec_memory_limit_bytes{name!=""}
+          ) > 0.85
+          and container_spec_memory_limit_bytes{name!=""} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Контейнер {{ $labels.name }} использует > 85% лимита памяти"
+          description: "Потребление памяти контейнером {{ $labels.name }}: {{ $value | humanizePercentage }}."
+
+  - name: business_metrics
+    rules:
+      - alert: TechnicalOrderCancellations
+        expr: sum(increase(shawarma_orders_cancelled_total{reason="TECHNICAL_FAILURE"}[15m])) >= 1
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Есть отмены заказов по технической причине"
+          description: "За последние 15 минут зафиксировано {{ $value | humanize }} отмен с причиной TECHNICAL_FAILURE."
+
+      - alert: HighOrderCancellationRatio
+        expr: |
+          (
+            sum(increase(shawarma_orders_cancelled_total[30m]))
+            /
+            clamp_min(sum(increase(shawarma_orders_created_total[30m])), 1)
+          ) > 0.15
+          and sum(increase(shawarma_orders_created_total[30m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая доля отмен заказов (> 15% за 30 минут)"
+          description: "Доля отменённых заказов: {{ $value | humanizePercentage }}."
+
+      - alert: HighOrderRejectionSpike
+        expr: sum(increase(shawarma_orders_rejected_total{reason=~"ITEM_UNAVAILABLE|PLACE_NOT_ACCEPTING_ORDERS"}[15m])) >= 10
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Массовые отказы при оформлении заказов"
+          description: "За 15 минут отклонено {{ $value | humanize }} заказов из-за стоп-листа или недоступности точки."
+
+      - alert: SlowKitchenQueueWait
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(shawarma_orders_queue_wait_seconds_bucket[15m]))
+          ) > 600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Заказы долго ждут начала готовки (p95 > 10 мин)"
+          description: "95-й перцентиль ожидания в очереди кухни: {{ $value | humanizeDuration }}."
+
+      - alert: SlowCookingDuration
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(shawarma_orders_cooking_duration_seconds_bucket[15m]))
+          ) > 1200
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Долгое приготовление заказов (p95 > 20 мин)"
+          description: "95-й перцентиль времени готовки: {{ $value | humanizeDuration }}."
+
+      - alert: AuthLoginFailureSpike
+        expr: sum(increase(shawarma_auth_logins_total{result="failure"}[5m])) >= 20
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Всплеск неудачных попыток входа"
+          description: "За последние 5 минут зафиксировано {{ $value | humanize }} неудачных входов."

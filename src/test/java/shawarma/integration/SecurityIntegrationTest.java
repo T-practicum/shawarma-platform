@@ -180,6 +180,13 @@ class SecurityIntegrationTest {
 				"/api/v1/places/" + place + "/menu", "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness")) {
 			mvc.perform(get(path)).andExpect(status().isOk());
 		}
+		String prometheus = mvc.perform(get("/actuator/prometheus"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		assertThat(prometheus)
+				.contains("application=\"shawarma\"")
+				.contains("jvm_memory_used_bytes");
+		error(post("/actuator/prometheus"), 401);
 		registerCustomerAndLogin();
 		error(get("/error").with(request -> {
 			request.setDispatcherType(DispatcherType.ERROR);

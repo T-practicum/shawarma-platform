@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 import shawarma.common.security.JwtTokenIssuer;
 import shawarma.customer.auth.persistence.CustomerRepository;
 
@@ -21,6 +22,7 @@ public class CustomerAuthService {
     private final CustomerPasswords passwords;
     private final JwtTokenIssuer tokens;
     private final Clock clock;
+    private final BusinessMetrics metrics;
 
     @Transactional
     public RegisteredCustomer register(
@@ -36,6 +38,7 @@ public class CustomerAuthService {
                         ErrorCode.PHONE_ALREADY_REGISTERED,
                         "Этот номер телефона уже зарегистрирован"));
 
+        metrics.recordCustomerRegistered();
         return new RegisteredCustomer(userId, name, phone, now);
     }
 
@@ -51,12 +54,15 @@ public class CustomerAuthService {
         boolean matches = passwords.matches(password, passwordHash);
 
         if (customer == null || !matches) {
+            metrics.recordCustomerLogin(false);
             throw new BadCredentialsException("Неверные учётные данные");
         }
 
-        return tokens.issue(customer.phone(), Map.of(
+        String token = tokens.issue(customer.phone(), Map.of(
                 "user_id", customer.id(),
                 "name", customer.name(),
                 "role", "ROLE_CUSTOMER"));
+        metrics.recordCustomerLogin(true);
+        return token;
     }
 }

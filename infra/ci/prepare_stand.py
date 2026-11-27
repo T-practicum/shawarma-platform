@@ -19,7 +19,8 @@ def temporary_compose():
     password = secrets.token_urlsafe(24)
     env = dict(os.environ, DB_NAME="ci", DB_USER="ci", DB_PASSWORD=password, DB_PORT="0", APP_PORT="0",
                JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode(),
-               SITE_DOMAIN="shawarma.example.com", ACME_EMAIL="ci@example.com")
+               SITE_DOMAIN="shawarma.example.com", ACME_EMAIL="ci@example.com",
+               GRAFANA_PASSWORD="ci-validation")
     # Compose подставляет переменные всего файла, но в тестовый стенд берём только app и db.
     config = subprocess.run(
         ["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "compose.server.yaml"),
