@@ -1,18 +1,33 @@
 # <img src="docs/assets/logo.svg" alt="Shawarma Platform" width="36" height="36" align="absmiddle">&nbsp; Shawarma Platform
 
+**CI / CD:**
 [![CI (develop)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml?query=branch%3Adevelop)
 [![CI / CD (main)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml/badge.svg?branch=main&event=push)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml?query=branch%3Amain+event%3Apush)
-[![Admin Web CI](https://github.com/T-practicum/shawarma-business-web/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/T-practicum/shawarma-business-web/actions/workflows/check.yml)
-[![Client Web CI](https://github.com/T-practicum/shawarma-client-web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/T-practicum/shawarma-client-web/actions/workflows/ci.yml)
-[![Production Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2Factuator%2Fhealth%2Freadiness&up_message=UP&down_message=DOWN&label=Production%20Stand)](https://shawarma.mooo.com/)
-[![Swagger UI](https://img.shields.io/badge/Swagger_UI-OpenAPI_3-85EA2D?logo=swagger&logoColor=black)](https://shawarma.mooo.com/swagger-ui/index.html)
 
+**Стенды:**
+[![Client Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2F&up_message=UP&down_message=DOWN&label=Client%20Stand)](https://shawarma.mooo.com/)
+[![Admin Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2Fadmin%2F&up_message=UP&down_message=DOWN&label=Admin%20Stand)](https://shawarma.mooo.com/admin/)
+[![Swagger UI](https://img.shields.io/badge/Swagger_UI-OpenAPI_3-85EA2D?logo=swagger&logoColor=black)](https://shawarma.mooo.com/swagger-ui/index.html)
+[![Grafana](https://img.shields.io/website?url=https%3A%2F%2Fgrafana-shawarma.mooo.com%2F&up_message=UP&down_message=DOWN&label=Grafana)](https://grafana-shawarma.mooo.com/)
+
+**Backend & Frontend:**
 ![Java 25](https://img.shields.io/badge/Java-25_LTS-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot 4.1.1](https://img.shields.io/badge/Spring_Boot-4.1.1-6DB33F?logo=springboot&logoColor=white)
-![Vue 3](https://img.shields.io/badge/Vue.js-3-4FC08D?logo=vuedotjs&logoColor=white)
 ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Vue 3](https://img.shields.io/badge/Vue.js-3-4FC08D?logo=vuedotjs&logoColor=white)
+
+**SRE & Monitoring:**
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-[![Monitoring](https://img.shields.io/badge/Monitoring-Prometheus_%2B_Grafana-F46800?logo=grafana&logoColor=white)](https://grafana-shawarma.mooo.com/)
+![Caddy 2](https://img.shields.io/badge/Caddy-2-1F88C0?logo=caddy&logoColor=white)
+![Prometheus 3.4.1](https://img.shields.io/badge/Prometheus-3.4.1-E6522C?logo=prometheus&logoColor=white)
+![Grafana 11.6.1](https://img.shields.io/badge/Grafana-11.6.1-F46800?logo=grafana&logoColor=white)
+![Alertmanager 0.28.1](https://img.shields.io/badge/Alertmanager-0.28.1-FF6600?logo=prometheus&logoColor=white)
+![Node Exporter 1.9.1](https://img.shields.io/badge/Node_Exporter-1.9.1-6DB33F?logo=prometheus&logoColor=white)
+![Postgres Exporter 0.17.1](https://img.shields.io/badge/Postgres_Exporter-0.17.1-4169E1?logo=postgresql&logoColor=white)
+![cAdvisor 0.52.1](https://img.shields.io/badge/cAdvisor-0.52.1-2496ED?logo=docker&logoColor=white)
+![Grafana Cloud IRM](https://img.shields.io/badge/Grafana_Cloud-IRM-FF6600?logo=grafana&logoColor=white)
+![Telegram Alerts](https://img.shields.io/badge/Telegram-Alerts-0088CC?logo=telegram&logoColor=white)
+
 
 Цифровая платформа для точек продажи шаурмы: клиентский сервис для заказа на самовывоз и панель управления для сотрудников и кухни. Проект создан в рамках проектного практикума Т-Банка.
 
@@ -136,7 +151,8 @@ git subtree pull --prefix=frontend/client --squash https://github.com/T-practicu
 ## CI/CD
 
 - PR в `develop` и `main`, push в эти ветки и ручной запуск запускают CI.
-- Backend CI проверяет Java, миграции, схему PostgreSQL, health и восстановление после отказа БД. Он также проверяет оба профиля Compose и оба варианта Caddyfile в контейнере без сети, с тестовыми значениями.
+- Infra CI (`infra`) проверяет оба профиля Compose, оба варианта Caddyfile, конфигурацию и правила Prometheus, генерацию конфига Alertmanager и сборку образа Grafana.
+- Backend CI проверяет Java, миграции, схему PostgreSQL, health и восстановление после отказа БД.
 - Frontend CI запускается отдельно для админки и клиента. Он проверяет контракты, lint, модульные и браузерные тесты, production-сборку и сборку Docker-образов.
 - Перед merge в `main` изменения вручную проверяет `Radma123` или `YaiiFaii`.
 - После успешного CI в `main` CD обновляет стенд через self-hosted runner и rootless Docker.
@@ -204,7 +220,7 @@ CI проверяет конфиг с тестовыми значениями; �
 │   ├── diagrams/                           # ER и архитектурные схемы
 │   ├── qa/                                 # Тест-план, кейсы, шаблон баг-репорта
 │   └── operations/                         # Документация SRE
-├── infra/                                  # Проверки CI, тестовый стенд и Caddy
+├── infra/                                  # Проверки CI, локальный запуск, Caddy и мониторинг
 ├── frontend/
 │   ├── admin/                              # Импорт shawarma-business-web
 │   └── client/                             # Импорт shawarma-client-web
