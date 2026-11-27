@@ -11,22 +11,44 @@
 ## 1. Подтянуть новые переменные из обновления (скрипт для терминала)
 
 Скрипт:
-- предлагает выбрать, откуда взять актуальный `.env.example`: из GitHub (`main`, `develop`, произвольная ветка/тег/коммит) или из локального файла на сервере (например, из checkout runner);
-- делает резервную копию `production.env` с правами `0600`;
+- автоматически находит серверный `.env` (`~/.config/shawarma-platform/production.env`, `~/shawarma-keys/.env` или `./.env`), а если не находит — спрашивает путь (либо принимает `ENV_FILE=...`);
+- предлагает выбрать источник актуального `.env.example`: локальный файл из checkout runner (по умолчанию — не требует токена для приватного репозитория), GitHub с `GITHUB_TOKEN` (`main`, `develop`, произвольная ветка/тег/коммит) или встроенный режим без шаблона;
+- делает резервную копию `.env` с правами `0600`;
 - добавляет **только отсутствующие** ключи из `.env.example`, не трогая существующие значения;
 - заполняет пустые или отсутствующие серверные параметры (`SPRING_PROFILES_ACTIVE=prod`, `DOCKER_SOCK`, `DOCKER_DATA_DIR`, `GRAFANA_ROOT_URL`) и автогенерирует пустые секреты (`DB_PASSWORD`, `JWT_SECRET`, `GRAFANA_PASSWORD`);
 - выводит список добавленных ключей (без вывода секретов в терминал) и список ключей, которые остались пустыми.
 
 ```bash
 bash -euo pipefail <<'EOF'
-ENV_FILE="${ENV_FILE:-${HOME}/.config/shawarma-platform/production.env}"
+ENV_FILE="${ENV_FILE:-}"
 REPO="T-practicum/shawarma-platform"
 DEFAULT_LOCAL_TEMPLATE="${HOME}/actions-runner/_work/shawarma-platform/shawarma-platform/.env.example"
 BRANCH="${BRANCH:-}"
 TEMPLATE_FILE="${TEMPLATE_FILE:-}"
+GH_AUTH_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 
-if [[ ! -f "$ENV_FILE" ]]; then
-  echo "Ошибка: файл ${ENV_FILE} не найден. Для первого запуска используйте runbooks/first-deploy.md." >&2
+# 0. Находим серверный файл с переменными (или спрашиваем путь)
+if [[ -z "$ENV_FILE" ]]; then
+  for candidate in \
+    "${HOME}/.config/shawarma-platform/production.env" \
+    "${HOME}/shawarma-keys/.env" \
+    "${HOME}/shawarma-keys/production.env" \
+    "./.env"; do
+    if [[ -f "$candidate" ]]; then
+      ENV_FILE="$candidate"
+      break
+    fi
+  done
+fi
+
+if [[ -z "$ENV_FILE" && -r /dev/tty ]]; then
+  printf 'Путь к серверному .env (не найден по стандартным путям): ' > /dev/tty
+  IFS= read -r ENV_FILE < /dev/tty
+fi
+
+ENV_FILE="${ENV_FILE/#\~/$HOME}"
+if [[ -z "$ENV_FILE" || ! -f "$ENV_FILE" ]]; then
+  echo "Ошибка: файл '${ENV_FILE:-<не задан>}' не найден. Передайте ENV_FILE=... или используйте runbooks/first-deploy.md." >&2
   exit 1
 fi
 
@@ -41,26 +63,34 @@ cleanup() {
 }
 trap cleanup EXIT
 
+SKIP_TEMPLATE=0
 if [[ -z "$TEMPLATE_FILE" && -z "$BRANCH" ]]; then
   if [[ ! -r /dev/tty ]]; then
-    echo "Ошибка: нет интерактивного терминала. Передайте BRANCH=... или TEMPLATE_FILE=..." >&2
+    echo "Ошибка: нет интерактивного терминала. Передайте TEMPLATE_FILE=... или BRANCH=... (с GITHUB_TOKEN для приватного репо)." >&2
     exit 1
   fi
 
   cat > /dev/tty <<MENU
+Найден файл: ${ENV_FILE}
 Откуда взять актуальный .env.example?
-  1) GitHub — ветка main (по умолчанию)
-  2) GitHub — ветка develop
-  3) GitHub — указать другую ветку / тег / коммит
-  4) Локальный файл на сервере
+  1) Локальный файл на сервере (по умолчанию, работает без токена)
+  2) GitHub — ветка main (для приватного репо нужен GITHUB_TOKEN)
+  3) GitHub — ветка develop (для приватного репо нужен GITHUB_TOKEN)
+  4) GitHub — указать другую ветку / тег / коммит
+  5) Без шаблона (заполнить только обязательные серверные ключи и секреты)
 MENU
-  printf 'Выбор [1-4, Enter = 1]: ' > /dev/tty
+  printf 'Выбор [1-5, Enter = 1]: ' > /dev/tty
   IFS= read -r CHOICE < /dev/tty
 
   case "${CHOICE:-1}" in
-    1) BRANCH="main" ;;
-    2) BRANCH="develop" ;;
-    3)
+    1)
+      printf 'Путь к .env.example [Enter = %s]: ' "$DEFAULT_LOCAL_TEMPLATE" > /dev/tty
+      IFS= read -r TEMPLATE_FILE < /dev/tty
+      TEMPLATE_FILE="${TEMPLATE_FILE:-$DEFAULT_LOCAL_TEMPLATE}"
+      ;;
+    2) BRANCH="main" ;;
+    3) BRANCH="develop" ;;
+    4)
       printf 'Введите имя ветки, тега или SHA коммита: ' > /dev/tty
       IFS= read -r BRANCH < /dev/tty
       if [[ -z "$BRANCH" ]]; then
@@ -68,11 +98,7 @@ MENU
         exit 1
       fi
       ;;
-    4)
-      printf 'Путь к .env.example [Enter = %s]: ' "$DEFAULT_LOCAL_TEMPLATE" > /dev/tty
-      IFS= read -r TEMPLATE_FILE < /dev/tty
-      TEMPLATE_FILE="${TEMPLATE_FILE:-$DEFAULT_LOCAL_TEMPLATE}"
-      ;;
+    5) SKIP_TEMPLATE=1 ;;
     *)
       echo "Ошибка: неизвестный вариант '${CHOICE}'." >&2
       exit 1
@@ -80,7 +106,9 @@ MENU
   esac
 fi
 
-if [[ -n "$TEMPLATE_FILE" ]]; then
+if [[ "$SKIP_TEMPLATE" -eq 1 ]]; then
+  SOURCE_LABEL="без шаблона (только серверные ключи)"
+elif [[ -n "$TEMPLATE_FILE" ]]; then
   # Раскрываем ведущую тильду, если пользователь ввёл ~/...
   TEMPLATE_FILE="${TEMPLATE_FILE/#\~/$HOME}"
   if [[ ! -r "$TEMPLATE_FILE" ]]; then
@@ -91,10 +119,26 @@ if [[ -n "$TEMPLATE_FILE" ]]; then
 else
   TMP_TEMPLATE="$(mktemp)"
   RAW_URL="https://raw.githubusercontent.com/${REPO}/${BRANCH}/.env.example"
-  if ! curl -fsSL "$RAW_URL" -o "$TMP_TEMPLATE"; then
-    echo "Ошибка: не удалось скачать ${RAW_URL}." >&2
-    echo "Проверьте имя ветки или выберите вариант 4 (локальный файл из checkout runner)." >&2
-    exit 1
+  CURL_ARGS=(-fsSL)
+  if [[ -n "$GH_AUTH_TOKEN" ]]; then
+    CURL_ARGS+=(-H "Authorization: Bearer ${GH_AUTH_TOKEN}")
+  fi
+  if ! curl "${CURL_ARGS[@]}" "$RAW_URL" -o "$TMP_TEMPLATE"; then
+    if [[ -z "$GH_AUTH_TOKEN" && -r /dev/tty ]]; then
+      echo "GitHub вернул ошибку (для приватного репозитория нужен токен с правом Contents: Read)." >&2
+      printf 'Введите GitHub PAT (скрыт, Enter — прервать): ' > /dev/tty
+      IFS= read -rs GH_AUTH_TOKEN < /dev/tty
+      printf '\n' > /dev/tty
+      if [[ -n "$GH_AUTH_TOKEN" ]] && curl -fsSL -H "Authorization: Bearer ${GH_AUTH_TOKEN}" "$RAW_URL" -o "$TMP_TEMPLATE"; then
+        :
+      else
+        echo "Ошибка: не удалось скачать ${RAW_URL}. Выберите вариант 1 (локальный файл) или 5 (без шаблона)." >&2
+        exit 1
+      fi
+    else
+      echo "Ошибка: не удалось скачать ${RAW_URL}. Проверьте имя ветки/токен или выберите вариант 1/5." >&2
+      exit 1
+    fi
   fi
   TEMPLATE_FILE="$TMP_TEMPLATE"
   SOURCE_LABEL="GitHub (${REPO}@${BRANCH})"
@@ -135,16 +179,32 @@ set_if_empty() {
   return 0
 }
 
-# 3. Дописываем отсутствующие ключи из .env.example
-while IFS= read -r line || [[ -n "$line" ]]; do
-  line="${line%$'\r'}"
-  [[ "$line" =~ ^[A-Z0-9_]+= ]] || continue
-  key="${line%%=*}"
-  if ! grep -qE "^${key}=" "$ENV_FILE"; then
-    printf '%s\n' "$line" >> "$ENV_FILE"
+ensure_key() {
+  local file="$1" key="$2" default_val="$3"
+  if ! grep -qE "^${key}=" "$file"; then
+    printf '%s=%s\n' "$key" "$default_val" >> "$file"
     ADDED_KEYS+=("$key")
   fi
-done < "$TEMPLATE_FILE"
+}
+
+# 3. Дописываем отсутствующие ключи из .env.example (или базовый набор мониторинга)
+if [[ "$SKIP_TEMPLATE" -eq 0 ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[A-Z0-9_]+= ]] || continue
+    key="${line%%=*}"
+    if ! grep -qE "^${key}=" "$ENV_FILE"; then
+      printf '%s\n' "$line" >> "$ENV_FILE"
+      ADDED_KEYS+=("$key")
+    fi
+  done < "$TEMPLATE_FILE"
+else
+  ensure_key "$ENV_FILE" GRAFANA_DOMAIN "grafana-shawarma.mooo.com"
+  ensure_key "$ENV_FILE" GRAFANA_USER "admin"
+  ensure_key "$ENV_FILE" GRAFANA_PASSWORD ""
+  ensure_key "$ENV_FILE" GRAFANA_IRM_WEBHOOK_URL ""
+  ensure_key "$ENV_FILE" DMS_WEBHOOK_URL ""
+fi
 
 # 4. Заполняем серверные параметры и пустые секреты (не трогая уже заданные!)
 DEPLOY_UID="$(id -u)"
@@ -175,7 +235,7 @@ echo "================================================================"
 echo "Источник шаблона: ${SOURCE_LABEL}"
 echo "Файл обновлён: ${ENV_FILE}"
 echo "Резервная копия: ${BACKUP_FILE}"
-echo "Добавлены ключи из .env.example (${#ADDED_KEYS[@]}): $(fmt_keys ${ADDED_KEYS[@]+"${ADDED_KEYS[@]}"})"
+echo "Добавлены ключи (${#ADDED_KEYS[@]}): $(fmt_keys ${ADDED_KEYS[@]+"${ADDED_KEYS[@]}"})"
 echo "Автозаполнены пустые значения (${#FILLED_KEYS[@]}): $(fmt_keys ${FILLED_KEYS[@]+"${FILLED_KEYS[@]}"})"
 
 EMPTY_KEYS=()
