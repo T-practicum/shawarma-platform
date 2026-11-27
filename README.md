@@ -1,5 +1,19 @@
 # <img src="docs/assets/logo.svg" alt="Shawarma Platform" width="36" height="36" align="absmiddle">&nbsp; Shawarma Platform
 
+[![CI (develop)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml?query=branch%3Adevelop)
+[![CI / CD (main)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml/badge.svg?branch=main&event=push)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml?query=branch%3Amain+event%3Apush)
+[![Admin Web CI](https://github.com/T-practicum/shawarma-business-web/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/T-practicum/shawarma-business-web/actions/workflows/check.yml)
+[![Client Web CI](https://github.com/T-practicum/shawarma-client-web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/T-practicum/shawarma-client-web/actions/workflows/ci.yml)
+[![Production Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2Factuator%2Fhealth%2Freadiness&up_message=UP&down_message=DOWN&label=Production%20Stand)](https://shawarma.mooo.com/)
+[![Swagger UI](https://img.shields.io/badge/Swagger_UI-OpenAPI_3-85EA2D?logo=swagger&logoColor=black)](https://shawarma.mooo.com/swagger-ui/index.html)
+
+![Java 25](https://img.shields.io/badge/Java-25_LTS-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot 4.1.1](https://img.shields.io/badge/Spring_Boot-4.1.1-6DB33F?logo=springboot&logoColor=white)
+![Vue 3](https://img.shields.io/badge/Vue.js-3-4FC08D?logo=vuedotjs&logoColor=white)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![Monitoring](https://img.shields.io/badge/Monitoring-Prometheus_%2B_Grafana-F46800?logo=grafana&logoColor=white)](https://grafana-shawarma.mooo.com/)
+
 Цифровая платформа для точек продажи шаурмы: клиентский сервис для заказа на самовывоз и панель управления для сотрудников и кухни. Проект создан в рамках проектного практикума Т-Банка.
 
 ## Содержание
@@ -58,7 +72,7 @@
 make init
 ```
 
-Команда создаёт `.env` из шаблона, генерирует пустые локальные `DB_PASSWORD` и `JWT_SECRET` (уже заданные значения сохраняются) и ставит зависимости обоих фронтендов.
+Команда создаёт `.env` из шаблона, генерирует пустые локальные `DB_PASSWORD`, `JWT_SECRET` и `GRAFANA_PASSWORD` (уже заданные значения сохраняются) и ставит зависимости обоих фронтендов.
 
 > Чтобы при первом запуске бэкенда загрузились тестовые данные, задайте в `.env` значение `SPRING_PROFILES_ACTIVE=dev` **до** запуска.
 
@@ -67,7 +81,7 @@ make init
 | Команда | Что запускает |
 | --- | --- |
 | `make backend` | Spring Boot через Gradle + PostgreSQL в Docker. API по умолчанию: `http://127.0.0.1:8080`. |
-| `make up` | Весь стенд в Docker (профиль `local`). Клиент: `http://127.0.0.1:8088/`, админка: `http://127.0.0.1:8088/admin/`. |
+| `make up` | Весь стенд в Docker (профиль `local`, включая мониторинг). Клиент: `http://127.0.0.1:8088/`, админка: `http://127.0.0.1:8088/admin/`, Grafana: `http://127.0.0.1:8089/`. |
 | `make frontend` | Vite с моками MSW. Админка: `http://127.0.0.1:5173`, клиент: `http://127.0.0.1:5174`. |
 | `make dev` | Spring Boot + PostgreSQL + оба Vite-фронта с реальным API (фронты стартуют после готовности бэкенда). |
 | `make down` | Останавливает локальные контейнеры; данные PostgreSQL сохраняются. |
@@ -128,25 +142,26 @@ git subtree pull --prefix=frontend/client --squash https://github.com/T-practicu
 - После успешного CI в `main` CD обновляет стенд через self-hosted runner и rootless Docker.
 - Runner работает под отдельным серверным пользователем: его Docker используется только для этого проекта. Rootless-контекст должен быть выбран у этого пользователя и доступен службе runner.
 - Секреты хранятся на сервере вне репозитория. Данные PostgreSQL сохраняются между обновлениями.
-- В GitHub Actions Variables нужно задать `DEPLOY_ENV_FILE`: абсолютный путь к доступному для чтения файлу секретов, например `/home/runner/.config/shawarma-platform/production.env` (замените `runner` на серверного пользователя). CD передаёт путь через `COMPOSE_ENV_FILES`; без доступного файла деплой остановится до сборки.
+- В GitHub Actions Variables нужно задать `DEPLOY_ENV_FILE`: абсолютный путь к доступному для чтения файлу секретов, например `/home/runner/.config/shawarma-platform/production.env` (замените `runner` на серверного пользователя). CD передаёт путь через `COMPOSE_ENV_FILES`; без доступного файла деплой остановится до сборки. Пошаговая инструкция первичной настройки сервера, rootless Docker, генерации секретов и `DEPLOY_ENV_FILE` — в [runbook первого размещения](docs/operations/runbooks/first-deploy.md).
 - CD запускает серверный профиль Spring `prod`; Liquibase применит подключённую prod-миграцию демонстрационных данных при следующем деплое. Она выполнится один раз. Учётные данные из миграции публичны (`dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`, клиент `+79000000001`; пароль `shawarma-dev`) — после проверки смените или отключите их.
 - Имя проекта берётся из `name: shawarma-platform` в `compose.server.yaml`. Не переопределяйте его в окружении runner или файле секретов: другое имя создаст отдельные ресурсы, включая том БД. Если стенд уже запущен с другим именем, перед переходом нужно согласовать имя с существующим стендом.
 - CD включает профиль `server` единого `compose.server.yaml`, собирает Spring Boot, Caddy и оба фронтенда из одного checkout, затем обновляет контейнеры. Compose ждёт готовности PostgreSQL, Spring и обоих фронтендов по healthcheck. Внешний HTTPS проверяется отдельно. Автоматического отката нет.
 - После деплоя, в том числе при ошибке, отдельный шаг удаляет неиспользуемые образы без тегов и неиспользуемый кеш сборки старше семи дней. Контейнеры и тома БД не удаляются; при принудительной остановке runner очистка не гарантируется.
 - Caddyfile входит в образ. При изменении конфига прокси пересоздаётся, возможен короткий перерыв запросов. Тома сертификатов сохраняются между обновлениями.
+- [Запуск на develop от 15.11.2026](https://github.com/T-practicum/shawarma-platform/actions/runs/43729685151) подтвердил тогдашние проверки миграций, Java, runtime-схемы, health и восстановления БД. Серверный стенд развёрнут.
 
 ### Адреса серверного стенда
 
-Адреса сервисов, настроенные в конфигурации стенда:
+Серверный стенд развёрнут по HTTPS:
 
-| Компонент | Адрес | Состояние конфигурации |
+| Компонент | Адрес | Состояние |
 |---|---|---|
-| API | `https://shawarma.mooo.com/api/v1/…` | Маршрут подготовлен |
-| Swagger | `https://shawarma.mooo.com/swagger-ui/index.html` | Маршрут подготовлен |
-| Readiness | `https://shawarma.mooo.com/actuator/health/readiness` | Маршрут подготовлен |
-| Админка | `https://shawarma.mooo.com/admin/` | Маршрут подготовлен |
-| Клиентский сайт | `https://shawarma.mooo.com/` | Маршрут подготовлен |
-| Grafana | `https://grafana-shawarma.mooo.com/` | Сервис и маршрут закомментированы |
+| API | `https://shawarma.mooo.com/api/v1/…` | Доступен |
+| Swagger | `https://shawarma.mooo.com/swagger-ui/index.html` | Доступен |
+| Readiness | `https://shawarma.mooo.com/actuator/health/readiness` | Доступен |
+| Админка | `https://shawarma.mooo.com/admin/` | Доступен |
+| Клиентский сайт | `https://shawarma.mooo.com/` | Доступен |
+| Grafana | `https://grafana-shawarma.mooo.com/` | Подключена в `compose.server.yaml` и `Caddyfile` (нужен `GRAFANA_PASSWORD` на сервере) |
 
 ### Проверка после деплоя
 
