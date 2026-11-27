@@ -14,6 +14,7 @@ import shawarma.business.kitchen.persistence.KitchenOrderItemRepository;
 import shawarma.business.kitchen.persistence.KitchenOrderStatusRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 import shawarma.shared.order.CancellationReason;
 import shawarma.shared.order.OrderStatus;
 
@@ -28,6 +29,7 @@ public class KitchenOrderStatusService {
 	private final KitchenOrderStatusRepository updates;
 	private final KitchenOrderItemRepository items;
 	private final Clock clock;
+	private final BusinessMetrics metrics;
 
 	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
 	@Transactional
@@ -48,7 +50,10 @@ public class KitchenOrderStatusService {
 		}
 
 		saveNewStatus(orderId, placeId, current.status(), target, reason, comment, now);
-		return loadOrderView(orderId, placeId);
+		KitchenOrderView view = loadOrderView(orderId, placeId);
+		metrics.recordOrderStatusTransition(
+				placeId, target, reason, view.createdAt(), view.cookingStartedAt(), view.readyAt());
+		return view;
 	}
 
 	private static void validateRequest(OrderStatus target, CancellationReason reason, String comment) {

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 
 /** Проверяет права менеджера и выполняет команды; об отказе сообщает после сохранения актуального статуса. */
 @Service
@@ -15,6 +16,7 @@ public class PlaceService {
 
 	private final PlaceAccessGuard access;
 	private final PlaceTransactions transactions;
+	private final BusinessMetrics metrics;
 
 	public record ScheduleUpdate(LocalTime openingTime, LocalTime closingTime) {}
 
@@ -43,12 +45,15 @@ public class PlaceService {
 		if (result.pauseRejected()) {
 			throw new ApiException(ErrorCode.PLACE_PAUSE_NOT_ALLOWED, "Пауза допустима только в интервале приёма из OPEN");
 		}
+		metrics.recordPlacePaused(placeId);
 		return result;
 	}
 
 	@PreAuthorize("hasRole('MANAGER')")
 	public PlaceOperationResult resume(long placeId) {
 		access.checkAccess(placeId);
-		return transactions.resume(placeId);
+		PlaceOperationResult result = transactions.resume(placeId);
+		metrics.recordPlaceResumed(placeId);
+		return result;
 	}
 }

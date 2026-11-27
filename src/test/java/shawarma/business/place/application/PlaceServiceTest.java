@@ -5,10 +5,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.place.domain.PlaceState;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 import shawarma.shared.place.PlaceStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +25,8 @@ class PlaceServiceTest {
 
 	private final PlaceAccessGuard access = mock(PlaceAccessGuard.class);
 	private final PlaceTransactions transactions = mock(PlaceTransactions.class);
-	private final PlaceService service = new PlaceService(access, transactions);
+	private final BusinessMetrics metrics = new BusinessMetrics(new SimpleMeterRegistry());
+	private final PlaceService service = new PlaceService(access, transactions, metrics);
 
 	@ParameterizedTest
 	@ValueSource(ints = {0, -1, Integer.MIN_VALUE})

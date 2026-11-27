@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 import shawarma.customer.auth.application.CustomerAccessService;
 import shawarma.customer.cart.domain.PriceCalculator;
 import shawarma.customer.cart.persistence.CartRepository;
@@ -49,12 +50,22 @@ public class OrderCreationService {
     private final CustomerAccessService customerAccessService;
     private final OrderCreationPlaceRepository placeRepository;
     private final Clock clock;
+    private final BusinessMetrics metrics;
 
     private final PriceCalculator priceCalculator =
             new PriceCalculator();
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long createOrder(Long userId, String customerName) {
+        try {
+            return createOrderInternal(userId, customerName);
+        } catch (ApiException exception) {
+            metrics.recordOrderRejected(exception.getCode());
+            throw exception;
+        }
+    }
+
+    private Long createOrderInternal(Long userId, String customerName) {
 
         // 1. Проверка обязательных данных
         if (userId == null ||
@@ -248,6 +259,8 @@ public class OrderCreationService {
 
         // 12. Очистка корзины
         cartRepository.deleteCart(userId);
+
+        metrics.recordOrderCreated(cart.placeId(), totalAmount);
 
         // 13. Возврат ID созданного заказа
         return order.getId();

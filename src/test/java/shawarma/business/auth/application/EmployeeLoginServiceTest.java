@@ -10,11 +10,13 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import shawarma.business.auth.domain.EmployeeRole;
 import shawarma.business.auth.persistence.EmployeeEntity;
 import shawarma.business.auth.persistence.EmployeeRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 import shawarma.common.security.JwtTokenIssuer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,7 +33,8 @@ class EmployeeLoginServiceTest {
 	private final EmployeeRepository employees = mock(EmployeeRepository.class);
 	private final PasswordEncoder passwords = mock(PasswordEncoder.class);
 	private final JwtTokenIssuer tokens = mock(JwtTokenIssuer.class);
-	private final EmployeeLoginService service = new EmployeeLoginService(employees, passwords, tokens);
+	private final BusinessMetrics metrics = new BusinessMetrics(new SimpleMeterRegistry());
+	private final EmployeeLoginService service = new EmployeeLoginService(employees, passwords, tokens, metrics);
 
 	@ParameterizedTest
 	@ValueSource(strings = {"\uD800", "\uDC00", "\uD800A", "A\uDC00", "\uD800\uD800", "\uDC00\uD800"})
