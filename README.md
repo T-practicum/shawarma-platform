@@ -1,16 +1,55 @@
-# Shawarma Platform
+# <img src="docs/assets/logo.svg" alt="Shawarma Platform" width="36" height="36" align="absmiddle">&nbsp; Shawarma Platform
 
-Учебный проект проектного практикума Т-Банка — цифровой сервис для точек продажи шаурмы рядом с университетом и ИТ-хабом Т-Банка в Уфе.
+**CI / CD:**
+[![CI (develop)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml?query=branch%3Adevelop)
+[![CI / CD (main)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml/badge.svg?branch=main&event=push)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml?query=branch%3Amain+event%3Apush)
 
-> **Статус:** разработка MVP / Дедлайн 2.
+**Стенды:**
+[![Client Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2F&up_message=UP&down_message=DOWN&label=Client%20Stand)](https://shawarma.mooo.com/)
+[![Admin Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2Fadmin%2F&up_message=UP&down_message=DOWN&label=Admin%20Stand)](https://shawarma.mooo.com/admin/)
+[![Swagger UI](https://img.shields.io/badge/Swagger_UI-OpenAPI_3-85EA2D?logo=swagger&logoColor=black)](https://shawarma.mooo.com/swagger-ui/index.html)
+[![Grafana](https://img.shields.io/website?url=https%3A%2F%2Fgrafana-shawarma.mooo.com%2F&up_message=UP&down_message=DOWN&label=Grafana)](https://grafana-shawarma.mooo.com/)
+
+**Backend & Frontend:**
+![Java 25](https://img.shields.io/badge/Java-25_LTS-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot 4.1.1](https://img.shields.io/badge/Spring_Boot-4.1.1-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Vue 3](https://img.shields.io/badge/Vue.js-3-4FC08D?logo=vuedotjs&logoColor=white)
+
+**SRE & Monitoring:**
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![Caddy 2](https://img.shields.io/badge/Caddy-2-1F88C0?logo=caddy&logoColor=white)
+![Prometheus 3.4.1](https://img.shields.io/badge/Prometheus-3.4.1-E6522C?logo=prometheus&logoColor=white)
+![Grafana 11.6.1](https://img.shields.io/badge/Grafana-11.6.1-F46800?logo=grafana&logoColor=white)
+![Alertmanager 0.28.1](https://img.shields.io/badge/Alertmanager-0.28.1-FF6600?logo=prometheus&logoColor=white)
+![Node Exporter 1.9.1](https://img.shields.io/badge/Node_Exporter-1.9.1-6DB33F?logo=prometheus&logoColor=white)
+![Postgres Exporter 0.17.1](https://img.shields.io/badge/Postgres_Exporter-0.17.1-4169E1?logo=postgresql&logoColor=white)
+![cAdvisor 0.52.1](https://img.shields.io/badge/cAdvisor-0.52.1-2496ED?logo=docker&logoColor=white)
+![Grafana Cloud IRM](https://img.shields.io/badge/Grafana_Cloud-IRM-FF6600?logo=grafana&logoColor=white)
+![Telegram Alerts](https://img.shields.io/badge/Telegram-Alerts-0088CC?logo=telegram&logoColor=white)
+
+
+Цифровая платформа для точек продажи шаурмы: клиентский сервис для заказа на самовывоз и панель управления для сотрудников и кухни. Проект создан в рамках проектного практикума Т-Банка.
+
+## Содержание
+
+- [Цель и возможности](#цель-и-возможности)
+- [Команды](#команды)
+- [Технологии](#технологии)
+- [Быстрый старт](#быстрый-старт)
+- [Обновление фронтендов](#обновление-фронтендов)
+- [CI/CD](#cicd)
+- [Структура репозитория](#структура-репозитория)
+- [Запуск через Gradle (без Make)](#запуск-через-gradle-без-make)
+- [Swagger UI](#swagger-ui)
+- [Данные для разработки](#данные-для-разработки)
+- [Договорённости по Git](#договорённости-по-git)
 
 ## Цель и возможности
 
 Клиентский контур: регистрация и вход, просмотр точек и меню, корзина, заказ на самовывоз с оплатой на кассе, просмотр активных и последнего заказа.
 
 Бизнес-контур: реализованы вход и профиль сотрудников, управление персоналом, очередь и карточка заказа, смена статусов и отмена, управление меню, модификаторами, чтение и обновление стоп-листа, статус, расписание и пауза точки.
-
-Объём MVP закреплён в [общей спецификации](docs/requirements/shared/platform_specification.md). История заказов, отзывы, избранное, платежи через API и складской учёт отложены.
 
 Также реализованы список и карточка точек, работа по расписанию, JWT, единый формат ошибок, миграции БД и интеграционные тесты. Клиентские сценарии и сквозная интеграция остаются в работе.
 
@@ -35,42 +74,57 @@
 
 ## Быстрый старт
 
-Команды выполняются из корня проекта. Нужны GNU Make, Python 3.10+ и Node.js из ветки 24 с npm (от 24.15).
-Для `backend`, `dev` и `up` нужен Docker с Compose 2.24.4+, для `backend` и `dev` также нужен JDK 25.
-На Windows команды Make рассчитаны на WSL.
+Все команды выполняются из корня проекта (на Windows — через WSL).
+
+**Требования:**
+- для `init` и всех команд: GNU Make, Python 3.10+, Node.js 24 (от 24.15) с npm;
+- для `up`, `backend`, `dev`, `build`, `test` и `ci`: Docker с Compose 2.24.4+;
+- для `backend`, `dev`, сборки Gradle (`build`, `run`) и проверок (`test`, `ci`): JDK 25.
+
+### 1. Первичная настройка
 
 ```bash
 make init
 ```
 
-`init` создаёт `.env` из шаблона, заполняет пустые локальные `DB_PASSWORD` и `JWT_SECRET`
-и устанавливает зависимости админки и клиентского сайта. Заданные значения в `.env` сохраняются.
-Для загрузки тестовых данных установите `SPRING_PROFILES_ACTIVE=dev` до первого запуска бэкенда.
+Команда создаёт `.env` из шаблона, генерирует пустые локальные `DB_PASSWORD`, `JWT_SECRET` и `GRAFANA_PASSWORD` (уже заданные значения сохраняются) и ставит зависимости обоих фронтендов.
+
+> Чтобы при первом запуске бэкенда загрузились тестовые данные, задайте в `.env` значение `SPRING_PROFILES_ACTIVE=dev` **до** запуска.
+
+### 2. Основные команды запуска
 
 | Команда | Что запускает |
 | --- | --- |
-| `make backend` | Spring Boot напрямую через Gradle и PostgreSQL в Docker. API по умолчанию на `http://127.0.0.1:8080`. |
-| `make up` | Полный стенд в Docker с Compose-профилем `local`. Клиент на `http://127.0.0.1:8088/`, админка на `http://127.0.0.1:8088/admin/`. |
-| `make frontend` | Vite с моками MSW. Админка на `http://127.0.0.1:5173`, клиент на `http://127.0.0.1:5174`. |
-| `make dev` | Spring Boot, PostgreSQL и оба Vite-фронта с настоящим API. Фронты запускаются после readiness бэкенда. |
-| `make down` | Останавливает локальные контейнеры, данные PostgreSQL сохраняются. |
+| `make backend` | Spring Boot через Gradle + PostgreSQL в Docker. API по умолчанию: `http://127.0.0.1:8080`. |
+| `make up` | Весь стенд в Docker (профиль `local`, включая мониторинг). Клиент: `http://127.0.0.1:8088/`, админка: `http://127.0.0.1:8088/admin/`, Grafana: `http://127.0.0.1:8089/`. |
+| `make frontend` | Vite с моками MSW. Админка: `http://127.0.0.1:5173`, клиент: `http://127.0.0.1:5174`. |
+| `make dev` | Spring Boot + PostgreSQL + оба Vite-фронта с реальным API (фронты стартуют после готовности бэкенда). |
+| `make down` | Останавливает локальные контейнеры; данные PostgreSQL сохраняются. |
 
-`make frontend` и `make dev` принимают `APP=admin` или `APP=client` для запуска одного фронта.
-`Ctrl+C` останавливает Vite и Spring Boot, запущенные в терминале. PostgreSQL останавливается через
-`make down`. Используйте `make down` перед переключением с `make up` на `make backend` или `make dev`.
+**Важные нюансы:**
+- **Один фронтенд:** в `make frontend` и `make dev` можно передать `APP=admin` или `APP=client`.
+- **Остановка:** `Ctrl+C` завершает только Vite и Spring Boot в терминале; PostgreSQL останавливается через `make down`.
+- **Переключение режимов:** перед переходом с `make up` на `make backend` или `make dev` выполните `make down`.
+- **Если порт `8088` занят старым `caddy`:** один раз выполните из корня `docker compose -f compose.server.yaml --profile server stop caddy` — затем `make up` запустит `caddy-local` на том же адресе и с сохранённой БД.
 
-Если локальный контейнер `caddy` от предыдущей версии уже занимает порт `8088`, один раз остановите его
-из корня платформы командой `docker compose -f compose.server.yaml --profile server stop caddy`.
-После этого `make up` запустит `caddy-local` с тем же адресом и сохранённой БД.
+### 3. Вспомогательные команды и проверки
 
-`make help` выводит все команды. `make status` показывает состояние контейнеров, `make logs` — последние логи.
-`make check` проверяет конфигурацию Compose без запуска контейнеров. `make image` собирает Docker-образ Java-приложения.
-`make build` запускает сборку Gradle с проверками. `make run` напрямую вызывает `./gradlew bootRun` и требует уже настроенного подключения к PostgreSQL.
-`make test` запускает Java-тесты с Testcontainers. `make ci` проверяет миграции, Java, схему, health и
-восстановление после отказа БД в изолированном стенде. Для сборки Gradle и этих проверок нужны JDK 25 и Docker.
-Описание проверок — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
+| Команда | Назначение |
+| --- | --- |
+| `make help` | Выводит список всех доступных команд. |
+| `make status` / `make logs` | Показывает состояние контейнеров и последние логи. |
+| `make check` | Проверяет конфигурацию Compose без запуска контейнеров. |
+| `make image` | Собирает Docker-образ Java-приложения. |
+| `make build` | Запускает сборку Gradle с проверками (нужны JDK 25 и Docker). |
+| `make run` | Вызывает `./gradlew bootRun` напрямую (требует уже настроенного PostgreSQL). |
+| `make test` | Запускает Java-тесты с Testcontainers (нужны JDK 25 и Docker). |
+| `make ci` | Проверяет миграции, Java, схему, health и восстановление после отказа БД в изолированном стенде (нужны JDK 25 и Docker). |
+
+Подробное описание проверок — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
 
 ## Обновление фронтендов
+
+> **Важно:** делать прямые коммиты в папку `frontend/` (`frontend/admin`, `frontend/client`) **нельзя**. Все изменения кода, документации и `Dockerfile` фронтендов вносятся только в их исходные репозитории и попадают в платформу через `git subtree pull`.
 
 Для каждого изменения фронтенда нужны два PR.
 
@@ -97,32 +151,33 @@ git subtree pull --prefix=frontend/client --squash https://github.com/T-practicu
 ## CI/CD
 
 - PR в `develop` и `main`, push в эти ветки и ручной запуск запускают CI.
-- Backend CI проверяет Java, миграции, схему PostgreSQL, health и восстановление после отказа БД. Он также проверяет оба профиля Compose и оба варианта Caddyfile в контейнере без сети, с тестовыми значениями.
+- Infra CI (`infra`) проверяет оба профиля Compose, оба варианта Caddyfile, конфигурацию и правила Prometheus, генерацию конфига Alertmanager и сборку образа Grafana.
+- Backend CI проверяет Java, миграции, схему PostgreSQL, health и восстановление после отказа БД.
 - Frontend CI запускается отдельно для админки и клиента. Он проверяет контракты, lint, модульные и браузерные тесты, production-сборку и сборку Docker-образов.
 - Перед merge в `main` изменения вручную проверяет `Radma123` или `YaiiFaii`.
 - После успешного CI в `main` CD обновляет стенд через self-hosted runner и rootless Docker.
 - Runner работает под отдельным серверным пользователем: его Docker используется только для этого проекта. Rootless-контекст должен быть выбран у этого пользователя и доступен службе runner.
 - Секреты хранятся на сервере вне репозитория. Данные PostgreSQL сохраняются между обновлениями.
-- В GitHub Actions Variables нужно задать `DEPLOY_ENV_FILE`: абсолютный путь к доступному для чтения файлу секретов, например `/home/runner/.config/shawarma-platform/production.env` (замените `runner` на серверного пользователя). CD передаёт путь через `COMPOSE_ENV_FILES`; без доступного файла деплой остановится до сборки.
+- В GitHub Actions Variables нужно задать `DEPLOY_ENV_FILE`: абсолютный путь к доступному для чтения файлу секретов, например `/home/runner/.config/shawarma-platform/production.env` (замените `runner` на серверного пользователя). CD передаёт путь через `COMPOSE_ENV_FILES`; без доступного файла деплой остановится до сборки. Пошаговая инструкция первичной настройки сервера, rootless Docker, генерации секретов и `DEPLOY_ENV_FILE` — в [runbook первого размещения](docs/operations/runbooks/first-deploy.md).
 - CD запускает серверный профиль Spring `prod`; Liquibase применит подключённую prod-миграцию демонстрационных данных при следующем деплое. Она выполнится один раз. Учётные данные из миграции публичны (`dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`, клиент `+79000000001`; пароль `shawarma-dev`) — после проверки смените или отключите их.
 - Имя проекта берётся из `name: shawarma-platform` в `compose.server.yaml`. Не переопределяйте его в окружении runner или файле секретов: другое имя создаст отдельные ресурсы, включая том БД. Если стенд уже запущен с другим именем, перед переходом нужно согласовать имя с существующим стендом.
 - CD включает профиль `server` единого `compose.server.yaml`, собирает Spring Boot, Caddy и оба фронтенда из одного checkout, затем обновляет контейнеры. Compose ждёт готовности PostgreSQL, Spring и обоих фронтендов по healthcheck. Внешний HTTPS проверяется отдельно. Автоматического отката нет.
 - После деплоя, в том числе при ошибке, отдельный шаг удаляет неиспользуемые образы без тегов и неиспользуемый кеш сборки старше семи дней. Контейнеры и тома БД не удаляются; при принудительной остановке runner очистка не гарантируется.
 - Caddyfile входит в образ. При изменении конфига прокси пересоздаётся, возможен короткий перерыв запросов. Тома сертификатов сохраняются между обновлениями.
-- [Запуск на develop от 15.11.2026](https://github.com/T-practicum/shawarma-platform/actions/runs/43729685151) подтвердил тогдашние проверки миграций, Java, runtime-схемы, health и восстановления БД. Актуальный общий деплой на сервере ещё предстоит подтвердить.
+- [Запуск на develop от 15.11.2026](https://github.com/T-practicum/shawarma-platform/actions/runs/43729685151) подтвердил тогдашние проверки миграций, Java, runtime-схемы, health и восстановления БД. Серверный стенд развёрнут.
 
 ### Адреса серверного стенда
 
-Адреса заданы в конфигурации; доступность HTTPS ещё предстоит подтвердить после развёртывания.
+Серверный стенд развёрнут по HTTPS:
 
-| Компонент | Адрес | Состояние конфигурации |
+| Компонент | Адрес | Состояние |
 |---|---|---|
-| API | `https://shawarma.mooo.com/api/v1/…` | Маршрут подготовлен |
-| Swagger | `https://shawarma.mooo.com/swagger-ui/index.html` | Маршрут подготовлен |
-| Readiness | `https://shawarma.mooo.com/actuator/health/readiness` | Маршрут подготовлен |
-| Админка | `https://shawarma.mooo.com/admin/` | Маршрут подготовлен |
-| Клиентский сайт | `https://shawarma.mooo.com/` | Маршрут подготовлен |
-| Grafana | `https://grafana-shawarma.mooo.com/` | Сервис и маршрут закомментированы |
+| API | `https://shawarma.mooo.com/api/v1/…` | Доступен |
+| Swagger | `https://shawarma.mooo.com/swagger-ui/index.html` | Доступен |
+| Readiness | `https://shawarma.mooo.com/actuator/health/readiness` | Доступен |
+| Админка | `https://shawarma.mooo.com/admin/` | Доступен |
+| Клиентский сайт | `https://shawarma.mooo.com/` | Доступен |
+| Grafana | `https://grafana-shawarma.mooo.com/` | Подключена в `compose.server.yaml` и `Caddyfile` (нужен `GRAFANA_PASSWORD` на сервере) |
 
 ### Проверка после деплоя
 
@@ -165,7 +220,7 @@ CI проверяет конфиг с тестовыми значениями; �
 │   ├── diagrams/                           # ER и архитектурные схемы
 │   ├── qa/                                 # Тест-план, кейсы, шаблон баг-репорта
 │   └── operations/                         # Документация SRE
-├── infra/                                  # Проверки CI, тестовый стенд и Caddy
+├── infra/                                  # Проверки CI, локальный запуск, Caddy и мониторинг
 ├── frontend/
 │   ├── admin/                              # Импорт shawarma-business-web
 │   └── client/                             # Импорт shawarma-client-web
@@ -180,35 +235,14 @@ CI проверяет конфиг с тестовыми значениями; �
 └── gradlew.bat                             # Wrapper Windows
 ```
 
-## Сборка и тесты
+## Запуск через Gradle (без Make)
 
-Windows (PowerShell):
+`bootRun` и тесты работают в UTC; при прямом запуске из IDE или JAR задайте `-Duser.timezone=UTC`. Для `bootRun` должен быть уже настроен и запущен PostgreSQL.
 
-```powershell
-.\gradlew.bat clean build
-```
-
-Linux/macOS:
-
-```bash
-./gradlew clean build
-```
-
-## Запуск
-
-`bootRun` и тесты работают в UTC. Для прямого запуска из IDE или JAR задайте `-Duser.timezone=UTC`.
-
-Windows:
-
-```powershell
-.\gradlew.bat bootRun
-```
-
-Linux/macOS:
-
-```bash
-./gradlew bootRun
-```
+| Задача | Windows (PowerShell) | Linux / macOS |
+| --- | --- | --- |
+| Сборка с проверками | `.\gradlew.bat clean build` | `./gradlew clean build` |
+| Запуск приложения | `.\gradlew.bat bootRun` | `./gradlew bootRun` |
 
 Сервер по умолчанию доступен на `http://localhost:8080`; запрос к `/` без токена возвращает `401`.
 
@@ -226,15 +260,13 @@ Swagger показывает только реализованные метод�
 
 ## Данные для разработки
 
-Статусы точек рассчитываются по времени Уфы (`Asia/Yekaterinburg`). Обновление запускается при старте и через 10 секунд после каждого прохода. Менеджер управляет паузой через `POST /api/v1/business/places/{placeId}/pause` и `/resume`; команды учитывают текущее время независимо от фона. Настройки: `business.place.status-update.enabled=true`, `business.place.status-update.delay=PT10S`.
+При первом запуске с профилем `SPRING_PROFILES_ACTIVE=dev` Liquibase загрузит демонстрационные данные: две точки, сотрудников, меню, модификаторы, клиента и два заказа `ACCEPTED`. Повторный запуск сохраняет изменения в данных. Для тестов, которым нужен исходный набор, используйте отдельную тестовую БД.
 
-Пауза не переносится на следующий рабочий день. Подробности — в [правилах статусов](docs/db/database_specification.md#13-статусы-точки-питания-placestatus).
+- **Сотрудники:** `dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`
+- **Клиент:** `+79000000001`
+- **Общий пароль:** `shawarma-dev` (в БД хранится в Argon2id)
 
-Для проверки с настоящим API после `make init` задайте в локальном `.env` значение `SPRING_PROFILES_ACTIVE=dev`. Запустите `make dev` для работы через Vite, `make up` для проверки собранного стенда или `make backend` для работы с API из отдельного репозитория фронтенда.
-
-Liquibase добавит две точки, сотрудников, меню, модификаторы, клиента и два заказа `ACCEPTED`. Повторный запуск сохраняет изменения в данных. Для тестов, которым нужен исходный набор, используйте отдельную тестовую БД. Профиль Spring `dev` предназначен для локального окружения. `make frontend` работает с моками MSW и использует демонстрационные данные из README соответствующего фронтенда.
-
-Логины сотрудников: `dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`. Телефон клиента: `+79000000001`. Общий пароль: `shawarma-dev` (в БД — Argon2id).
+Режим `make frontend` работает с моками MSW и использует демонстрационные данные из README соответствующего фронтенда.
 
 ## Договорённости по Git
 

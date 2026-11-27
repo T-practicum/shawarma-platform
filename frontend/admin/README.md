@@ -4,8 +4,6 @@
 а менеджер управляет сотрудниками и временем работы точки. Интерфейс подходит
 для компьютера, планшета и телефона.
 
-Проект разрабатывается в рамках учебного практикума Т-Банка.
-
 Изменения админки проходят PR в [shawarma-business-web](https://github.com/T-practicum/shawarma-business-web)
 и второй PR с импортом в `develop` платформы. Порядок импорта описан в
 [README платформы](https://github.com/T-practicum/shawarma-platform/blob/develop/README.md#обновление-фронтендов).
@@ -119,7 +117,6 @@ npm run preview
 `index.html` для маршрутов приложения.
 
 ## Проверки
-
 ```sh
 npm test             # Тесты
 npm run typecheck    # Проверка TypeScript
@@ -127,7 +124,6 @@ npm run lint         # Проверка кода
 ```
 
 Для браузерных тестов сначала установите Chromium:
-
 ```sh
 npx playwright install chromium
 npm run test:e2e

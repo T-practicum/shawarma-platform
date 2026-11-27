@@ -12,12 +12,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.kitchen.persistence.KitchenOrderItemRepository;
 import shawarma.business.kitchen.persistence.KitchenOrderStatusRepository;
 import shawarma.business.kitchen.persistence.KitchenOrderStatusRepository.LockedOrder;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 import shawarma.shared.order.CancellationReason;
 import shawarma.shared.order.OrderStatus;
 
@@ -42,7 +44,8 @@ class KitchenOrderStatusServiceTest {
 	private final KitchenOrderStatusRepository updates = mock(KitchenOrderStatusRepository.class);
 	private final KitchenOrderItemRepository items = mock(KitchenOrderItemRepository.class);
 	private final Clock clock = mock(Clock.class);
-	private final KitchenOrderStatusService service = new KitchenOrderStatusService(access, updates, items, clock);
+	private final BusinessMetrics metrics = new BusinessMetrics(new SimpleMeterRegistry());
+	private final KitchenOrderStatusService service = new KitchenOrderStatusService(access, updates, items, clock, metrics);
 
 	@ParameterizedTest
 	@MethodSource("invalidRequests")

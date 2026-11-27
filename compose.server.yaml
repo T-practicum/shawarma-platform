@@ -91,11 +91,15 @@ services:
     profiles: [local]
     ports:
       - "127.0.0.1:8088:8088"
+      - "127.0.0.1:8089:8089"
     environment:
       SITE_DOMAIN: 127.0.0.1
       ACME_EMAIL: local@example.invalid
       SITE_SCHEME: http
       SITE_PORT: "8088"
+      GRAFANA_SCHEME: http
+      GRAFANA_DOMAIN: 127.0.0.1
+      GRAFANA_PORT: "8089"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8088/actuator/health/readiness"]
       interval: 5s
@@ -103,19 +107,112 @@ services:
       retries: 12
       start_period: 30s
 
-  # Включить вместе с маршрутом Grafana в Caddyfile и томом ниже.
-  # grafana:
-  #   image: ${GRAFANA_IMAGE:?Set GRAFANA_IMAGE}
-  #   restart: unless-stopped
-  #   environment:
-  #     GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}/
-  #     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
-  #     GF_USERS_ALLOW_SIGN_UP: "false"
-  #   volumes:
-  #     - grafana_data:/var/lib/grafana
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: db:5432/${DB_NAME:-shawarma}?sslmode=disable
+      DATA_SOURCE_USER: ${DB_USER:-shawarma}
+      DATA_SOURCE_PASS: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      # Исключаем служебные ФС хоста из метрик диска; $$ в Compose экранирует символ $ в регулярке.
+      # Пример: /proc и /sys игнорируются, а корневой диск / остаётся в метриках.
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+
+  cadvisor:
+    # ${VAR:-default} берёт переменную из env, а если её нет — подставляет значение после «:-».
+    # Пример для rootless Docker: DOCKER_SOCK=/run/user/1001/docker.sock
+    # по умолчанию путь к rootful Docker socket
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    restart: unless-stopped
+    command:
+      - --docker_only=true
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
+      - ${DOCKER_DATA_DIR:-/var/lib/docker}:/var/lib/docker:ro
+
+  alertmanager:
+    build: ./infra/alertmanager
+    restart: unless-stopped
+    environment:
+      GRAFANA_IRM_WEBHOOK_URL: ${GRAFANA_IRM_WEBHOOK_URL:-}
+      DMS_WEBHOOK_URL: ${DMS_WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - alertmanager_data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+  prometheus:
+    build: ./infra/prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus_data:/prometheus
+    depends_on:
+      alertmanager:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  grafana:
+    build: ./infra/grafana
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://grafana-shawarma.mooo.com/}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      # ${VAR:?текст} останавливает запуск Compose с ошибкой, если переменная не задана или пустая.
+      # Пример: без GRAFANA_PASSWORD в production.env деплой сразу выведет «Set GRAFANA_PASSWORD».
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_LOCAL_PORT:-3000}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
 
 volumes:
   postgres_data:
   caddy_data:
   caddy_config:
-  # grafana_data:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:

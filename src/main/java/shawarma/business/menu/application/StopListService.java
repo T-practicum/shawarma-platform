@@ -20,6 +20,7 @@ import shawarma.business.menu.persistence.ModifierRepository;
 import shawarma.business.place.persistence.PlaceRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.metrics.BusinessMetrics;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +31,7 @@ public class StopListService {
 	private final MenuItemRepository menu;
 	private final ModifierRepository modifiers;
 	private final Clock clock;
+	private final BusinessMetrics metrics;
 
 	public enum ItemType { MENU_ITEM, MODIFIER }
 	public record Change(long id, ItemType type, boolean available) {}
@@ -58,6 +60,7 @@ public class StopListService {
 				case MENU_ITEM -> lockedItems.get(change.id()).setAvailable(change.available());
 				case MODIFIER -> lockedModifiers.get(change.id()).setAvailable(change.available());
 			}
+			metrics.recordStopListChange(placeId, change.type().name(), change.available());
 		}
 		return new Result(placeId, now, List.copyOf(changes));
 	}

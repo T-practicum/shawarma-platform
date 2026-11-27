@@ -19,6 +19,7 @@ def init_env():
     for key, value in {
         "DB_PASSWORD": secrets.token_hex(32),
         "JWT_SECRET": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
+        "GRAFANA_PASSWORD": secrets.token_urlsafe(18),
     }.items():
         assignment = rf"^([ \t]*(?:export[ \t]+)?{key}[ \t]*=)"
         if re.search(assignment, content, re.MULTILINE):

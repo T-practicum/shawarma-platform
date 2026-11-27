@@ -7,6 +7,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import shawarma.business.auth.persistence.EmployeeRepository;
+import shawarma.common.metrics.BusinessMetrics;
 import shawarma.common.security.JwtTokenIssuer;
 import shawarma.common.validation.TextValidation;
 
@@ -20,23 +21,28 @@ public class EmployeeLoginService {
 	private final EmployeeRepository employees;
 	private final PasswordEncoder passwords;
 	private final JwtTokenIssuer tokens;
+	private final BusinessMetrics metrics;
 
 	public String login(String username, String password) {
 		TextValidation.validateDatabaseText(username);
 		TextValidation.validateUnicode(password);
 		if (password.codePointCount(0, password.length()) > 64) {
+			metrics.recordEmployeeLogin(false);
 			throw new BadCredentialsException("Неверные учётные данные");
 		}
 		var employee = employees.findByUsername(username).orElse(null);
 		String hash = employee == null ? DUMMY_HASH : employee.getPasswordHash();
 		boolean matches = passwords.matches(password, hash);
 		if (employee == null || !employee.isActive() || !matches) {
+			metrics.recordEmployeeLogin(false);
 			throw new BadCredentialsException("Неверные учётные данные");
 		}
-		return tokens.issue(employee.getUsername(), Map.of(
+		String token = tokens.issue(employee.getUsername(), Map.of(
 				"employee_id", employee.getId(),
 				"role", employee.getRole().name(),
 				"place_id", employee.getPlaceId(),
 				"full_name", employee.getFullName()));
+		metrics.recordEmployeeLogin(true);
+		return token;
 	}
 }

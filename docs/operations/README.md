@@ -21,17 +21,17 @@
 - [x] Добавить workflow GitHub Actions со сборкой и проверками.
 - [x] Настроить сохранение отчётов и логов CI, очистку тестовых ресурсов.
 - [x] Подтвердить успешный запуск workflow на GitHub: [CI на develop, 15.11.2026](https://github.com/T-practicum/shawarma-platform/actions/runs/43729685151).
-- [ ] Развернуть серверный стенд.
+- [x] Развернуть серверный стенд.
 - [x] Подготовить диаграмму серверного развёртывания.
 - [ ] Настроить внешний uptime-контроль и Dead Man’s Switch.
-- [ ] Подключить технические метрики приложения, БД, хоста и контейнеров.
-- [ ] Согласовать с Backend и QA бизнес-метрики и пороги алертов.
-- [ ] Подключить бизнес-метрики.
-- [ ] Подготовить графики: uptime, четыре золотых сигнала, RED и USE.
-- [ ] Настроить алерты по метрикам.
+- [x] Подключить технические метрики приложения, БД, хоста и контейнеров.
+- [ ] Согласовать с Backend и QA бизнес-метрики и пороги алертов (черновик: [metrics.md](metrics.md)).
+- [x] Подключить бизнес-метрики ([metrics.md](metrics.md)).
+- [x] Подготовить графики: uptime, четыре золотых сигнала, RED и USE.
+- [x] Настроить алерты по метрикам.
 - [ ] Проверить доставку уведомлений об отказе и восстановлении.
 - [ ] Настроить полезное логирование приложения, сбор и просмотр логов.
-- [ ] Написать runbook’и: компоненты, диагностика и восстановление.
+- [ ] Написать runbook’и: компоненты, диагностика и восстановление (первое размещение: [runbooks/first-deploy.md](runbooks/first-deploy.md), обновление `.env`: [runbooks/update-env.md](runbooks/update-env.md)).
 
 ## Дедлайн 3
 
@@ -89,15 +89,15 @@ flowchart TD
 ## Схема серверного развёртывания
 
 На схеме показан профиль `server` из общего `compose.server.yaml`. Workflow CD
-получает тот же коммит `main`, который прошёл CI, и собирает из него все четыре образа.
-Grafana показана пунктиром, её сервис и маршрут пока закомментированы.
+получает тот же коммит `main`, который прошёл CI, и собирает из него образы приложения, фронтендов, прокси и стека мониторинга.
 Адреса и порядок проверки внешнего доступа описаны в [разделе CI/CD](../../README.md#cicd).
 
 ```mermaid
 flowchart TD
-    main["Push в main<br/>бэкенд + оба импорта frontend"] --> ci["GitHub Actions CI<br/>Java, миграции, Compose, Caddy и два фронтенда"]
+    main["Push в main<br/>бэкенд + оба импорта frontend"] --> ci["GitHub Actions CI<br/>Java, миграции, Compose, Caddy, мониторинг и два фронтенда"]
     ci -->|"Все проверки прошли"| runner
     browser["Браузер / curl"] -->|"HTTPS shawarma.mooo.com"| caddy
+    browser -->|"HTTPS grafana-shawarma.mooo.com"| caddy
     acme["Центр сертификации"] -->|"ACME HTTP-01 :80"| caddy
 
     subgraph server["Сервер — пользователь проекта, rootless Docker"]
@@ -110,7 +110,15 @@ flowchart TD
             caddy --> tlsdata[("caddy_data / caddy_config")]
             caddy -->|"/admin/* · снимает префикс"| admin["Админка · admin:80"]
             caddy -->|"Остальные маршруты сайта"| client["Клиентский сайт · client:80"]
-            caddy -.->|"grafana-shawarma.mooo.com"| grafana["Grafana :3000 — план"]
+            caddy -->|"grafana-shawarma.mooo.com"| grafana["Grafana · grafana:3000"]
+            grafana --> prom["Prometheus · prometheus:9090"]
+            prom -->|"/actuator/prometheus"| app
+            prom -->|":9187"| pgexp["postgres-exporter"]
+            pgexp -->|"SQL"| db
+            prom -->|":9100"| nodeexp["node-exporter · хост"]
+            prom -->|":8080"| cadvisor["cAdvisor · Docker-контейнеры"]
+            prom -->|"алерты"| alertmgr["Alertmanager · alertmanager:9093"]
+            alertmgr -.->|"Grafana Cloud IRM / DMS"| ext["Внешние уведомления"]
         end
     end
 ```
