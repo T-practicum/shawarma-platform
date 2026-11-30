@@ -10,6 +10,7 @@ export const router = createRouter({
   routes: [
     // Public entry screens share the first bundle to avoid a request waterfall on direct visits.
     { path: '/', component: PlacesPage, meta: { title: 'Выберите точку' } },
+    { path: '/favorites', component: PlacesPage, props: { favoritesOnly: true }, meta: { title: 'Избранные точки', private: true } },
     { path: '/places/:placeId(\\d+)', component: MenuPage, meta: { title: 'Меню' } },
     { path: '/places/:placeId(\\d+)/items/:itemId(\\d+)', component: () => import('@/modules/catalog/ItemPage.vue'), meta: { title: 'Блюдо' } },
     { path: '/login', component: () => import('@/modules/auth/AuthPage.vue'), meta: { title: 'Вход' } },

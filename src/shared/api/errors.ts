@@ -18,6 +18,7 @@ export function documentedRefusal(operation: string, status: number, code: strin
   if (operation === 'createOrder') return (status === 400 && (code === 'CART_EMPTY' || code === 'VALIDATION_ERROR')) || (status === 409 && ['PLACE_NOT_ACCEPTING_ORDERS', 'ITEM_UNAVAILABLE', 'ORDER_AMOUNT_LIMIT_EXCEEDED'].includes(code ?? ''))
   if (operation === 'register') return (status === 400 && code === 'VALIDATION_ERROR') || (status === 409 && code === 'PHONE_ALREADY_REGISTERED')
   if (operation === 'login') return status === 400 && code === 'VALIDATION_ERROR'
+  if (operation === 'addFavorite' || operation === 'removeFavorite') return (status === 400 && code === 'VALIDATION_ERROR') || (operation === 'addFavorite' && status === 404 && code === 'RESOURCE_NOT_FOUND')
   if (['addCartItem', 'updateCartItem', 'removeCartItem', 'clearCart'].includes(operation)) return (status === 400 && code === 'VALIDATION_ERROR') || (status === 404 && code === 'RESOURCE_NOT_FOUND') || (status === 409 && ['CART_PLACE_CONFLICT', 'ITEM_UNAVAILABLE', 'CART_QUANTITY_LIMIT_EXCEEDED'].includes(code ?? ''))
   return false
 }

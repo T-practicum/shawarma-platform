@@ -1,5 +1,5 @@
 // Generated from docs/api/client_api.yaml; do not edit.
-// Backend: 41361b75c7cb878b5a75ba25819c8a3fcdd2e7a6
+// Backend: aca57686d4f9aa1b821d7836a2bd045bd376ffe1
 
 export interface paths {
     "/auth/register": {
@@ -103,6 +103,58 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Список избранных точек
+         * @description Возвращает актуальные карточки точек из избранного текущего клиента.
+         *     Закрытые и временно недоступные точки сохраняются в списке. Последние
+         *     добавленные точки идут первыми; при одинаковом времени порядок
+         *     определяется по убыванию идентификатора записи избранного.
+         */
+        get: operations["listFavorites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/favorites/{placeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Добавление точки в избранное
+         * @description Сохраняет точку для текущего клиента при любом статусе точки.
+         *     Повторный запрос возвращает `204` и сохраняет исходную дату добавления.
+         *     Тело запроса не требуется.
+         */
+        put: operations["addFavorite"];
+        post?: never;
+        /**
+         * Удаление точки из избранного
+         * @description Удаляет точку из списка текущего клиента и возвращает `204`, даже если записи уже нет.
+         */
+        delete: operations["removeFavorite"];
         options?: never;
         head?: never;
         patch?: never;
@@ -885,7 +937,35 @@ export interface components {
          */
         OrderStatus: "CREATED" | "ACCEPTED" | "COOKING" | "READY" | "COMPLETED" | "CANCELLED";
     };
-    responses: never;
+    responses: {
+        /** @description Клиент не аутентифицирован (AUTHENTICATION_FAILED). */
+        FavoriteUnauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Недостаточно прав (ACCESS_DENIED). */
+        FavoriteForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Некорректный идентификатор точки питания (VALIDATION_ERROR). */
+        FavoriteInvalidPlaceId: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+    };
     parameters: {
         /** @description Идентификатор точки питания. */
         PlaceId: number;
@@ -1066,6 +1146,85 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    listFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список избранных точек или пустой массив. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Place"][];
+                };
+            };
+            401: components["responses"]["FavoriteUnauthorized"];
+            403: components["responses"]["FavoriteForbidden"];
+        };
+    };
+    addFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Точка сохранена в избранном. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["FavoriteInvalidPlaceId"];
+            401: components["responses"]["FavoriteUnauthorized"];
+            403: components["responses"]["FavoriteForbidden"];
+            /** @description Точка или клиент не найдены (RESOURCE_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Точки нет в избранном. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["FavoriteInvalidPlaceId"];
+            401: components["responses"]["FavoriteUnauthorized"];
+            403: components["responses"]["FavoriteForbidden"];
         };
     };
     getCart: {
