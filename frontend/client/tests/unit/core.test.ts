@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { api, ApiError } from '../../src/shared/api/client'
 import { cartSchema, orderSchema, type Cart, type Order } from '../../src/shared/api/schemas'
-import { queryClient } from '../../src/shared/api/cache'
+import { cartKey, queryClient } from '../../src/shared/api/cache'
 import { decodeCustomerToken, useSessionStore } from '../../src/modules/auth/session'
 import { useCheckoutStore } from '../../src/modules/checkout/store'
 import { cartFingerprint, closeMarker, markerKey, readMarker, readReceipt, saveMarker, type CheckoutMarker } from '../../src/modules/checkout/marker'
@@ -101,6 +101,28 @@ describe('customer session', () => {
     login(8); release()
     await expect(pending).rejects.toMatchObject({ kind: 'session-changed' })
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('batch cart additions', () => {
+  it('skips a confirmed unavailable item and stops on an unknown outcome', async () => {
+    login()
+    const requested: number[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const { menu_item_id } = await (input as Request).json() as { menu_item_id: number }
+      requested.push(menu_item_id)
+      if (menu_item_id === 1) return body(cart, 201)
+      if (menu_item_id === 2) return body({ code: 'ITEM_UNAVAILABLE', status: 409 }, 409)
+      throw new TypeError('Connection lost')
+    })
+    const commands = useCartCommands()
+    const items = [1, 2, 3, 4].map(menu_item_id => ({ menu_item_id, quantity: 1 }))
+
+    expect(await commands.addItems(items)).toMatchObject({ added: 1, skipped: 1, failure: { outcomeUnknown: true } })
+    expect(commands.unknown).toBe(true)
+    expect(queryClient.getQueryData(cartKey(7, useSessionStore().generation))).toEqual(cart)
+    expect(await commands.addItems(items)).toMatchObject({ added: 0, failure: { kind: 'local' } })
+    expect(requested).toEqual([1, 2, 3])
   })
 })
 

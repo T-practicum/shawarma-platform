@@ -13,9 +13,12 @@ for (const entry of lock.files) {
   const bytes = await readFile(path.join(root, entry.destinationPath))
   if (bytes.length !== entry.bytes || createHash('sha256').update(bytes).digest('hex') !== entry.sha256) throw new Error(`Original changed: ${entry.destinationPath}`)
 }
-const contract = pathToFileURL(path.join(root, 'docs/api/client_api.yaml'))
+const contractPath = 'docs/api/client_api.yaml'
+const contractSource = lock.files.find(entry => entry.destinationPath === contractPath)
+const backendCommit = contractSource.sourceCommit ?? lock.repositories[contractSource.repository].commit
+const contract = pathToFileURL(path.join(root, contractPath))
 const ast = await openapiTS(contract, { defaultNonNullable: false })
-const output = `// Generated from docs/api/client_api.yaml; do not edit.\n// Backend: ${lock.implementationPlan.backendCommit}\n\n` + astToString(ast)
+const output = `// Generated from ${contractPath}; do not edit.\n// Backend: ${backendCommit}\n\n` + astToString(ast)
 const destination = path.join(root, 'src/shared/api/generated/client.ts')
 if (command === 'generate') {
   await mkdir(path.dirname(destination), { recursive: true })

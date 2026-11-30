@@ -12,6 +12,7 @@ const session = useSessionStore()
 const draft = useDraftStore()
 const register = computed(() => route.path === '/register')
 const returnTo = computed(() => safeReturnPath(route.query.returnTo, draft.placeId && draft.itemId ? `/places/${draft.placeId}/items/${draft.itemId}` : '/'))
+const forFavorites = computed(() => route.query.intent === 'favorites' || returnTo.value === '/favorites')
 const name = ref('')
 const phone = ref(typeof route.query.phone === 'string' ? route.query.phone : '')
 const password = ref('')
@@ -44,7 +45,7 @@ const errors = computed(() => ({
   phone: /^\+7\d{10}$/.test(normalizePhone(phone.value)) ? '' : 'Введите телефон в формате +7 999 123-45-67',
   password: passwordError(),
 }))
-const switchQuery = computed(() => ({ returnTo: returnTo.value, ...(phone.value ? { phone: phone.value } : {}) }))
+const switchQuery = computed(() => ({ returnTo: returnTo.value, ...(forFavorites.value ? { intent: 'favorites' } : {}), ...(phone.value ? { phone: phone.value } : {}) }))
 watch(() => route.path, () => { error.value = ''; suggestLogin.value = false; touched.name = false; touched.phone = false; touched.password = false })
 watch(() => route.query.phone, (value) => { if (typeof value === 'string') phone.value = value })
 onMounted(() => { if (session.isAuthenticated) void router.replace(returnTo.value) })
@@ -95,11 +96,11 @@ async function submit() {
 
 <template>
   <main id="main-content" class="auth-page">
-    <RouterLink :to="returnTo" class="back-link"><ArrowLeft :size="18" aria-hidden="true" />Вернуться к выбору</RouterLink>
+    <RouterLink :to="returnTo === '/favorites' ? '/' : returnTo" class="back-link"><ArrowLeft :size="18" aria-hidden="true" />Вернуться к выбору</RouterLink>
     <div class="auth-layout">
       <aside class="auth-context"><span class="auth-context__symbol"><ShoppingBag :size="36" aria-hidden="true" /></span><h2>Ваш заказ — в ваших руках</h2><p>Выберите блюда, заберите в удобной точке и оплатите на кассе.</p><p v-if="draft.itemId">Выбранное блюдо и опции сохранены. После входа вернёмся к ним.</p><div class="row small muted"><ShieldCheck :size="20" aria-hidden="true" />Ваши заказы доступны только вам</div></aside>
       <section class="surface auth-card">
-        <div class="auth-card__heading"><h1>{{ register ? 'Создайте аккаунт' : 'Войдите, чтобы продолжить заказ' }}</h1><p class="small muted">{{ register ? 'Имя поможет выдать ваш заказ на кассе.' : 'Заказы и корзина будут под рукой.' }}</p></div>
+        <div class="auth-card__heading"><h1>{{ register ? 'Создайте аккаунт' : forFavorites ? 'Войдите для доступа к избранному' : 'Войдите, чтобы продолжить заказ' }}</h1><p class="small muted">{{ register ? 'Имя поможет выдать ваш заказ на кассе.' : forFavorites ? 'Избранные точки сохраняются в вашем аккаунте.' : 'Заказы и корзина будут под рукой.' }}</p></div>
         <div v-if="route.query.registered === '1' && !error" class="notice notice--success" role="status">Аккаунт создан. Войдите, чтобы продолжить.</div>
         <div v-if="error" class="notice" :class="accountCreatedNotice ? 'notice--success' : 'notice--error'" role="alert"><div class="notice__copy"><p>{{ error }}</p><RouterLink v-if="suggestLogin" :to="{ path: '/login', query: switchQuery }" class="text-link">Войти с этим телефоном</RouterLink></div></div>
         <form ref="form" class="auth-form" novalidate @submit.prevent="submit">

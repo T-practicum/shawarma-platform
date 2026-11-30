@@ -12,9 +12,12 @@ import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import AppDialog from '@/shared/ui/AppDialog.vue'
 import { useSelectionActions } from '@/shared/ui/useSelectionActions'
+import FavoriteButton from './FavoriteButton.vue'
+import { useFavorites } from './favorites'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
+const favorites = useFavorites()
 const placeId = computed(() => routeId(route.params.placeId))
 const placeQuery = useQuery({ queryKey: computed(() => ['place', placeId.value]), queryFn: ({ signal }) => api.getPlace(placeId.value!, signal), enabled: computed(() => placeId.value !== null), staleTime: 20_000, refetchInterval: 30_000 })
 const menuQuery = useQuery({ queryKey: computed(() => ['menu', placeId.value]), queryFn: ({ signal }) => api.getMenu(placeId.value!, signal), enabled: computed(() => placeId.value !== null), staleTime: 20_000 })
@@ -55,7 +58,15 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
     <StatePanel v-else-if="(placeQuery.isError.value && !placeQuery.data.value) || (menuQuery.isError.value && !menuQuery.data.value)" title="Не удалось открыть меню" :message="errorMessage(placeQuery.error.value ?? menuQuery.error.value)" kind="error" action-label="Попробовать ещё раз" @action="refresh" />
     <template v-else-if="placeQuery.data.value">
       <div v-if="placeQuery.isError.value || menuQuery.isError.value" class="stale-notice" role="status"><span>Данные не обновились. Цены и наличие проверим при добавлении.</span><button class="text-link" @click="refresh">Обновить</button></div>
-      <section class="surface place-intro"><div class="place-intro__copy"><span class="eyebrow">Место получения</span><h1>{{ placeQuery.data.value.name }}</h1><div class="place-intro__meta"><span><MapPin :size="16" aria-hidden="true" />{{ placeQuery.data.value.address }}</span><span><Clock :size="16" aria-hidden="true" />{{ placeQuery.data.value.opening_time.slice(0,5) }}–{{ placeQuery.data.value.closing_time.slice(0,5) }}</span></div><StatusBadge :status="placeQuery.data.value.status" /></div><RouterLink to="/" class="text-link">Сменить точку</RouterLink></section>
+      <section class="surface place-intro">
+        <div class="place-intro__copy"><span class="eyebrow">Место получения</span><h1>{{ placeQuery.data.value.name }}</h1><div class="place-intro__meta"><span><MapPin :size="16" aria-hidden="true" />{{ placeQuery.data.value.address }}</span><span><Clock :size="16" aria-hidden="true" />{{ placeQuery.data.value.opening_time.slice(0,5) }}–{{ placeQuery.data.value.closing_time.slice(0,5) }}</span></div><StatusBadge :status="placeQuery.data.value.status" /></div>
+        <div class="place-intro__actions row">
+          <RouterLink to="/" class="text-link">Сменить точку</RouterLink>
+          <FavoriteButton :name="placeQuery.data.value.name" :authenticated="session.isAuthenticated" :selected="favorites.selected(placeQuery.data.value.id)" :locked="favorites.locked.value" :saving="favorites.savingId.value === placeQuery.data.value.id" @toggle="favorites.toggle(placeQuery.data.value!)" />
+        </div>
+      </section>
+      <div v-if="session.isAuthenticated && favorites.query.isError.value" class="stale-notice" role="status"><span>Не удалось загрузить избранное.</span><button type="button" class="text-link" @click="favorites.query.refetch()">Обновить избранное</button></div>
+      <div v-if="favorites.failure.value?.placeId === placeQuery.data.value.id" class="notice notice--error" role="alert">{{ favorites.failure.value.message }}</div>
       <div v-if="placeQuery.data.value.status !== 'OPEN'" class="notice notice--warning"><Clock :size="20" aria-hidden="true" /><p>{{ placeQuery.data.value.status === 'CLOSING_SOON' ? 'Новые заказы уже не принимаются.' : placeQuery.data.value.status === 'PAUSED' ? 'Приём заказов на паузе.' : 'Сейчас точка закрыта.' }} Можно изучить меню и подготовить корзину.</p></div>
       <div class="menu-toolbar"><h2>Меню</h2><div class="category-tabs" role="group" aria-label="Категории меню"><button class="category-tab" :aria-pressed="category === 'ALL'" @click="selectCategory('ALL')">Всё меню</button><button v-for="value in categories" :key="value" class="category-tab" :aria-pressed="category === value" @click="selectCategory(value)">{{ categoryNames[value] }}</button></div></div>
       <div v-if="error" class="notice notice--error" role="alert">{{ error }}<RouterLink v-if="commands.unknown" to="/cart" class="text-link">Проверить корзину</RouterLink></div>
@@ -76,3 +87,7 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
     <span class="sr-only" role="status" aria-live="polite">{{ addedItemId ? 'Блюдо добавлено в корзину' : '' }}</span>
   </main>
 </template>
+
+<style scoped>
+.place-intro__actions { flex: none; flex-wrap: wrap; }
+</style>
