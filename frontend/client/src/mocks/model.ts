@@ -15,7 +15,7 @@ export const menu: MenuItem[] = [
   { id: 17, name: 'Лимонад', description: 'Освежающий напиток с лимоном.', base_price: 120, category: 'DRINKS', is_available: true, modifiers: [] },
 ]
 type Account = { user_id: number; name: string; phone: string }
-type State = { accounts: Account[]; carts: Record<number, Cart>; orders: Record<number, Order[]>; nextItem: number; nextOrder: number }
+type State = { accounts: Account[]; carts: Record<number, Cart>; orders: Record<number, Order[]>; favorites: Record<number, number[]>; nextItem: number; nextOrder: number }
 const emptyCart = (): Cart => ({ cart_id: null, place_id: null, items: [], total_amount: 0, updated_at: null })
 const base64 = (value: string) => btoa(unescape(encodeURIComponent(value))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
 export function tokenFor(account: Account) {
@@ -24,7 +24,7 @@ export function tokenFor(account: Account) {
 }
 
 export class FixtureBackend {
-  state: State = { accounts: [{ user_id: 7, name: 'Иван', phone: demoPhone }], carts: {}, orders: {}, nextItem: 21, nextOrder: 105 }
+  state: State = { accounts: [{ user_id: 7, name: 'Иван', phone: demoPhone }], carts: {}, orders: {}, favorites: {}, nextItem: 21, nextOrder: 105 }
   menus = new Map<number, MenuItem[]>([[1, structuredClone(menu)], [2, structuredClone(menu).map(item => ({ ...item, id: item.id + 100, modifiers: item.modifiers.map(mod => ({ ...mod, id: mod.id + 100 })) }))]])
   places = structuredClone(places)
   createCount = 0
@@ -34,7 +34,9 @@ export class FixtureBackend {
   private passwords = new Map([[demoPhone, demoPassword]])
   persist?: (state: State) => void
 
-  constructor(saved?: State) { if (saved) this.state = saved }
+  constructor(saved?: Omit<State, 'favorites'> & { favorites?: State['favorites'] }) {
+    if (saved) this.state = { ...saved, favorites: saved.favorites ?? {} }
+  }
   private response(data: unknown, status = 200) { return status === 204 ? new Response(null, { status }) : Response.json(data, { status }) }
   private error(code: string, status: number) { return this.response({ code, status, message: code, timestamp: new Date().toISOString(), path: '/api/v1' }, status) }
   private save() { this.persist?.(this.state) }
@@ -78,6 +80,24 @@ export class FixtureBackend {
     let userId = 0
     try { const jwt = request.headers.get('authorization')?.split(' ')[1] || ''; const encoded = jwt.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'); const binary = atob(encoded); const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, letter => letter.charCodeAt(0)))) as { user_id: number; exp: number }; if (payload.exp > Date.now() / 1000) userId = payload.user_id } catch { /* Fake backend only. */ }
     if (!userId) return this.error('AUTHENTICATION_FAILED', 401)
+    if (pathname === '/favorites' && method === 'GET') {
+      const cards = (this.state.favorites[userId] ?? []).map(id => this.places.find(place => place.id === id)).filter(place => place !== undefined)
+      return this.response(cards)
+    }
+    const favorite = pathname.match(/^\/favorites\/([^/]+)$/)
+    if (favorite && (method === 'PUT' || method === 'DELETE')) {
+      const placeId = Number(favorite[1])
+      if (!Number.isSafeInteger(placeId) || placeId <= 0) return this.error('VALIDATION_ERROR', 400)
+      const ids = this.state.favorites[userId] ?? []
+      if (method === 'PUT') {
+        if (!this.places.some(place => place.id === placeId)) return this.error('RESOURCE_NOT_FOUND', 404)
+        if (!ids.includes(placeId)) this.state.favorites[userId] = [placeId, ...ids]
+      } else {
+        this.state.favorites[userId] = ids.filter(id => id !== placeId)
+      }
+      this.save()
+      return this.response(null, 204)
+    }
     if (pathname === '/cart' && method === 'GET') return this.response(this.readCart(userId))
     if (pathname === '/cart' && method === 'DELETE') { delete this.state.carts[userId]; this.save(); return this.response(null, 204) }
     if (pathname === '/cart/items' && method === 'POST') {

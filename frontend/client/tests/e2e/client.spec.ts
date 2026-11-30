@@ -63,6 +63,90 @@ test('guest selection survives login; explicit add creates one order; kitchen st
   expect(backend.createCount).toBe(1)
 })
 
+test('saved places keep their server order and can be removed with the keyboard', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.places[1]!.status = 'CLOSED'
+  await installBackend(page, backend)
+  await page.goto('/places/2?category=DRINKS')
+  await page.getByRole('link', { name: 'Войти, чтобы сохранить «Шаурма у Парка»' }).click()
+  await expect(page.getByRole('heading', { name: 'Войдите для доступа к избранному' })).toBeVisible()
+  await login(page)
+  await expect(page).toHaveURL('/places/2?category=DRINKS')
+  expect(backend.state.favorites[7]).toBeUndefined()
+  const park = page.getByRole('button', { name: 'Избранное для точки «Шаурма у Парка»' })
+  const university = page.getByRole('button', { name: 'Избранное для точки «Шаурма у Вуза»' })
+  await park.click()
+  await expect(park).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('link', { name: 'Все точки', exact: true }).click()
+  await university.click()
+  await expect(university).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Шаурма у Вуза', 'Шаурма у Парка'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await expect(page.getByRole('article').nth(1).getByText('Закрыто')).toBeVisible()
+  await expect(park).toHaveAttribute('aria-pressed', 'true')
+  await university.press('Enter')
+  await expect(university).toHaveCount(0)
+  await expect(park).toBeFocused()
+  await park.press('Enter')
+  await expect(page.getByRole('heading', { name: 'В избранном пока пусто' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+})
+
+test('favorites recover after failed responses and stay private when changing accounts', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  let readsFail = true
+  await page.route('**/api/v1/favorites', route => readsFail
+    ? route.fulfill({ status: 503, json: { code: 'INTERNAL_ERROR', status: 503, message: 'Unavailable' } })
+    : route.fallback())
+  let additions = 0
+  await page.route('**/api/v1/favorites/1', async route => {
+    const request = route.request()
+    if (request.method() !== 'PUT') return route.fallback()
+    additions += 1
+    if (additions > 1) {
+      const response = await backend.handle(new Request(request.url(), { method: 'PUT', headers: request.headers() }))
+      expect(response.status).toBe(204)
+    }
+    await route.abort('connectionreset')
+  })
+
+  await page.goto('/favorites')
+  await page.getByRole('link', { name: 'Вернуться к выбору' }).click()
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await login(page)
+  await expect(page.getByRole('heading', { name: 'Не удалось загрузить избранное' })).toBeVisible()
+  readsFail = false
+  await page.getByRole('button', { name: 'Попробовать ещё раз' }).click()
+  await page.getByRole('link', { name: 'Выбрать точку', exact: true }).click()
+  const university = page.getByRole('button', { name: 'Избранное для точки «Шаурма у Вуза»' })
+  await university.click()
+  const unconfirmed = page.getByRole('alert').filter({ hasText: 'Не удалось подтвердить изменение избранного' })
+  await expect(unconfirmed).toBeVisible()
+  await expect(university).toHaveAttribute('aria-pressed', 'false')
+  expect(additions).toBe(1)
+  await university.click()
+  await expect(university).toHaveAttribute('aria-pressed', 'true')
+  await expect(unconfirmed).toHaveCount(0)
+  expect(additions).toBe(2)
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Шаурма у Вуза' })).toBeVisible()
+
+  await page.getByLabel('Меню аккаунта').click()
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await page.getByRole('link', { name: 'Создать аккаунт' }).click()
+  await page.getByLabel('Имя', { exact: true }).fill('Мария')
+  await page.getByLabel('Телефон', { exact: true }).fill('+79000000002')
+  await page.getByLabel('Пароль', { exact: true }).fill(demoPassword)
+  await page.getByRole('button', { name: 'Создать аккаунт' }).click()
+  await expect(page.getByRole('heading', { name: 'В избранном пока пусто' })).toBeVisible()
+  expect(backend.state.favorites[7]).toEqual([1])
+})
+
 for (const status of [404, 500]) {
   test(`committed order with POST ${status} remains unknown after reload`, async ({ page }) => {
     const backend = new FixtureBackend(); backend.postCommitStatus = status; await installBackend(page, backend)

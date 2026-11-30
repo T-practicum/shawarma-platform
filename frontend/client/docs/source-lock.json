@@ -44,8 +44,9 @@
       "repository": "shawarma-platform",
       "sourcePath": "docs/api/client_api.yaml",
       "destinationPath": "docs/api/client_api.yaml",
-      "bytes": 52250,
-      "sha256": "8312a0875a82c623bb99d8be6ca1ac5db91b0a32f03927360656c7c0b28afb8f"
+      "sourceCommit": "aca57686d4f9aa1b821d7836a2bd045bd376ffe1",
+      "bytes": 56309,
+      "sha256": "f803ab931eedfb85be91262fb619831fd1cc91bb6e2f87da56e1c62a87df54c2"
     },
     {
       "repository": "shawarma-platform",
