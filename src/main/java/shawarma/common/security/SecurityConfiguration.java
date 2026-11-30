@@ -98,9 +98,10 @@ public class SecurityConfiguration {
 						.requestMatchers(HttpMethod.DELETE,
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
 
-						// корзина и заказы - покупатель
+						// корзина, заказы и избранное - покупатель
 						.requestMatchers(HttpMethod.GET,
 								"/api/v1/cart",
+								"/api/v1/favorites",
 								"/api/v1/orders/active",
 								"/api/v1/orders/latest",
 								"/api/v1/orders/{orderId}").hasAuthority("ROLE_CUSTOMER")
@@ -109,9 +110,12 @@ public class SecurityConfiguration {
 								"/api/v1/orders").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.PATCH,
 								"/api/v1/cart/items/{itemId}").hasAuthority("ROLE_CUSTOMER")
+						.requestMatchers(HttpMethod.PUT,
+								"/api/v1/favorites/{placeId}").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.DELETE,
 								"/api/v1/cart",
-								"/api/v1/cart/items/{itemId}").hasAuthority("ROLE_CUSTOMER")
+								"/api/v1/cart/items/{itemId}",
+								"/api/v1/favorites/{placeId}").hasAuthority("ROLE_CUSTOMER")
 
 						// всё остальное запрещено
 						.anyRequest().denyAll())

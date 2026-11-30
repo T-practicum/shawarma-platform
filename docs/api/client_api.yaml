@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: Shawarma Platform — Клиентский контур (Client API)
-  version: 1.1.0
+  version: 1.2.0
   description: |
-    Клиентский API: регистрация, каталог точек и меню, корзина, оформление и отслеживание заказов.
+    Клиентский API: регистрация, каталог точек и меню, избранное, корзина, оформление и отслеживание заказов.
     Ответственная команда — №1. Формат данных — `application/json; charset=utf-8`.
     Пути указаны относительно базового URL `http://localhost:8080/api/v1`.
     Ответы об ошибках содержат обязательный `code`; значения и соответствие HTTP-статусам
@@ -16,7 +16,7 @@ info:
 
     ## Доступ
     Регистрация, вход, каталог и меню публичны.
-    Корзина и заказы требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
+    Корзина, заказы и избранное требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
 
     ## Общая БД
     Каталог, меню и стоп-лист изменяет только Бизнес-контур (Команда №2);
@@ -33,6 +33,8 @@ tags:
     description: Регистрация и вход клиента
   - name: Catalog
     description: Каталог точек и меню
+  - name: Favorite
+    description: Избранные точки клиента
   - name: Cart
     description: Корзина клиента
   - name: Order
@@ -184,6 +186,73 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  # ================================================================
+  # ИЗБРАННОЕ (POST-MVP)
+  # ================================================================
+  /favorites:
+    get:
+      tags: [Favorite]
+      summary: Список избранных точек
+      description: |
+        Возвращает актуальные карточки точек из избранного текущего клиента.
+        Закрытые и временно недоступные точки сохраняются в списке. Последние
+        добавленные точки идут первыми; при одинаковом времени порядок
+        определяется по убыванию идентификатора записи избранного.
+      operationId: listFavorites
+      responses:
+        '200':
+          description: Список избранных точек или пустой массив.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Place'
+        '401':
+          $ref: '#/components/responses/FavoriteUnauthorized'
+        '403':
+          $ref: '#/components/responses/FavoriteForbidden'
+  /favorites/{placeId}:
+    parameters:
+      - $ref: '#/components/parameters/PlaceId'
+    put:
+      tags: [Favorite]
+      summary: Добавление точки в избранное
+      description: |
+        Сохраняет точку для текущего клиента при любом статусе точки.
+        Повторный запрос возвращает `204` и сохраняет исходную дату добавления.
+        Тело запроса не требуется.
+      operationId: addFavorite
+      responses:
+        '204':
+          description: Точка сохранена в избранном.
+        '400':
+          $ref: '#/components/responses/FavoriteInvalidPlaceId'
+        '401':
+          $ref: '#/components/responses/FavoriteUnauthorized'
+        '403':
+          $ref: '#/components/responses/FavoriteForbidden'
+        '404':
+          description: Точка или клиент не найдены (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Favorite]
+      summary: Удаление точки из избранного
+      description: Удаляет точку из списка текущего клиента и возвращает `204`, даже если записи уже нет.
+      operationId: removeFavorite
+      responses:
+        '204':
+          description: Точки нет в избранном.
+        '400':
+          $ref: '#/components/responses/FavoriteInvalidPlaceId'
+        '401':
+          $ref: '#/components/responses/FavoriteUnauthorized'
+        '403':
+          $ref: '#/components/responses/FavoriteForbidden'
 
   # ================================================================
   # КОРЗИНА
@@ -567,6 +636,25 @@ components:
         Поле `role` содержит ровно `ROLE_CUSTOMER`, включая префикс.
         Вариант `CUSTOMER` не принимается (401 AUTHENTICATION_FAILED).
         При проверке доступа используется та же Spring authority `ROLE_CUSTOMER` без изменения строки.
+  responses:
+    FavoriteUnauthorized:
+      description: Клиент не аутентифицирован (AUTHENTICATION_FAILED).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    FavoriteForbidden:
+      description: Недостаточно прав (ACCESS_DENIED).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    FavoriteInvalidPlaceId:
+      description: Некорректный идентификатор точки питания (VALIDATION_ERROR).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
   parameters:
     PlaceId:
       name: placeId

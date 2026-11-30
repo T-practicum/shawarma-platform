@@ -185,7 +185,7 @@
   * `CHECK (rating BETWEEN 1 AND 5)` — допустимый рейтинг от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
 
 #### Таблица `favorites` (Избранные точки) — Post-MVP
-> Вне объема MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.1). Описана для целостности модели данных.
+К1 использует таблицу для [операций с избранным](../api/client_api.yaml#/paths/~1favorites).
 
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
