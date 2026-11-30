@@ -2,15 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { api, ApiError } from '@/shared/api/client'
-import { queryClient } from '@/shared/api/cache'
-import type { Cart, MenuItem } from '@/shared/api/schemas'
+import { cartKey, queryClient } from '@/shared/api/cache'
+import type { Cart, MenuItem, Order } from '@/shared/api/schemas'
 import { useSessionStore } from '@/modules/auth/session'
 import { useDraftStore } from '@/modules/catalog/draft'
 import { useCartCommands } from '@/modules/cart/commands'
 import { useSelectionActions } from '@/shared/ui/useSelectionActions'
 import AuthPage from '@/modules/auth/AuthPage.vue'
+import OrdersPage from '@/modules/orders/OrdersPage.vue'
+import { FixtureBackend } from '@/mocks/model'
 import AppDialog from '@/shared/ui/AppDialog.vue'
 import { reloadError, requestSafeReload, updateAvailable } from '@/app/update'
 import { markerKey } from '@/modules/checkout/marker'
@@ -81,6 +84,79 @@ describe('выбор блюда и вход', () => {
     expect(clear).toHaveBeenCalledTimes(1); expect(add).toHaveBeenCalledTimes(1)
     expect(actions.error.value).toContain('Корзина очищена. Блюдо не добавлено.')
     expect(actions.dialogOpen.value).toBe(false)
+  })
+})
+
+describe('добавление из истории заказов', () => {
+  const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+  const previousOrder: Order = {
+    order_id: 105, place_id: 1, status: 'COMPLETED', order_type: 'PICKUP', customer_name: 'Иван', total_amount: 1280, created_at: '2026-11-18T12:00:00Z',
+    items: [
+      { dish_name: 'Шаурма классическая', base_price: 270, quantity: 2, subtotal: 600, modifiers_snapshot: [{ type: 'ADDON', name: 'Халапеньо', price: 30 }, { type: 'EXCLUSION', name: 'Лук', price: 0 }] },
+      { dish_name: 'Чёрный чай', base_price: 70, quantity: 2, subtotal: 140, modifiers_snapshot: null },
+      { dish_name: 'Шаурма овощная', base_price: 240, quantity: 1, subtotal: 240 },
+      { dish_name: 'Картофель фри', base_price: 150, quantity: 1, subtotal: 180, modifiers_snapshot: [{ type: 'ADDON', name: 'Сырный соус', price: 30 }] },
+      { dish_name: 'Лимонад', base_price: 120, quantity: 1, subtotal: 120 },
+    ],
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_name: string, _options: unknown, callback: (lock: unknown) => unknown) => callback({}) } })
+  })
+  afterEach(() => {
+    if (originalLocks) Object.defineProperty(navigator, 'locks', originalLocks)
+    else Reflect.deleteProperty(navigator, 'locks')
+  })
+
+  async function history(backend: FixtureBackend) {
+    session.login(token())
+    backend.state.orders[7] = [previousOrder, { ...previousOrder, place_id: 2, order_id: 104, status: 'COOKING', created_at: '2026-11-18T11:00:00Z' }]
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(input => backend.handle(input as Request))
+    const router = await setupRouter('/orders')
+    const wrapper = mount(OrdersPage, { global: { plugins: [router, [VueQueryPlugin, { queryClient }]] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    return { wrapper, router, fetch }
+  }
+
+  it('пополняет корзину с выбранной карточки по текущему меню и сохраняет количество и опции', async () => {
+    const backend = new FixtureBackend()
+    const menu = backend.menus.get(1)!
+    menu.find(item => item.id === 12)!.base_price = 290
+    menu.find(item => item.id === 15)!.modifiers[0]!.is_available = false
+    menu.push({ ...menu.find(item => item.id === 17)!, id: 18, is_available: false })
+    backend.state.carts[7] = { cart_id: 7, place_id: 1, updated_at: previousOrder.created_at, total_amount: 70, items: [{ item_id: 20, menu_item_id: 16, dish_name: 'Чёрный чай', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 70 }] }
+    const { wrapper, router, fetch } = await history(backend)
+    const button = wrapper.get('button[aria-label="Добавить в корзину заказ №105"]')
+    expect(wrapper.get('a[aria-label="Открыть заказ №105"]').attributes('href')).toBe('/orders/105')
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/orders')
+    expect(wrapper.text()).toContain('Добавлено позиций: 2. Пропущено позиций: 3.')
+    expect(wrapper.get('a[href="/cart"]').text()).toBe('Открыть корзину')
+    const requests = fetch.mock.calls.map(([input]) => input as Request)
+    expect(requests.filter(request => new URL(request.url).pathname.endsWith('/menu')).map(request => new URL(request.url).pathname)).toEqual(['/api/v1/places/1/menu'])
+    expect(requests.filter(request => request.method !== 'GET').map(request => new URL(request.url).pathname)).toEqual(['/api/v1/cart/items', '/api/v1/cart/items'])
+    const cart = queryClient.getQueryData<Cart>(cartKey(7, session.generation))
+    expect(cart?.items).toMatchObject([
+      { menu_item_id: 16, quantity: 3, subtotal: 210 },
+      { menu_item_id: 12, quantity: 2, subtotal: 640, selected_modifiers: [{ modifier_id: 102 }, { modifier_id: 104 }] },
+    ])
+  })
+
+  it('сохраняет корзину другой точки и сообщает о конфликте', async () => {
+    const backend = new FixtureBackend()
+    const cart: Cart = { cart_id: 7, place_id: 2, updated_at: previousOrder.created_at, total_amount: 70, items: [{ item_id: 20, menu_item_id: 116, dish_name: 'Чёрный чай', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 70 }] }
+    backend.state.carts[7] = structuredClone(cart)
+    const { wrapper, fetch } = await history(backend)
+    await wrapper.get('button[aria-label="Добавить в корзину заказ №105"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('В корзине блюда другой точки')
+    expect(wrapper.get('a[href="/cart"]').text()).toBe('Открыть корзину')
+    expect(backend.state.carts[7]).toEqual(cart)
+    expect(fetch.mock.calls.map(([input]) => (input as Request).method).filter(method => method !== 'GET')).toEqual(['POST'])
   })
 })
 
