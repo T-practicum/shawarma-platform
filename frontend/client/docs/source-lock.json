@@ -30,23 +30,25 @@
       "repository": "shawarma-platform",
       "sourcePath": "docs/api/_common.yaml",
       "destinationPath": "docs/api/_common.yaml",
-      "bytes": 12999,
-      "sha256": "06cfad1046d953cc200de460578c374a04d91a9c373fba930a65fd38c97e0cd4"
+      "sourceCommit": "32e9afba66b74a1705fa487dc089c41e89f47191",
+      "bytes": 13374,
+      "sha256": "3e6f4dd557a3cb6a05621f63a8553d92519c01528a015f2dea8146b7e2b21e24"
     },
     {
       "repository": "shawarma-platform",
       "sourcePath": "docs/api/backend_api.yaml",
       "destinationPath": "docs/api/backend_api.yaml",
-      "bytes": 98761,
-      "sha256": "e03c2c46217cb6a027912a2262025473881c57834e4fdf2ce4f954217c7c74a0"
+      "sourceCommit": "d7519a74926b81785f45720c0281b676c1c5f86d",
+      "bytes": 102384,
+      "sha256": "794d887669e361feaee098fd2e4378894ecf1034650d8fc4532958bbc384f17f"
     },
     {
       "repository": "shawarma-platform",
       "sourcePath": "docs/api/client_api.yaml",
       "destinationPath": "docs/api/client_api.yaml",
-      "sourceCommit": "aca57686d4f9aa1b821d7836a2bd045bd376ffe1",
-      "bytes": 56309,
-      "sha256": "f803ab931eedfb85be91262fb619831fd1cc91bb6e2f87da56e1c62a87df54c2"
+      "sourceCommit": "d7519a74926b81785f45720c0281b676c1c5f86d",
+      "bytes": 66439,
+      "sha256": "e2821045024d9a6f432d6d254601b8558507cddc1ca3f654beca850c188af464"
     },
     {
       "repository": "shawarma-platform",
@@ -577,8 +579,9 @@
       "repository": "shawarma-platform",
       "sourcePath": "docs/db/database_specification.md",
       "destinationPath": "docs/references/platform/docs/db/database_specification.md",
-      "bytes": 54043,
-      "sha256": "f3aa808dceba969cddf4f3958b4034f948d4eaaf81d4cdc4cbe5260b0f0c11b7"
+      "sourceCommit": "d7519a74926b81785f45720c0281b676c1c5f86d",
+      "bytes": 54787,
+      "sha256": "6ce7e2991b17b126f2dfb776060f05788559cb1688e378697010d5244d008b6d"
     },
     {
       "repository": "shawarma-platform",
@@ -654,15 +657,17 @@
       "repository": "shawarma-platform",
       "sourcePath": "docs/requirements/business/requirements_and_scenarios.md",
       "destinationPath": "docs/references/platform/docs/requirements/business/requirements_and_scenarios.md",
-      "bytes": 26177,
-      "sha256": "c065560208bdbd1305491e3ff0fbfa71b620537630efbb13804a60fb88709de5"
+      "sourceCommit": "d7519a74926b81785f45720c0281b676c1c5f86d",
+      "bytes": 26330,
+      "sha256": "09405a23d79033baba7824d575abd415a4522493d437389dc916b98cde462d32"
     },
     {
       "repository": "shawarma-platform",
       "sourcePath": "docs/requirements/client/requirements_and_scenarios.md",
       "destinationPath": "docs/references/platform/docs/requirements/client/requirements_and_scenarios.md",
-      "bytes": 26112,
-      "sha256": "72a4d195f3a0dc61f62bf416045aaaa7f59ce3359c66ced6256e3bcc2b922672"
+      "sourceCommit": "d7519a74926b81785f45720c0281b676c1c5f86d",
+      "bytes": 26461,
+      "sha256": "c5f51faa8152e4fe3580d9dfcb99dc0b074c7f1aac0fcba97206fc8115cdceda"
     },
     {
       "repository": "shawarma-platform",

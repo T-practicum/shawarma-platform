@@ -1,4 +1,4 @@
-import type { Cart, MenuItem, Order, Place } from '@/shared/api/schemas'
+import { dateSchema, idSchema, orderReviewRequestSchema, type Cart, type CompletedOrder, type MenuItem, type Order, type Place } from '@/shared/api/schemas'
 
 export const demoPhone = '+79000000001'
 export const demoPassword = 'shawarma-dev'
@@ -15,7 +15,8 @@ export const menu: MenuItem[] = [
   { id: 17, name: 'Лимонад', description: 'Освежающий напиток с лимоном.', base_price: 120, category: 'DRINKS', is_available: true, modifiers: [] },
 ]
 type Account = { user_id: number; name: string; phone: string }
-type State = { accounts: Account[]; carts: Record<number, Cart>; orders: Record<number, Order[]>; favorites: Record<number, number[]>; nextItem: number; nextOrder: number }
+type State = { accounts: Account[]; carts: Record<number, Cart>; orders: Record<number, Order[]>; favorites: Record<number, number[]>; reviewIds: Record<number, number>; nextItem: number; nextOrder: number }
+type Cursor = { time: bigint; id: bigint }
 const emptyCart = (): Cart => ({ cart_id: null, place_id: null, items: [], total_amount: 0, updated_at: null })
 const base64 = (value: string) => btoa(unescape(encodeURIComponent(value))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
 export function tokenFor(account: Account) {
@@ -24,7 +25,7 @@ export function tokenFor(account: Account) {
 }
 
 export class FixtureBackend {
-  state: State = { accounts: [{ user_id: 7, name: 'Иван', phone: demoPhone }], carts: {}, orders: {}, favorites: {}, nextItem: 21, nextOrder: 105 }
+  state: State = { accounts: [{ user_id: 7, name: 'Иван', phone: demoPhone }], carts: {}, orders: {}, favorites: {}, reviewIds: {}, nextItem: 21, nextOrder: 105 }
   menus = new Map<number, MenuItem[]>([[1, structuredClone(menu)], [2, structuredClone(menu).map(item => ({ ...item, id: item.id + 100, modifiers: item.modifiers.map(mod => ({ ...mod, id: mod.id + 100 })) }))]])
   places = structuredClone(places)
   createCount = 0
@@ -34,8 +35,8 @@ export class FixtureBackend {
   private passwords = new Map([[demoPhone, demoPassword]])
   persist?: (state: State) => void
 
-  constructor(saved?: Omit<State, 'favorites'> & { favorites?: State['favorites'] }) {
-    if (saved) this.state = { ...saved, favorites: saved.favorites ?? {} }
+  constructor(saved?: Omit<State, 'favorites' | 'reviewIds'> & Partial<Pick<State, 'favorites' | 'reviewIds'>>) {
+    if (saved) this.state = { ...saved, favorites: saved.favorites ?? {}, reviewIds: saved.reviewIds ?? {} }
   }
   private response(data: unknown, status = 200) { return status === 204 ? new Response(null, { status }) : Response.json(data, { status }) }
   private error(code: string, status: number) { return this.response({ code, status, message: code, timestamp: new Date().toISOString(), path: '/api/v1' }, status) }
@@ -56,10 +57,51 @@ export class FixtureBackend {
     cart.total_amount = cart.items.some(item => !item.is_available) ? null : cart.items.reduce((sum, item) => sum + Math.round((item.subtotal || 0) * 100), 0) / 100
     return cart
   }
+  private readCompletedOrders(orders: Order[], query: URLSearchParams): Response {
+    const page = pageParameters(query)
+    if (!page) return this.error('VALIDATION_ERROR', 400)
+
+    const rows = orders.filter(order => {
+      if (order.status !== 'COMPLETED') return false
+      return isBefore(preciseTime(order.created_at), order.order_id, page.before)
+    }).sort((a, b) => newestFirst(preciseTime(a.created_at), a.order_id, preciseTime(b.created_at), b.order_id))
+    const items: CompletedOrder[] = rows.slice(0, page.limit).map(({ order_id, place_id, total_amount, created_at, completed_at, review }) => ({
+      order_id, place_id, total_amount, created_at, completed_at: completed_at ?? null, review: review ?? null,
+    }))
+    const last = items.at(-1)
+    return this.response({ items, next_cursor: last && rows.length > page.limit ? `${last.created_at}/${last.order_id}` : null })
+  }
+  private readPlaceReviews(rawPlaceId: string, query: URLSearchParams): Response {
+    const placeId = longId(rawPlaceId)
+    const page = pageParameters(query)
+    if (placeId === null || !page) return this.error('VALIDATION_ERROR', 400)
+    if (!this.places.some(place => BigInt(place.id) === placeId)) return this.error('RESOURCE_NOT_FOUND', 404)
+
+    const rows = Object.values(this.state.orders).flat().flatMap(order => {
+      if (order.place_id !== Number(placeId) || !order.review) return []
+      const { rating, comment, created_at } = order.review
+      const id = this.state.reviewIds[order.order_id] ?? order.order_id
+      const time = preciseTime(created_at)
+      return isBefore(time, id, page.before) ? [{ id, time, review: { rating, comment, created_at } }] : []
+    }).sort((a, b) => newestFirst(a.time, a.id, b.time, b.id))
+    const results = rows.slice(0, page.limit)
+    const last = results.at(-1)
+    return this.response({
+      items: results.map(row => row.review),
+      next_cursor: last && rows.length > page.limit ? `${last.review.created_at}/${last.id}` : null,
+    })
+  }
   async handle(request: Request): Promise<Response> {
-    const pathname = new URL(request.url).pathname.replace(/^\/api\/v1/, '')
+    const url = new URL(request.url)
+    const pathname = url.pathname.replace(/^\/api\/v1/, '')
     const method = request.method
-    const body = method === 'POST' || method === 'PATCH' ? await request.json() as Record<string, unknown> : {}
+    let body: Record<string, unknown> = {}
+    if (method === 'POST' || method === 'PATCH') {
+      try {
+        body = await request.json() as Record<string, unknown>
+        if (body === null || typeof body !== 'object') return this.error('VALIDATION_ERROR', 400)
+      } catch { return this.error('VALIDATION_ERROR', 400) }
+    }
     if (this.delayMs) await new Promise(resolve => setTimeout(resolve, this.delayMs))
     if (pathname === '/business/places') return this.response(this.places)
     const placeMatch = pathname.match(/^\/business\/places\/(\d+)$/)
@@ -78,7 +120,23 @@ export class FixtureBackend {
       return this.response({ access_token: tokenFor(account), token_type: 'Bearer', expires_in: 3600 })
     }
     let userId = 0
-    try { const jwt = request.headers.get('authorization')?.split(' ')[1] || ''; const encoded = jwt.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'); const binary = atob(encoded); const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, letter => letter.charCodeAt(0)))) as { user_id: number; exp: number }; if (payload.exp > Date.now() / 1000) userId = payload.user_id } catch { /* Fake backend only. */ }
+    let role: string | undefined
+    try {
+      const jwt = request.headers.get('authorization')?.split(' ')[1] || ''
+      const encoded = jwt.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')
+      const binary = atob(encoded)
+      const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, letter => letter.charCodeAt(0)))) as { user_id?: number; exp: number; role?: string }
+      if (payload.exp > Date.now() / 1000) {
+        userId = payload.user_id ?? 0
+        role = payload.role
+      }
+    } catch { /* Fake backend only. */ }
+    const placeReviews = pathname.match(/^\/places\/([^/]+)\/reviews$/)
+    if (placeReviews && method === 'GET') {
+      if (role && role !== 'ROLE_CUSTOMER') return this.error('ACCESS_DENIED', 403)
+      if (!userId || role !== 'ROLE_CUSTOMER') return this.error('AUTHENTICATION_FAILED', 401)
+      return this.readPlaceReviews(placeReviews[1]!, url.searchParams)
+    }
     if (!userId) return this.error('AUTHENTICATION_FAILED', 401)
     if (pathname === '/favorites' && method === 'GET') {
       const cards = (this.state.favorites[userId] ?? []).map(id => this.places.find(place => place.id === id)).filter(place => place !== undefined)
@@ -132,17 +190,88 @@ export class FixtureBackend {
       if (!cart.items.length) return this.error('CART_EMPTY', 400)
       if (this.places.find(place => place.id === cart.place_id)?.status !== 'OPEN') return this.error('PLACE_NOT_ACCEPTING_ORDERS', 409)
       if (cart.total_amount === null) return this.error('ITEM_UNAVAILABLE', 409)
-      const order: Order = { order_id: this.state.nextOrder++, place_id: cart.place_id!, status: 'ACCEPTED', order_type: 'PICKUP', customer_name: this.state.accounts.find(account => account.user_id === userId)?.name || 'Иван', total_amount: cart.total_amount, created_at: new Date().toISOString(), items: cart.items.map(item => ({ dish_name: item.dish_name, base_price: currentMenu.find(dish => dish.id === item.menu_item_id)!.base_price, quantity: item.quantity, subtotal: item.subtotal!, modifiers_snapshot: (item.selected_modifiers || []).map(mod => ({ type: mod.type, name: mod.name, price: mod.price })) })) }
+      const order: Order = { order_id: this.state.nextOrder++, place_id: cart.place_id!, status: 'ACCEPTED', order_type: 'PICKUP', customer_name: this.state.accounts.find(account => account.user_id === userId)?.name || 'Иван', total_amount: cart.total_amount, created_at: new Date().toISOString(), review: null, items: cart.items.map(item => ({ dish_name: item.dish_name, base_price: currentMenu.find(dish => dish.id === item.menu_item_id)!.base_price, quantity: item.quantity, subtotal: item.subtotal!, modifiers_snapshot: (item.selected_modifiers || []).map(mod => ({ type: mod.type, name: mod.name, price: mod.price })) })) }
       this.state.orders[userId] = [order, ...(this.state.orders[userId] || [])]; delete this.state.carts[userId]; this.save()
       if (this.postCommitStatus) return this.error(this.postCommitStatus === 404 ? 'RESOURCE_NOT_FOUND' : 'INTERNAL_ERROR', this.postCommitStatus)
       if (this.postCommitMalformed) return new Response('<html>Error</html>', { status: 201, headers: { 'content-type': 'text/html' } })
       return this.response(order, 201)
     }
     const orders = this.state.orders[userId] || []
-    if (pathname === '/orders/active') return this.response(orders.filter(order => ['ACCEPTED', 'COOKING', 'READY'].includes(order.status)))
-    if (pathname === '/orders/latest') return orders[0] ? this.response(orders[0]) : this.response(null, 204)
+    if (pathname === '/orders/active') return this.response(orders.filter(order => ['ACCEPTED', 'COOKING', 'READY'].includes(order.status)).map(withReview))
+    if (pathname === '/orders/latest') return orders[0] ? this.response(withReview(orders[0])) : this.response(null, 204)
+    if (pathname === '/orders/completed' && method === 'GET') return this.readCompletedOrders(orders, url.searchParams)
+    const reviewMatch = pathname.match(/^\/orders\/([^/]+)\/review$/)
+    if (reviewMatch && method === 'POST') {
+      const orderId = Number(reviewMatch[1])
+      const parsed = orderReviewRequestSchema.safeParse(body)
+      if (!/^\d+$/.test(reviewMatch[1]!) || !idSchema.safeParse(orderId).success || !parsed.success) return this.error('VALIDATION_ERROR', 400)
+      const order = orders.find(order => order.order_id === orderId)
+      if (!order) return this.error('RESOURCE_NOT_FOUND', 404)
+      if (order.status !== 'COMPLETED') return this.error('ORDER_NOT_REVIEWABLE', 409)
+      const { rating, comment: rawComment } = parsed.data
+      const comment = rawComment && !isBlankReviewComment(rawComment) ? rawComment : null
+      if (order.review) {
+        if (order.review.rating !== rating || order.review.comment !== comment) return this.error('ORDER_ALREADY_REVIEWED', 409)
+        return this.response(order.review)
+      }
+      const highestReviewId = Object.values(this.state.orders).flat().reduce((highest, existing) => {
+        return existing.review ? Math.max(highest, this.state.reviewIds[existing.order_id] ?? existing.order_id) : highest
+      }, 0)
+      this.state.reviewIds[order.order_id] = highestReviewId + 1
+      order.review = { rating, comment, created_at: new Date().toISOString() }
+      this.save()
+      return this.response(order.review, 201)
+    }
     const orderMatch = pathname.match(/^\/orders\/(\d+)$/)
-    if (orderMatch) return orders.find(order => order.order_id === Number(orderMatch[1])) ? this.response(orders.find(order => order.order_id === Number(orderMatch[1]))) : this.error('RESOURCE_NOT_FOUND', 404)
+    if (orderMatch) {
+      const order = orders.find(order => order.order_id === Number(orderMatch[1]))
+      return order ? this.response(withReview(order)) : this.error('RESOURCE_NOT_FOUND', 404)
+    }
     return this.error('RESOURCE_NOT_FOUND', 404)
   }
+}
+
+function longId(value: string): bigint | null {
+  if (!/^[+-]?\d+$/.test(value)) return null
+  const id = BigInt(value)
+  return id >= -(2n ** 63n) && id < 2n ** 63n ? id : null
+}
+
+function pageParameters(query: URLSearchParams): { limit: number; before: Cursor | null } | null {
+  const rawLimit = query.get('limit') || '20'
+  const limit = Number(rawLimit)
+  if (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 100) return null
+
+  const cursor = query.get('cursor')
+  if (cursor === null) return { limit, before: null }
+  const [timestamp, rawId, ...rest] = cursor.split('/')
+  const date = dateSchema.safeParse(timestamp)
+  const id = longId(rawId ?? '')
+  if (rest.length || !date.success || date.data.startsWith('0000') || id === null || id <= 0n) return null
+  return { limit, before: { time: preciseTime(date.data), id } }
+}
+
+function preciseTime(value: string): bigint {
+  const subMilliseconds = /\.\d{3}(\d{1,6})/.exec(value)?.[1] ?? ''
+  return BigInt(Date.parse(value)) * 1_000_000n + BigInt(subMilliseconds.padEnd(6, '0'))
+}
+
+function isBefore(time: bigint, id: number, cursor: Cursor | null): boolean {
+  return cursor === null || time < cursor.time || (time === cursor.time && BigInt(id) < cursor.id)
+}
+
+function newestFirst(timeA: bigint, idA: number, timeB: bigint, idB: number): number {
+  return timeA === timeB ? idB - idA : timeA > timeB ? -1 : 1
+}
+
+function withReview(order: Order): Order {
+  return { ...order, review: order.review ?? null }
+}
+
+function isBlankReviewComment(comment: string): boolean {
+  // Match String.isBlank() in the backend, including the treatment of non-breaking spaces.
+  return [...comment].every(character => {
+    const code = character.charCodeAt(0)
+    return (code >= 0x1c && code <= 0x1f) || (/^\p{White_Space}$/u.test(character) && !/[\u0085\u00A0\u2007\u202F]/u.test(character))
+  })
 }

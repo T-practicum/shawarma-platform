@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { api, ApiError } from '../../src/shared/api/client'
-import { cartSchema, orderSchema, type Cart, type Order } from '../../src/shared/api/schemas'
+import { cartSchema, orderSchema, reviewCommentSchema, type Cart, type Order } from '../../src/shared/api/schemas'
 import { cartKey, queryClient } from '../../src/shared/api/cache'
 import { decodeCustomerToken, useSessionStore } from '../../src/modules/auth/session'
 import { useCheckoutStore } from '../../src/modules/checkout/store'
@@ -11,6 +11,7 @@ import { environment } from '../../src/shared/lib/storage'
 import { selectionTotal, toCents } from '../../src/shared/lib/money'
 import { safeReturnPath } from '../../src/shared/lib/navigation'
 import type { components } from '../../src/shared/api/generated/client'
+import { FixtureBackend } from '../../src/mocks/model'
 
 const body = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const cart: Cart = { cart_id: 1, place_id: 1, items: [{ item_id: 1, menu_item_id: 1, dish_name: 'Классическая', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 270 }], total_amount: 270, updated_at: '2026-11-18T12:00:00Z' }
@@ -101,6 +102,45 @@ describe('customer session', () => {
     login(8); release()
     await expect(pending).rejects.toMatchObject({ kind: 'session-changed' })
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('order reviews contract', () => {
+  it('counts Unicode code points and rejects text PostgreSQL cannot store', () => {
+    expect(reviewCommentSchema.safeParse('🍋'.repeat(500)).success).toBe(true)
+    expect(reviewCommentSchema.safeParse('🍋'.repeat(501)).success).toBe(false)
+    expect(reviewCommentSchema.safeParse('\ud800').success).toBe(false)
+    expect(reviewCommentSchema.safeParse('\0').success).toBe(false)
+    expect(orderSchema.parse(order).review).toBeUndefined()
+    expect(orderSchema.parse({ ...order, review: null }).review).toBeNull()
+  })
+
+  it('uses private cursor pagination and allows only the owner to review a completed order once', async () => {
+    const backend = new FixtureBackend()
+    backend.state.orders[7] = [
+      { ...order, order_id: 107 },
+      { ...order, order_id: 105, status: 'COMPLETED' },
+      { ...order, order_id: 106, status: 'COMPLETED' },
+    ]
+    login()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(input => backend.handle(input as Request))
+    const first = await api.getCompletedOrders({ limit: 1 })
+    expect(first.items.map(item => item.order_id)).toEqual([106])
+    expect(first.next_cursor).toBeTruthy()
+    const second = await api.getCompletedOrders({ limit: 1, cursor: first.next_cursor! })
+    expect(second.items.map(item => item.order_id)).toEqual([105])
+    expect(second.next_cursor).toBeNull()
+    await expect(api.submitOrderReview(107, { rating: 4 })).rejects.toMatchObject({ code: 'ORDER_NOT_REVIEWABLE', outcomeUnknown: false })
+
+    const saved = await api.submitOrderReview(105, { rating: 4, comment: ' \t\n' })
+    expect(saved).toMatchObject({ rating: 4, comment: null })
+    await expect(api.submitOrderReview(105, { rating: 4 })).resolves.toEqual(saved)
+    await expect(api.submitOrderReview(105, { rating: 5 })).rejects.toMatchObject({ code: 'ORDER_ALREADY_REVIEWED', outcomeUnknown: false })
+    await expect(api.getOrder(105)).resolves.toMatchObject({ review: saved })
+
+    login(8)
+    await expect(api.getCompletedOrders()).resolves.toEqual({ items: [], next_cursor: null })
+    await expect(api.submitOrderReview(105, { rating: 4 })).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', outcomeUnknown: false })
   })
 })
 

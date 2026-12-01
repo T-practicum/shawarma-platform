@@ -42,7 +42,7 @@ info:
     или точкой заказа. Чужая точка — `403`.
     `COOK`: просмотр очереди и отдельных заказов, смена статусов, просмотр и изменение стоп-листа.
     `MANAGER`: те же операции, управление своей точкой, создание, редактирование
-    и архивация её блюд, управление персоналом.
+    и архивация её блюд, управление персоналом и просмотр отзывов на заказы своей точки.
     Менеджер и повар могут быть одним человеком: для совмещения обязанностей
     достаточно одной учётной записи с `role = MANAGER`, включающей все права `COOK`.
     Поле `role` остаётся одиночным; отдельная роль или вторая учётная запись не нужны.
@@ -65,7 +65,7 @@ tags:
   - name: StopList
     description: Стоп-лист блюд и модификаторов
   - name: PlaceManagement
-    description: Режим работы точки
+    description: Режим работы точки и отзывы
   - name: MenuManagement
     description: Управление меню
   - name: StaffManagement
@@ -389,6 +389,56 @@ paths:
   # ================================================================
   # УПРАВЛЕНИЕ ТОЧКОЙ
   # ================================================================
+  /business/places/{placeId}/reviews:
+    get:
+      tags: [PlaceManagement]
+      summary: Отзывы на заказы своей точки
+      description: |
+        Доступно только `MANAGER` своей точки (`JWT.place_id == placeId`).
+        Точка отзыва определяется по `orders.place_id` связанного заказа.
+        Список включает оценки с комментарием и без него.
+        Порядок — `reviews.created_at DESC, reviews.id DESC`.
+      operationId: listPlaceReviews
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+        - name: limit
+          in: query
+          description: Максимальное количество отзывов на странице.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница отзывов. Для пустой страницы `items` равен `[]`; на последней странице `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceReviewsResponse'
+        '400':
+          description: Некорректный формат `placeId`, недопустимый лимит или некорректный курсор. Код — `VALIDATION_ERROR`.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Токен не передан, недействителен или истёк.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет прав менеджера или запрошена чужая точка.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
   /business/places/{placeId}/status:
     get:
       tags: [PlaceManagement]
@@ -1237,6 +1287,38 @@ components:
         format: int64
         example: 102
   schemas:
+    PlaceReviewsResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaceReviewResponse'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы, если остались отзывы.
+    PlaceReviewResponse:
+      type: object
+      required: [order_id, rating, comment, created_at]
+      properties:
+        order_id:
+          type: integer
+          format: int64
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: Комментарий клиента до 500 кодовых точек Unicode. Без комментария возвращается `null`.
+        created_at:
+          type: string
+          format: date-time
+          description: Время сохранения отзыва.
     # ---------- Кухня ----------
     KitchenOrder:
       type: object
@@ -1299,7 +1381,6 @@ components:
           nullable: true
           description: Время отмены; при `CANCELLED` обязательно, `null` запрещен.
         cancellation_reason:
-          nullable: true
           description: Причина отмены; при `CANCELLED` обязательна, `null` запрещен.
           # В OpenAPI 3.0 nullable рядом с $ref игнорируется; null задан отдельной веткой.
           oneOf:

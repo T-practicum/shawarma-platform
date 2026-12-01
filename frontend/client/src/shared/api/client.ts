@@ -4,7 +4,7 @@ import type { paths } from './generated/client'
 import { useSessionStore, type SessionContext } from '../../modules/auth/session'
 import { ApiError, documentedRefusal } from './errors'
 import { recordDiagnostic } from './diagnostics'
-import { cartSchema, errorResponseSchema, menuItemSchema, orderSchema, placeSchema, registerResponseSchema, tokenResponseSchema, type AddCartItemRequest, type LoginRequest, type RegisterRequest } from './schemas'
+import { cartSchema, completedOrdersSchema, errorResponseSchema, menuItemSchema, orderReviewSchema, orderSchema, placeReviewsSchema, placeSchema, registerResponseSchema, tokenResponseSchema, type AddCartItemRequest, type LoginRequest, type OrderReviewRequest, type RegisterRequest } from './schemas'
 export { ApiError, errorMessage } from './errors'
 
 const origin = typeof location === 'undefined' ? 'http://localhost' : location.origin
@@ -62,6 +62,10 @@ export const api = {
   listPlaces: (signal?: AbortSignal) => request((ctx) => client.GET('/business/places', { ...ctx, parseAs: 'text' }), z.array(placeSchema), { operation: 'listPlaces', public: true, expected: [200], signal }),
   getPlace: (placeId: number, signal?: AbortSignal) => request((ctx) => client.GET('/business/places/{placeId}', { ...ctx, params: { path: { placeId } }, parseAs: 'text' }), placeSchema, { operation: 'getPlace', public: true, expected: [200], signal }),
   getMenu: (placeId: number, signal?: AbortSignal) => request((ctx) => client.GET('/places/{placeId}/menu', { ...ctx, params: { path: { placeId } }, parseAs: 'text' }), z.array(menuItemSchema), { operation: 'getMenu', public: true, expected: [200], signal }),
+  getPlaceReviews: (placeId: number, query: { limit?: number; cursor?: string } = {}, signal?: AbortSignal) => request(
+    (ctx) => client.GET('/places/{placeId}/reviews', { ...ctx, params: { path: { placeId }, query }, parseAs: 'text' }), placeReviewsSchema,
+    { operation: 'getPlaceReviews', expected: [200], signal },
+  ),
   listFavorites: (signal?: AbortSignal, captured?: SessionContext) => request((ctx) => client.GET('/favorites', { ...ctx, parseAs: 'text' }), z.array(placeSchema), { operation: 'listFavorites', expected: [200], signal, captured }),
   addFavorite: (placeId: number, captured: SessionContext) => request((ctx) => client.PUT('/favorites/{placeId}', { ...ctx, params: { path: { placeId } }, parseAs: 'text' }), null, { operation: 'addFavorite', mutation: true, expected: [204], captured }),
   removeFavorite: (placeId: number, captured: SessionContext) => request((ctx) => client.DELETE('/favorites/{placeId}', { ...ctx, params: { path: { placeId } }, parseAs: 'text' }), null, { operation: 'removeFavorite', mutation: true, expected: [204], captured }),
@@ -74,7 +78,15 @@ export const api = {
   clearCart: (signal?: AbortSignal) => request((ctx) => client.DELETE('/cart', { ...ctx, parseAs: 'text' }), null, { operation: 'clearCart', mutation: true, expected: [204], signal }),
   createOrder: (signal?: AbortSignal) => request((ctx) => client.POST('/orders', { ...ctx, body: {}, parseAs: 'text' }), orderSchema, { operation: 'createOrder', mutation: true, expected: [201], signal }),
   getActiveOrders: (signal?: AbortSignal) => request((ctx) => client.GET('/orders/active', { ...ctx, parseAs: 'text' }), z.array(orderSchema), { operation: 'getActiveOrders', expected: [200], signal }),
+  getCompletedOrders: (query: { limit?: number; cursor?: string } = {}, signal?: AbortSignal) => request(
+    (ctx) => client.GET('/orders/completed', { ...ctx, params: { query }, parseAs: 'text' }), completedOrdersSchema,
+    { operation: 'getCompletedOrders', expected: [200], signal },
+  ),
   getLatestOrder: (signal?: AbortSignal) => request((ctx) => client.GET('/orders/latest', { ...ctx, parseAs: 'text' }), orderSchema.nullable(), { operation: 'getLatestOrder', expected: [200, 204], signal }),
   getOrder: (orderId: number, signal?: AbortSignal) => request((ctx) => client.GET('/orders/{orderId}', { ...ctx, params: { path: { orderId } }, parseAs: 'text' }), orderSchema, { operation: 'getOrder', expected: [200], signal }),
+  submitOrderReview: (orderId: number, body: OrderReviewRequest, signal?: AbortSignal, captured?: SessionContext) => request(
+    (ctx) => client.POST('/orders/{orderId}/review', { ...ctx, params: { path: { orderId } }, body, parseAs: 'text' }), orderReviewSchema,
+    { operation: 'submitOrderReview', mutation: true, expected: [200, 201], signal, captured },
+  ),
 }
 export const createOrderCaptured = (captured: SessionContext, signal?: AbortSignal) => request((ctx) => client.POST('/orders', { ...ctx, body: {}, parseAs: 'text' }), orderSchema, { operation: 'createOrder', mutation: true, expected: [201], captured, acceptLate: true, signal })
