@@ -49,6 +49,24 @@ public class OrderReviewRepository {
                 .optional();
     }
 
+    public List<PlaceReviewRow> findForPlace(long placeId, OffsetDateTime beforeTime, long beforeId, int limit) {
+        return jdbc.sql("""
+                SELECT r.id, r.rating, r.comment, r.created_at AS review_created_at
+                FROM reviews r
+                JOIN orders o ON o.id = r.order_id
+                WHERE o.place_id = :placeId
+                  AND (CAST(:beforeTime AS timestamptz) IS NULL OR (r.created_at, r.id) < (:beforeTime, :beforeId))
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT :limit
+                """)
+                .param("placeId", placeId)
+                .param("beforeTime", beforeTime, Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("beforeId", beforeId)
+                .param("limit", limit)
+                .query((row, rowNumber) -> new PlaceReviewRow(row.getLong("id"), readReview(row, rowNumber)))
+                .list();
+    }
+
     public List<CompletedOrderRow> findCompleted(long userId, OffsetDateTime beforeTime, long beforeId, int limit) {
         return jdbc.sql("""
                 SELECT o.id, o.place_id, o.total_amount, o.created_at, o.completed_at,
@@ -76,6 +94,9 @@ public class OrderReviewRepository {
     private static OrderReview readReview(ResultSet row, int rowNumber) throws SQLException {
         var createdAt = row.getObject("review_created_at", OffsetDateTime.class);
         return createdAt == null ? null : new OrderReview(row.getInt("rating"), row.getString("comment"), createdAt.toInstant());
+    }
+
+    public record PlaceReviewRow(long id, OrderReview review) {
     }
 
     public record CompletedOrderRow(long orderId, long placeId, BigDecimal totalAmount,
