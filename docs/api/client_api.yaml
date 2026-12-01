@@ -591,12 +591,58 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /orders/completed:
+    get:
+      tags: [Order]
+      summary: Завершённые заказы текущего клиента
+      description: |
+        Возвращает свои заказы в статусе COMPLETED, с отзывами и без них.
+        Порядок — `created_at DESC, id DESC`. Если заказов нет, `items` пуст.
+      operationId: getCompletedOrders
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Значение `next_cursor` из предыдущей страницы. Для первой страницы параметр не нужен.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница заказов. На последней странице `next_cursor` равен null.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompletedOrders'
+        '400':
+          description: Некорректный лимит или курсор (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль клиента.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
   /orders/{orderId}:
     get:
       tags: [Order]
       summary: Заказ и его статус
       description: |
-        Читает состояние заказа и снимок состава из общей БД. Статусы и временные метки
+        Читает состояние, снимок состава и сохранённый отзыв своего заказа из общей БД. Статусы и временные метки
         изменяет только К2, без обратного вызова в К1.
         При `READY` клиент показывает «Заберите заказ»; при `CANCELLED` получает
         причину и время отмены. Автоматического возврата нет: оплата — на кассе,
@@ -623,7 +669,66 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
-
+  /orders/{orderId}/review:
+    post:
+      tags: [Order]
+      summary: Оценить завершённый заказ
+      description: |
+        Только владелец заказа может сохранить один неизменяемый отзыв для статуса COMPLETED.
+        Повтор с той же оценкой и комментарием возвращает уже сохранённый отзыв.
+        Отсутствующий, пустой или пробельный комментарий считается null.
+      operationId: submitOrderReview
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderReviewRequest'
+      responses:
+        '201':
+          description: Отзыв сохранён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderReview'
+        '200':
+          description: Такой отзыв уже сохранён для заказа. Возвращается исходная дата сохранения.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderReview'
+        '400':
+          description: Некорректный идентификатор, оценка или комментарий (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль клиента.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Заказ отсутствует или принадлежит другому клиенту (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Заказ в другом статусе (ORDER_NOT_REVIEWABLE) или отзыв отличается (ORDER_ALREADY_REVIEWED).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
 
 components:
   securitySchemes:
@@ -1113,13 +1218,82 @@ components:
           $ref: './_common.yaml#/components/schemas/OrderType'
       # TODO(спецификация): в MVP поддерживается строго PICKUP; текущий контракт
       # допускает omit и подставляет PICKUP по умолчанию.
+    OrderReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Целое JSON-число от 1 до 5. Строки и числа с дробной частью отклоняются.
+        comment:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: Необязательный текст до 500 кодовых точек Unicode. Пробельный текст сохраняется как null.
+    OrderReview:
+      type: object
+      required: [rating, comment, created_at]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+          maxLength: 500
+        created_at:
+          type: string
+          format: date-time
+    NullableOrderReview:
+      description: Отзыв клиента или null, если отзыва нет.
+      oneOf:
+        - $ref: '#/components/schemas/OrderReview'
+        - type: object
+          nullable: true
+          enum: [null]
+    CompletedOrders:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CompletedOrder'
+        next_cursor:
+          type: string
+          nullable: true
+    CompletedOrder:
+      type: object
+      required: [order_id, place_id, total_amount, created_at, completed_at, review]
+      properties:
+        order_id:
+          type: integer
+          format: int64
+        place_id:
+          type: integer
+          format: int64
+        total_amount:
+          type: number
+          format: double
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        review:
+          $ref: '#/components/schemas/NullableOrderReview'
     Order:
       type: object
       description: |
         Заказ из общей БД. При `CANCELLED` причина и время отмены обязательны
         и не равны `null`; в остальных статусах `null` допустим.
         К2 сохраняет их вместе со статусом, К1 только читает.
-      required: [order_id, place_id, status, order_type, customer_name, total_amount, created_at, items]
+      required: [order_id, place_id, status, order_type, customer_name, total_amount, created_at, items, review]
       properties:
         order_id:
           type: integer
@@ -1180,6 +1354,8 @@ components:
           nullable: true
           description: Время отмены; при `CANCELLED` обязательно, `null` запрещен.
           example: null
+        review:
+          $ref: '#/components/schemas/NullableOrderReview'
         items:
           type: array
           minItems: 1

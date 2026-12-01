@@ -1,5 +1,6 @@
 package shawarma.customer.order.application;
 
+import shawarma.customer.order.domain.OrderReview;
 import shawarma.shared.order.CancellationReason;
 import shawarma.shared.order.OrderItemSnapshot;
 import shawarma.shared.order.OrderStatus;
@@ -23,6 +24,7 @@ public record CustomerOrderView(
         Instant readyAt,
         Instant completedAt,
         Instant cancelledAt,
+        OrderReview review,
         List<OrderItemSnapshot> items
 ) {
     public CustomerOrderView {

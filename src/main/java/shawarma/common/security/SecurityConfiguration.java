@@ -103,11 +103,13 @@ public class SecurityConfiguration {
 								"/api/v1/cart",
 								"/api/v1/favorites",
 								"/api/v1/orders/active",
+								"/api/v1/orders/completed",
 								"/api/v1/orders/latest",
 								"/api/v1/orders/{orderId}").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.POST,
 								"/api/v1/cart/items",
-								"/api/v1/orders").hasAuthority("ROLE_CUSTOMER")
+								"/api/v1/orders",
+								"/api/v1/orders/{orderId}/review").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.PATCH,
 								"/api/v1/cart/items/{itemId}").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.PUT,

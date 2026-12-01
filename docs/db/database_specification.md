@@ -164,7 +164,7 @@
   * `CHECK (payment_method IN ('SBP', 'CARD', 'CASH'))` — допустимые значения `PaymentMethod` (п. 1.9).
 
 #### Таблица `reviews` (Отзывы) — Post-MVP
-> Вне объема MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.1). Описана для целостности модели данных.
+> Функция Post-MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.1). К1 сохраняет и читает отзывы своих клиентов для заказов в статусе `COMPLETED`.
 
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -173,8 +173,8 @@
 | `user_id` | `BIGINT` | NO | FK на `users.id`. |
 | `place_id` | `BIGINT` | NO | FK на `places.id`. |
 | `rating` | `INT` | NO | Оценка от 1 до 5. |
-| `comment` | `TEXT` | YES | Текст отзыва клиента. |
-| `created_at` | `TIMESTAMPTZ` | NO | Дата публикации. |
+| `comment` | `TEXT` | YES | Текст отзыва до 500 кодовых точек Unicode. Пустой или пробельный комментарий хранится как `NULL`. |
+| `created_at` | `TIMESTAMPTZ` | NO | Время сохранения отзыва, передаётся из общего `Clock`. |
 
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
