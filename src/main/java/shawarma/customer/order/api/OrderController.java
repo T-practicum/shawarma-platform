@@ -3,6 +3,9 @@ package shawarma.customer.order.api;
 
 import java.util.List;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -22,16 +25,21 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.error.ErrorResponse;
 import shawarma.customer.auth.security.CustomerPrincipal;
+import shawarma.customer.order.api.dto.CompletedOrdersResponse;
 import shawarma.customer.order.api.dto.CreateOrderRequest;
 import shawarma.customer.order.api.dto.CustomerOrderResponse;
+import shawarma.customer.order.api.dto.OrderReviewRequest;
+import shawarma.customer.order.api.dto.OrderReviewResponse;
 import shawarma.customer.order.application.OrderCreationService;
 import shawarma.customer.order.application.OrderQueryService;
+import shawarma.customer.order.application.OrderReviewService;
 import shawarma.shared.order.OrderType;
 
 @RestController
@@ -42,6 +50,7 @@ public class OrderController {
 
     private final OrderCreationService creationService;
     private final OrderQueryService queryService;
+    private final OrderReviewService reviewService;
 
     // Задача 4: оформление заказа
 
@@ -215,6 +224,49 @@ public class OrderController {
                 .orElseGet(() -> ResponseEntity
                         .noContent()
                         .build());
+    }
+
+    @Operation(operationId = "getCompletedOrders", summary = "Завершённые заказы клиента",
+            description = "Возвращает страницу завершённых заказов текущего клиента с сохранёнными отзывами. "
+                    + "Для следующей страницы передайте next_cursor в параметре cursor.")
+    @ApiResponse(responseCode = "200", description = "Страница завершённых заказов", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Некорректный лимит или курсор",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "401", description = "Требуется аутентификация",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "Требуется роль клиента",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @GetMapping("/completed")
+    public CompletedOrdersResponse getCompletedOrders(
+            @AuthenticationPrincipal CustomerPrincipal customer,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
+            @RequestParam(required = false) String cursor) {
+        return CompletedOrdersResponse.from(queryService.getCompletedOrders(customer.userId(), limit, cursor));
+    }
+
+    @Operation(operationId = "submitOrderReview", summary = "Оценить завершённый заказ",
+            description = "Сохраняет один отзыв на завершённый заказ текущего клиента. "
+                    + "Повтор с теми же данными возвращает ранее сохранённый отзыв.")
+    @ApiResponse(responseCode = "201", description = "Отзыв сохранён", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "200", description = "Такой отзыв уже сохранён для этого заказа", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Некорректные данные запроса",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "401", description = "Требуется аутентификация",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "Требуется роль клиента",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "404", description = "Заказ не найден",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "Заказ нельзя оценить в текущем статусе или на него сохранён другой отзыв",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+    @PostMapping("/{orderId}/review")
+    public ResponseEntity<OrderReviewResponse> submitOrderReview(
+            @AuthenticationPrincipal CustomerPrincipal customer,
+            @PathVariable long orderId,
+            @Valid @RequestBody OrderReviewRequest request) {
+        var result = reviewService.submit(customer.userId(), orderId, request.getRating(), request.getComment());
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(OrderReviewResponse.from(result.review()));
     }
 
     // Задача 5: заказ по ID

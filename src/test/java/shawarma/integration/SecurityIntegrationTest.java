@@ -232,6 +232,10 @@ class SecurityIntegrationTest {
 				.andExpect(jsonPath("$.paths['/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}'].delete.responses['204'].content").doesNotExist())
 				.andExpect(jsonPath("$.paths['/api/v1/kitchen/orders'].get.responses.default.content['application/json'].schema['$ref']")
 						.value("#/components/schemas/ErrorResponse"))
+				.andExpect(jsonPath("$.paths['/api/v1/orders/completed'].get.responses['400'].content['application/json'].schema['$ref']")
+						.value("#/components/schemas/ErrorResponse"))
+				.andExpect(jsonPath("$.paths['/api/v1/orders/{orderId}/review'].post.responses['409'].content['application/json'].schema['$ref']")
+						.value("#/components/schemas/ErrorResponse"))
 				.andExpect(jsonPath("$.components.schemas.ErrorResponse.properties.code").exists())
 				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.name.type").value("string"))
 				.andExpect(jsonPath("$.components.schemas.MenuItemUpdateRequest.properties.category.enum")
@@ -273,6 +277,9 @@ class SecurityIntegrationTest {
 	void swaggerRequestSchemasDescribeValidationLimits() throws Exception {
 		mvc.perform(get("/v3/api-docs"))
 				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.components.schemas.OrderReviewRequest.properties.rating.minimum").value(1))
+				.andExpect(jsonPath("$.components.schemas.OrderReviewRequest.properties.rating.maximum").value(5))
+				.andExpect(jsonPath("$.components.schemas.OrderReviewRequest.properties.comment.maxLength").value(500))
 				.andExpect(jsonPath("$.components.schemas.OrderStatusUpdateRequest.properties.status.enum")
 						.value(containsInAnyOrder("COOKING", "READY", "COMPLETED", "CANCELLED")))
 				.andExpect(jsonPath("$.components.schemas.OrderStatusUpdateRequest.properties.cancellation_comment.maxLength").value(500))
@@ -476,7 +483,9 @@ class SecurityIntegrationTest {
 		record Route(HttpMethod method, String path, String body) {}
 		for (var route : List.of(new Route(HttpMethod.POST, "/api/v1/orders", orderBody),
 				new Route(HttpMethod.GET, "/api/v1/orders/active", ""),
+				new Route(HttpMethod.GET, "/api/v1/orders/completed", ""),
 				new Route(HttpMethod.GET, "/api/v1/orders/latest", ""),
+				new Route(HttpMethod.POST, foreignOrderPath + "/review", "{\"rating\":5}"),
 				new Route(HttpMethod.GET, foreignOrderPath, ""))) {
 			error(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), 401);
 			error(bearer(request(route.method(), route.path()).contentType(MediaType.APPLICATION_JSON).content(route.body()), "broken"), 401);

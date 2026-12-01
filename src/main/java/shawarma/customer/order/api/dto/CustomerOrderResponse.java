@@ -25,12 +25,14 @@ public record CustomerOrderResponse(@JsonProperty("order_id") Long orderId, @Jso
 		@JsonProperty("cooking_started_at") @Schema(nullable = true) Instant cookingStartedAt,
 		@JsonProperty("ready_at") @Schema(nullable = true) Instant readyAt,
 		@JsonProperty("completed_at") @Schema(nullable = true) Instant completedAt,
-		@JsonProperty("cancelled_at") @Schema(nullable = true) Instant cancelledAt, List<ItemResponse> items) {
+		@JsonProperty("cancelled_at") @Schema(nullable = true) Instant cancelledAt,
+		@Schema(nullable = true) OrderReviewResponse review, List<ItemResponse> items) {
 
 	public static CustomerOrderResponse from(CustomerOrderView order) {
 		return new CustomerOrderResponse(order.orderId(), order.placeId(), order.status(), order.orderType(),
 				order.customerName(), order.totalAmount(), order.cancellationReason(), order.cancellationComment(),
 				order.createdAt(), order.cookingStartedAt(), order.readyAt(), order.completedAt(), order.cancelledAt(),
+				OrderReviewResponse.from(order.review()),
 				order.items().stream().map(ItemResponse::from).toList());
 	}
 

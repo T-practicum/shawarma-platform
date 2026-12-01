@@ -132,6 +132,8 @@ components:
         | PLACE_NOT_ACCEPTING_ORDERS | 409 | Оформление заказа при неподходящем статусе точки или вне интервала приёма. |
         | ORDER_AMOUNT_LIMIT_EXCEEDED | 409 | При оформлении subtotal позиции или total_amount превышает 99999999.99. |
         | ORDER_STATUS_TRANSITION_NOT_ALLOWED | 409 | Пропуск этапа, обратный переход, повтор статуса или переход из финального статуса заказа. |
+        | ORDER_NOT_REVIEWABLE | 409 | Клиент пытается оценить заказ в статусе, отличном от COMPLETED. |
+        | ORDER_ALREADY_REVIEWED | 409 | На заказ уже сохранён отзыв с другой оценкой или комментарием. |
         | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
         | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
         | REQUEST_ERROR | 4xx | Техническая ошибка запроса без подходящего бизнес-кода: например, неподдерживаемый метод (405), формат ответа (406) или тела запроса (415). Исходный HTTP-статус сохраняется. |
@@ -157,6 +159,8 @@ components:
         - PLACE_NOT_ACCEPTING_ORDERS
         - ORDER_AMOUNT_LIMIT_EXCEEDED
         - ORDER_STATUS_TRANSITION_NOT_ALLOWED
+        - ORDER_NOT_REVIEWABLE
+        - ORDER_ALREADY_REVIEWED
         - CANCELLATION_NOT_ALLOWED
         - PLACE_PAUSE_NOT_ALLOWED
         - REQUEST_ERROR

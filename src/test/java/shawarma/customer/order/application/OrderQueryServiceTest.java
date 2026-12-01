@@ -10,6 +10,7 @@ import shawarma.customer.order.persistence.CustomerOrderEntity;
 import shawarma.customer.order.persistence.CustomerOrderItemEntity;
 import shawarma.customer.order.persistence.CustomerOrderItemRepository;
 import shawarma.customer.order.persistence.CustomerOrderRepository;
+import shawarma.customer.order.persistence.OrderReviewRepository;
 import shawarma.shared.order.OrderItemSnapshot;
 import shawarma.shared.order.OrderStatus;
 
@@ -33,7 +34,7 @@ class OrderQueryServiceTest {
     void setUp() {
         orders = mock(CustomerOrderRepository.class);
         items = mock(CustomerOrderItemRepository.class);
-        service = new OrderQueryService(orders, items);
+        service = new OrderQueryService(orders, items, mock(OrderReviewRepository.class));
     }
 
     @Test

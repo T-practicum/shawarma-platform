@@ -40,6 +40,7 @@ class CustomerOrderResponseTest {
                 null,
                 null,
                 null,
+                null,
                 List.of(item)
         );
 
@@ -72,6 +73,7 @@ class CustomerOrderResponseTest {
                 null,
                 null,
                 Instant.parse("2026-11-08T12:00:00Z"),
+                null,
                 null,
                 null,
                 null,
