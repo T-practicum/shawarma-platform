@@ -89,6 +89,7 @@ public class SecurityConfiguration {
 						.requestMatchers(HttpMethod.GET,
 								"/api/v1/business/places/{placeId}/status",
 								"/api/v1/business/places/{placeId}/employees",
+								"/api/v1/business/places/{placeId}/reviews",
 								"/api/v1/business/places/{placeId}/menu").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.PATCH,
 								"/api/v1/business/places/{placeId}/schedule",
@@ -98,10 +99,11 @@ public class SecurityConfiguration {
 						.requestMatchers(HttpMethod.DELETE,
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
 
-						// корзина, заказы и избранное - покупатель
+						// корзина, заказы, отзывы и избранное - покупатель
 						.requestMatchers(HttpMethod.GET,
 								"/api/v1/cart",
 								"/api/v1/favorites",
+								"/api/v1/places/{placeId}/reviews",
 								"/api/v1/orders/active",
 								"/api/v1/orders/completed",
 								"/api/v1/orders/latest",

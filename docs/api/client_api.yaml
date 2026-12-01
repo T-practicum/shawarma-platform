@@ -16,7 +16,7 @@ info:
 
     ## Доступ
     Регистрация, вход, каталог и меню публичны.
-    Корзина, заказы и избранное требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
+    Корзина, заказы, избранное и отзывы о точках требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
 
     ## Общая БД
     Каталог, меню и стоп-лист изменяет только Бизнес-контур (Команда №2);
@@ -32,7 +32,7 @@ tags:
   - name: Auth
     description: Регистрация и вход клиента
   - name: Catalog
-    description: Каталог точек и меню
+    description: Каталог точек, меню и отзывы
   - name: Favorite
     description: Избранные точки клиента
   - name: Cart
@@ -182,6 +182,62 @@ paths:
                   $ref: '#/components/schemas/PublicMenuItem'
         '404':
           description: Точка не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /places/{placeId}/reviews:
+    get:
+      tags: [Catalog]
+      summary: Отзывы о точке
+      description: |
+        Возвращает авторизованному клиенту отзывы о заказах точки, включая оценки без комментария.
+        Принадлежность к точке определяется по `orders.place_id`.
+        В ответ входят оценка, комментарий и время сохранения отзыва.
+        Порядок — `reviews.created_at DESC, reviews.id DESC`.
+      operationId: listCustomerPlaceReviews
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+        - name: limit
+          in: query
+          description: Максимальное количество отзывов на странице.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница отзывов существующей точки. При отсутствии записей `items` пуст, на последней странице `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerPlaceReviews'
+        '400':
+          description: Некорректный формат `placeId`, недопустимый лимит или некорректный курсор (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Токен не передан, недействителен или истёк (AUTHENTICATION_FAILED).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль клиента (ACCESS_DENIED).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Точка не найдена (RESOURCE_NOT_FOUND).
           content:
             application/json:
               schema:
@@ -1247,6 +1303,18 @@ components:
         created_at:
           type: string
           format: date-time
+    CustomerPlaceReviews:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderReview'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы, если остались отзывы.
     NullableOrderReview:
       description: Отзыв клиента или null, если отзыва нет.
       oneOf:

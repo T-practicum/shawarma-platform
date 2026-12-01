@@ -18,13 +18,17 @@ public class CatalogService {
 
     private final CatalogRepository catalog;
 
-    @Transactional(readOnly = true)
-    public List<PublicMenuItemView> getMenu(long placeId) {
+    public void requirePlace(long placeId) {
         if (!catalog.placeExists(placeId)) {
             throw new ApiException(
                     ErrorCode.RESOURCE_NOT_FOUND,
                     "Точка не найдена");
         }
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublicMenuItemView> getMenu(long placeId) {
+        requirePlace(placeId);
 
         var items = catalog.findMenuItems(placeId);
         var modifiers = catalog.findModifiers(placeId);
