@@ -164,7 +164,7 @@
   * `CHECK (payment_method IN ('SBP', 'CARD', 'CASH'))` — допустимые значения `PaymentMethod` (п. 1.9).
 
 #### Таблица `reviews` (Отзывы) — Post-MVP
-> Вне объема MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.1). Описана для целостности модели данных.
+> Функция Post-MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.1). К1 сохраняет отзывы клиентов на заказы в статусе `COMPLETED` и показывает отзывы о точке авторизованным клиентам. К2 читает отзывы для менеджера своей точки.
 
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -173,8 +173,8 @@
 | `user_id` | `BIGINT` | NO | FK на `users.id`. |
 | `place_id` | `BIGINT` | NO | FK на `places.id`. |
 | `rating` | `INT` | NO | Оценка от 1 до 5. |
-| `comment` | `TEXT` | YES | Текст отзыва клиента. |
-| `created_at` | `TIMESTAMPTZ` | NO | Дата публикации. |
+| `comment` | `TEXT` | YES | Текст отзыва до 500 кодовых точек Unicode. Пустой или пробельный комментарий хранится как `NULL`. |
+| `created_at` | `TIMESTAMPTZ` | NO | Время сохранения отзыва, передаётся из общего `Clock`. |
 
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
@@ -185,7 +185,7 @@
   * `CHECK (rating BETWEEN 1 AND 5)` — допустимый рейтинг от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
 
 #### Таблица `favorites` (Избранные точки) — Post-MVP
-> Вне объема MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.1). Описана для целостности модели данных.
+К1 использует таблицу для [операций с избранным](../api/client_api.yaml#/paths/~1favorites).
 
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -355,7 +355,7 @@
 | `carts` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `cart_items` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `payments` | К1 | SELECT, INSERT, UPDATE | — |
-| `reviews` (Post-MVP) | К1 | SELECT, INSERT | — |
+| `reviews` (Post-MVP) | К1 | SELECT, INSERT | SELECT для менеджера своей точки |
 | `favorites` (Post-MVP) | К1 | SELECT, INSERT, DELETE | — |
 | `places` | К2 | SELECT | SELECT, INSERT, UPDATE |
 | `menu_items` | К2 | SELECT | SELECT, INSERT, UPDATE |
@@ -371,6 +371,7 @@
 4. **К1 только читает `places`, `menu_items` и `modifiers`** (каталог, стоп-лист, статус точки; интеграционные точки 1–2 общей спецификации). Доступа к `employees` у К1 нет. Данные читаются напрямую из общей БД. Межконтурных вызовов API нет.
 5. **К2 не обращается к `users`:** имя клиента для выдачи берётся из `orders.customer_name`.
 6. **`menu_items`:** у К2 нет `DELETE` — блюдо убирается из меню мягким удалением (`is_archived = true`, п. 3.3).
+7. **`reviews`:** При чтении отзывов точки оба контура используют `orders.place_id` связанного заказа. К1 отдаёт только оценку, комментарий и время сохранения. К2 также возвращает номер заказа менеджеру своей точки.
 
 ---
 

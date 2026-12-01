@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, MapPin, Clock, ShoppingBag, Plus, Check, LoaderCircle } from '@lucide/vue'
+import { ArrowLeft, MapPin, Clock, MessageSquareText, ShoppingBag, Plus, Check, LoaderCircle } from '@lucide/vue'
 import { api, errorMessage } from '@/shared/api/client'
 import type { MenuItem } from '@/shared/api/schemas'
 import { cartKey } from '@/shared/api/cache'
@@ -61,7 +61,8 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
       <section class="surface place-intro">
         <div class="place-intro__copy"><span class="eyebrow">Место получения</span><h1>{{ placeQuery.data.value.name }}</h1><div class="place-intro__meta"><span><MapPin :size="16" aria-hidden="true" />{{ placeQuery.data.value.address }}</span><span><Clock :size="16" aria-hidden="true" />{{ placeQuery.data.value.opening_time.slice(0,5) }}–{{ placeQuery.data.value.closing_time.slice(0,5) }}</span></div><StatusBadge :status="placeQuery.data.value.status" /></div>
         <div class="place-intro__actions row">
-          <RouterLink to="/" class="text-link">Сменить точку</RouterLink>
+          <RouterLink :to="{ name: 'place-reviews', params: { placeId }, query: category === 'ALL' ? {} : { category } }" class="button button--secondary"><MessageSquareText :size="18" aria-hidden="true" />Отзывы</RouterLink>
+          <RouterLink to="/" class="button button--secondary">Сменить точку</RouterLink>
           <FavoriteButton :name="placeQuery.data.value.name" :authenticated="session.isAuthenticated" :selected="favorites.selected(placeQuery.data.value.id)" :locked="favorites.locked.value" :saving="favorites.savingId.value === placeQuery.data.value.id" @toggle="favorites.toggle(placeQuery.data.value!)" />
         </div>
       </section>
@@ -89,5 +90,5 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
 </template>
 
 <style scoped>
-.place-intro__actions { flex: none; flex-wrap: wrap; }
+.place-intro__actions { flex: none; flex-wrap: wrap; max-width: 100%; }
 </style>

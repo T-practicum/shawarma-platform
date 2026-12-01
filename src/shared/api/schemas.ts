@@ -8,6 +8,19 @@ const modifierTypeSchema = z.enum(['ADDON', 'EXCLUSION'])
 export const placeStatusSchema = z.enum(['OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED'])
 export const orderStatusSchema = z.enum(['CREATED', 'ACCEPTED', 'COOKING', 'READY', 'COMPLETED', 'CANCELLED'])
 const cancellationSchema = z.enum(['OUT_OF_STOCK', 'KITCHEN_OVERLOADED', 'TECHNICAL_FAILURE', 'CLIENT_CANCELLED', 'CLIENT_NO_SHOW'])
+export const REVIEW_COMMENT_LIMIT = 500
+const reviewRatingSchema = z.number().int().min(1).max(5)
+export const reviewCommentSchema = z.string()
+  .refine((comment) => [...comment].length <= REVIEW_COMMENT_LIMIT, `Максимум ${REVIEW_COMMENT_LIMIT} символов`)
+  .refine((comment) => !/[\uD800-\uDFFF]/u.test(comment) && !comment.includes('\0'), 'Комментарий содержит недопустимый символ')
+export const orderReviewRequestSchema = z.object({ rating: reviewRatingSchema, comment: reviewCommentSchema.nullish() })
+export const orderReviewSchema = z.object({ rating: reviewRatingSchema, comment: reviewCommentSchema.nullable(), created_at: dateSchema })
+export const placeReviewsSchema = z.object({ items: z.array(orderReviewSchema), next_cursor: z.string().nullable() })
+export const completedOrderSchema = z.object({
+  order_id: idSchema, place_id: idSchema, total_amount: moneySchema.refine((n) => n > 0), created_at: dateSchema,
+  completed_at: dateSchema.nullable(), review: orderReviewSchema.nullable(),
+})
+export const completedOrdersSchema = z.object({ items: z.array(completedOrderSchema), next_cursor: z.string().nullable() })
 
 export const placeSchema = z.object({
   id: idSchema, name: z.string().min(1), address: z.string().min(1), status: placeStatusSchema,
@@ -53,6 +66,8 @@ export const orderSchema = z.object({
   total_amount: moneySchema.refine((n) => n > 0), created_at: dateSchema, items: z.array(orderItemSchema).min(1),
   cooking_started_at: dateSchema.nullish(), ready_at: dateSchema.nullish(), completed_at: dateSchema.nullish(), cancelled_at: dateSchema.nullish(),
   cancellation_reason: cancellationSchema.nullish(), cancellation_comment: z.string().nullish(),
+  // Earlier versions of the backend omit review. An explicit null enables the form.
+  review: orderReviewSchema.nullish(),
 }).superRefine((order, ctx) => {
   if (order.status === 'CANCELLED' && (!order.cancelled_at || !order.cancellation_reason)) ctx.addIssue({ code: 'custom', message: 'Нет данных об отмене заказа' })
   const sum = order.items.reduce((total, item) => total + Math.round(item.subtotal * 100), 0)
@@ -68,6 +83,11 @@ export type Modifier = z.infer<typeof modifierSchema>
 export type Cart = z.infer<typeof cartSchema>
 export type CartItem = z.infer<typeof cartItemSchema>
 export type Order = z.infer<typeof orderSchema>
+export type OrderReview = z.infer<typeof orderReviewSchema>
+export type OrderReviewRequest = z.infer<typeof orderReviewRequestSchema>
+export type PlaceReviews = z.infer<typeof placeReviewsSchema>
+export type CompletedOrder = z.infer<typeof completedOrderSchema>
+export type CompletedOrders = z.infer<typeof completedOrdersSchema>
 export type TokenResponse = z.infer<typeof tokenResponseSchema>
 export type RegisterRequest = { name: string; phone: string; password: string }
 export type LoginRequest = { phone: string; password: string }

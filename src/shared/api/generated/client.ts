@@ -1,5 +1,5 @@
 // Generated from docs/api/client_api.yaml; do not edit.
-// Backend: aca57686d4f9aa1b821d7836a2bd045bd376ffe1
+// Backend: d7519a74926b81785f45720c0281b676c1c5f86d
 
 export interface paths {
     "/auth/register": {
@@ -100,6 +100,29 @@ export interface paths {
          *     Меню менеджера — `GET /business/places/{placeId}/menu` (backend_api.yaml).
          */
         get: operations["getPublicMenu"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/places/{placeId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Отзывы о точке
+         * @description Возвращает авторизованному клиенту отзывы о заказах точки, включая оценки без комментария.
+         *     Принадлежность к точке определяется по `orders.place_id`.
+         *     В ответ входят оценка, комментарий и время сохранения отзыва.
+         *     Порядок — `reviews.created_at DESC, reviews.id DESC`.
+         */
+        get: operations["listCustomerPlaceReviews"];
         put?: never;
         post?: never;
         delete?: never;
@@ -364,6 +387,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/completed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Завершённые заказы текущего клиента
+         * @description Возвращает свои заказы в статусе COMPLETED, с отзывами и без них.
+         *     Порядок — `created_at DESC, id DESC`. Если заказов нет, `items` пуст.
+         */
+        get: operations["getCompletedOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{orderId}": {
         parameters: {
             query?: never;
@@ -373,7 +417,7 @@ export interface paths {
         };
         /**
          * Заказ и его статус
-         * @description Читает состояние заказа и снимок состава из общей БД. Статусы и временные метки
+         * @description Читает состояние, снимок состава и сохранённый отзыв своего заказа из общей БД. Статусы и временные метки
          *     изменяет только К2, без обратного вызова в К1.
          *     При `READY` клиент показывает «Заберите заказ»; при `CANCELLED` получает
          *     причину и время отмены. Автоматического возврата нет: оплата — на кассе,
@@ -382,6 +426,28 @@ export interface paths {
         get: operations["getOrder"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Оценить завершённый заказ
+         * @description Только владелец заказа может сохранить один неизменяемый отзыв для статуса COMPLETED.
+         *     Повтор с той же оценкой и комментарием возвращает уже сохранённый отзыв.
+         *     Отсутствующий, пустой или пробельный комментарий считается null.
+         */
+        post: operations["submitOrderReview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -720,6 +786,42 @@ export interface components {
         CreateOrderRequest: {
             order_type?: components["schemas"]["OrderType"];
         };
+        OrderReviewRequest: {
+            /** @description Целое JSON-число от 1 до 5. Строки и числа с дробной частью отклоняются. */
+            rating: number;
+            /** @description Необязательный текст до 500 кодовых точек Unicode. Пробельный текст сохраняется как null. */
+            comment?: string | null;
+        };
+        OrderReview: {
+            rating: number;
+            comment: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CustomerPlaceReviews: {
+            items: components["schemas"]["OrderReview"][];
+            /** @description Курсор следующей страницы, если остались отзывы. */
+            next_cursor: string | null;
+        };
+        /** @description Отзыв клиента или null, если отзыва нет. */
+        NullableOrderReview: components["schemas"]["OrderReview"] | (never | null);
+        CompletedOrders: {
+            items: components["schemas"]["CompletedOrder"][];
+            next_cursor: string | null;
+        };
+        CompletedOrder: {
+            /** Format: int64 */
+            order_id: number;
+            /** Format: int64 */
+            place_id: number;
+            /** Format: double */
+            total_amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+            review: components["schemas"]["NullableOrderReview"];
+        };
         /**
          * @description Заказ из общей БД. При `CANCELLED` причина и время отмены обязательны
          *     и не равны `null`; в остальных статусах `null` допустим.
@@ -775,6 +877,7 @@ export interface components {
              * @example null
              */
             cancelled_at?: string | null;
+            review: components["schemas"]["NullableOrderReview"];
             items: components["schemas"]["OrderItemSnapshot"][];
         } & ({
             /** @enum {string} */
@@ -844,6 +947,8 @@ export interface components {
          *     | PLACE_NOT_ACCEPTING_ORDERS | 409 | Оформление заказа при неподходящем статусе точки или вне интервала приёма. |
          *     | ORDER_AMOUNT_LIMIT_EXCEEDED | 409 | При оформлении subtotal позиции или total_amount превышает 99999999.99. |
          *     | ORDER_STATUS_TRANSITION_NOT_ALLOWED | 409 | Пропуск этапа, обратный переход, повтор статуса или переход из финального статуса заказа. |
+         *     | ORDER_NOT_REVIEWABLE | 409 | Клиент пытается оценить заказ в статусе, отличном от COMPLETED. |
+         *     | ORDER_ALREADY_REVIEWED | 409 | На заказ уже сохранён отзыв с другой оценкой или комментарием. |
          *     | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
          *     | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
          *     | REQUEST_ERROR | 4xx | Техническая ошибка запроса без подходящего бизнес-кода: например, неподдерживаемый метод (405), формат ответа (406) или тела запроса (415). Исходный HTTP-статус сохраняется. |
@@ -856,7 +961,7 @@ export interface components {
          *     а уже удалённый модификатор в оформляемой корзине — ITEM_UNAVAILABLE (409).
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "ORDER_NOT_REVIEWABLE" | "ORDER_ALREADY_REVIEWED" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
         /**
          * @description Унифицированное тело ответа при ошибках 4xx/5xx. `code` — стабильная причина
          *     из ErrorCode; `status` — HTTP-статус, `error` — его название.
@@ -1138,6 +1243,70 @@ export interface operations {
                 };
             };
             /** @description Точка не найдена. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCustomerPlaceReviews: {
+        parameters: {
+            query?: {
+                /** @description Максимальное количество отзывов на странице. */
+                limit?: number;
+                /** @description Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница отзывов существующей точки. При отсутствии записей `items` пуст, на последней странице `next_cursor` равен `null`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPlaceReviews"];
+                };
+            };
+            /** @description Некорректный формат `placeId`, недопустимый лимит или некорректный курсор (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Токен не передан, недействителен или истёк (AUTHENTICATION_FAILED). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Требуется роль клиента (ACCESS_DENIED). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Точка не найдена (RESOURCE_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1579,6 +1748,57 @@ export interface operations {
             };
         };
     };
+    getCompletedOrders: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Значение `next_cursor` из предыдущей страницы. Для первой страницы параметр не нужен. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница заказов. На последней странице `next_cursor` равен null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletedOrders"];
+                };
+            };
+            /** @description Некорректный лимит или курсор (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Нет действительного JWT. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Требуется роль клиента. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getOrder: {
         parameters: {
             query?: never;
@@ -1611,6 +1831,87 @@ export interface operations {
             };
             /** @description Заказ не найден или принадлежит другому клиенту. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitOrderReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Номер заказа. */
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Такой отзыв уже сохранён для заказа. Возвращается исходная дата сохранения. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReview"];
+                };
+            };
+            /** @description Отзыв сохранён. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReview"];
+                };
+            };
+            /** @description Некорректный идентификатор, оценка или комментарий (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Нет действительного JWT. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Требуется роль клиента. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Заказ отсутствует или принадлежит другому клиенту (RESOURCE_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Заказ в другом статусе (ORDER_NOT_REVIEWABLE) или отзыв отличается (ORDER_ALREADY_REVIEWED). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
