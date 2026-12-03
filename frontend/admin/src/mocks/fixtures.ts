@@ -45,6 +45,7 @@ export type DemoAccount = (typeof demoAccounts)[number]
 export const demoPlaces: ClientComponents['schemas']['Place'][] = [
   {
     id: 1,
+    photo: null,
     name: 'Шаурма у Вуза',
     address: 'Уфа, ул. Заки Валиди, 32',
     status: 'OPEN',
@@ -54,6 +55,7 @@ export const demoPlaces: ClientComponents['schemas']['Place'][] = [
   },
   {
     id: 2,
+    photo: null,
     name: 'Шаурма на Ленина',
     address: 'Уфа, ул. Ленина, 20',
     status: 'OPEN',
@@ -156,5 +158,101 @@ export function createDemoOrders(now: number): KitchenOrder[] {
     order(now, 203, 2, 'ACCEPTED', 3, 'Илья', [
       item(11, 'Шаурма классическая', 270, 1, [{ type: 'EXCLUSION', name: 'Без лука', price: 0 }]),
     ]),
+  ]
+}
+
+export function createDemoMenu(): BusinessComponents['schemas']['MenuItem'][] {
+  return [
+    {
+      id: 1,
+      place_id: 1,
+      photo: null,
+      name: 'Шаурма классическая',
+      description: 'Куриное филе, свежая капуста, огурцы, томаты и чесночный соус в тонком лаваше.',
+      base_price: 270,
+      category: 'SHAWARMA',
+      is_available: true,
+      is_archived: false,
+      cooking_time: 5,
+      modifiers: [
+        { id: 101, name: 'Сыр', price: 40, type: 'ADDON', is_available: true },
+        { id: 102, name: 'Без лука', price: 0, type: 'EXCLUSION', is_available: true },
+        { id: 103, name: 'Без чесночного соуса', price: 0, type: 'EXCLUSION', is_available: true },
+      ],
+    },
+    {
+      id: 2,
+      place_id: 1,
+      photo: null,
+      name: 'Шаурма сырная',
+      description: 'Куриное филе, моцарелла, чеддер и фирменный сырный соус.',
+      base_price: 310,
+      category: 'SHAWARMA',
+      is_available: true,
+      is_archived: false,
+      cooking_time: 6,
+      modifiers: [
+        { id: 104, name: 'Без лука', price: 0, type: 'EXCLUSION', is_available: true },
+      ],
+    },
+    {
+      id: 3,
+      place_id: 1,
+      photo: null,
+      name: 'Шаурма острая',
+      description: 'Сочное мясо, перец халапеньо, томаты и острый томатный соус.',
+      base_price: 290,
+      category: 'SHAWARMA',
+      is_available: true,
+      is_archived: false,
+      cooking_time: 5,
+      modifiers: [
+        { id: 105, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true },
+        { id: 106, name: 'Двойная курица', price: 90, type: 'ADDON', is_available: true },
+      ],
+    },
+    {
+      id: 6,
+      place_id: 1,
+      photo: null,
+      name: 'Морс клюквенный',
+      description: 'Домашний ягодный морс, 0,4 л.',
+      base_price: 110,
+      category: 'DRINKS',
+      is_available: true,
+      is_archived: false,
+      cooking_time: 1,
+      modifiers: [],
+    },
+    {
+      id: 7,
+      place_id: 1,
+      photo: null,
+      name: 'Картофель по-деревенски',
+      description: 'Запечённые дольки с ароматными травами.',
+      base_price: 160,
+      category: 'SNACKS',
+      is_available: false,
+      is_archived: false,
+      cooking_time: 7,
+      modifiers: [
+        { id: 107, name: 'Сырный соус', price: 35, type: 'ADDON', is_available: true },
+      ],
+    },
+    {
+      id: 11,
+      place_id: 2,
+      photo: null,
+      name: 'Шаурма классическая',
+      description: 'Куриное филе, овощи и фирменный соус.',
+      base_price: 270,
+      category: 'SHAWARMA',
+      is_available: true,
+      is_archived: false,
+      cooking_time: 5,
+      modifiers: [
+        { id: 201, name: 'Без лука', price: 0, type: 'EXCLUSION', is_available: true },
+      ],
+    },
   ]
 }

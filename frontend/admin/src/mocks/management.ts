@@ -1,8 +1,10 @@
 import { http, HttpResponse } from 'msw'
 import type { components } from '../shared/api/generated/business'
-import { demoAccounts, demoPlaces } from './fixtures'
+import { createDemoMenu, demoAccounts, demoPlaces } from './fixtures'
 
 type Employee = components['schemas']['EmployeeDTO']
+type MenuItem = components['schemas']['MenuItem']
+type MenuModifier = components['schemas']['MenuModifier']
 type Place = (typeof demoPlaces)[number]
 type StoredEmployee = Employee & { password: string }
 export type MockClaims = {
@@ -60,7 +62,62 @@ export function createManagementMock(deps: Dependencies) {
     }))
   let employees = makeEmployees()
   let places = structuredClone(demoPlaces)
+  let menu = createDemoMenu()
   const pausedOn = new Map<number, string>()
+  const media = new Map<string, { bytes: Uint8Array; contentType: string; width: number; height: number }>()
+  let photoSerial = 0
+  const maxPhotoBytes = 8 * 1024 * 1024
+
+  async function acceptPhotoUpload(request: Request) {
+    const form = await request.formData().catch(() => null)
+    const files = form?.getAll('file') ?? []
+    const candidate = files[0]
+    if (
+      files.length !== 1 ||
+      typeof candidate !== 'object' ||
+      candidate === null ||
+      !('arrayBuffer' in candidate) ||
+      !('size' in candidate) ||
+      typeof candidate.size !== 'number' ||
+      candidate.size === 0
+    ) {
+      return invalid(request)
+    }
+    const file = candidate as Blob
+    if (file.size > maxPhotoBytes) {
+      return error(request, 413, 'PHOTO_TOO_LARGE', 'Размер файла превышает 8 МБ.')
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+    const isPng =
+      bytes.length >= 4 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    if (!isJpeg && !isPng) {
+      return error(request, 415, 'PHOTO_UNSUPPORTED_FORMAT', 'Требуется JPEG или PNG.')
+    }
+    photoSerial += 1
+    const photoId = `00000000-0000-4000-8000-${String(photoSerial).padStart(12, '0')}`
+    const width = 1200
+    const height = 800
+    media.set(photoId, { bytes, contentType: isJpeg ? 'image/jpeg' : 'image/png', width, height })
+    return {
+      uploaded: {
+        photo_id: photoId,
+        content_type: 'image/jpeg' as const,
+        size_bytes: bytes.length,
+        width,
+        height,
+      },
+      photo: {
+        url: `/api/v1/media/${photoId}`,
+        width,
+        height,
+      },
+    }
+  }
   const invalid = (request: Request) =>
     error(request, 400, 'VALIDATION_ERROR', 'Проверьте данные запроса.')
   const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))
@@ -92,6 +149,7 @@ export function createManagementMock(deps: Dependencies) {
     currentPlace(place)
     return {
       place_id: place.id,
+      photo: place.photo,
       name: place.name,
       opening_time: place.opening_time,
       closing_time: place.closing_time,
@@ -289,6 +347,313 @@ export function createManagementMock(deps: Dependencies) {
         return complete(view(employee))
       },
     ),
+    http.get('*/api/v1/business/places/:placeId/menu', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true)
+      return scope instanceof Response
+        ? scope
+        : HttpResponse.json(
+            structuredClone(
+              menu
+                .filter((entry) => entry.place_id === scope.place.id)
+                .sort((a, b) => a.id - b.id),
+            ),
+          )
+    }),
+    http.post('*/api/v1/business/places/:placeId/menu', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true)
+      if (scope instanceof Response) return scope
+      const body: unknown = await request.json().catch(() => null)
+      const validMoney = (v: unknown, min: number) =>
+        typeof v === 'number' &&
+        Number.isFinite(v) &&
+        v >= min &&
+        v <= 99999999.99 &&
+        Math.abs(v * 100 - Math.round(v * 100)) < 1e-8
+      if (
+        !record(body) ||
+        Object.keys(body).some(
+          (key) => !['name', 'description', 'base_price', 'category', 'cooking_time'].includes(key),
+        ) ||
+        !text(body.name, 150) ||
+        body.name.trim().length === 0 ||
+        ('description' in body &&
+          body.description !== null &&
+          body.description !== undefined &&
+          (typeof body.description !== 'string' ||
+            [...body.description].some((c) => {
+              const code = c.codePointAt(0)!
+              return (code >= 0xd800 && code <= 0xdfff) || code === 0
+            }))) ||
+        !validMoney(body.base_price, 1) ||
+        !['SHAWARMA', 'DRINKS', 'SNACKS'].includes(String(body.category)) ||
+        typeof body.cooking_time !== 'number' ||
+        !Number.isInteger(body.cooking_time) ||
+        body.cooking_time < 1 ||
+        body.cooking_time > 2147483647
+      )
+        return invalid(request)
+      const nextId = menu.length ? Math.max(...menu.map((entry) => entry.id)) + 1 : 1
+      const created: MenuItem = {
+        id: nextId,
+        place_id: scope.place.id,
+        photo: null,
+        name: body.name,
+        description: (body.description as string | null | undefined) ?? null,
+        base_price: body.base_price as number,
+        category: body.category as MenuItem['category'],
+        is_available: true,
+        is_archived: false,
+        cooking_time: body.cooking_time,
+        modifiers: [],
+      }
+      menu.push(created)
+      const response = complete(structuredClone(created), 201)
+      if (response.type !== 'error') {
+        response.headers.set(
+          'Location',
+          `/api/v1/business/places/${scope.place.id}/menu/${created.id}`,
+        )
+      }
+      return response
+    }),
+    http.patch('*/api/v1/business/places/:placeId/menu/:itemId', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true)
+      if (scope instanceof Response) return scope
+      const itemId = Number(params.itemId)
+      if (!Number.isSafeInteger(itemId) || itemId < 1) return invalid(request)
+      const item = menu.find((entry) => entry.id === itemId)
+      if (!item) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Блюдо не найдено.')
+      if (item.place_id !== scope.place.id)
+        return error(request, 403, 'ACCESS_DENIED', 'Блюдо другой точки.')
+      const body: unknown = await request.json().catch(() => null)
+      if (
+        !record(body) ||
+        !Object.keys(body).length ||
+        Object.keys(body).some(
+          (key) =>
+            !['name', 'description', 'base_price', 'category', 'cooking_time', 'is_archived'].includes(
+              key,
+            ),
+        )
+      )
+        return invalid(request)
+      if ('name' in body && (!text(body.name, 150) || body.name.trim().length === 0))
+        return invalid(request)
+      if (
+        'base_price' in body &&
+        (typeof body.base_price !== 'number' ||
+          !Number.isFinite(body.base_price) ||
+          body.base_price < 1 ||
+          body.base_price > 99999999.99)
+      )
+        return invalid(request)
+      if (
+        'category' in body &&
+        !['SHAWARMA', 'DRINKS', 'SNACKS'].includes(String(body.category))
+      )
+        return invalid(request)
+      if (
+        'cooking_time' in body &&
+        (typeof body.cooking_time !== 'number' ||
+          !Number.isInteger(body.cooking_time) ||
+          body.cooking_time < 1 ||
+          body.cooking_time > 2147483647)
+      )
+        return invalid(request)
+      if ('is_archived' in body && typeof body.is_archived !== 'boolean') return invalid(request)
+      Object.assign(item, body)
+      return complete(structuredClone(item))
+    }),
+    http.post(
+      '*/api/v1/business/places/:placeId/menu/:itemId/modifiers',
+      async ({ request, params }) => {
+        const failure = await beforeResponse(request)
+        if (failure) return failure
+        const scope = guard(request, params.placeId, true)
+        if (scope instanceof Response) return scope
+        const itemId = Number(params.itemId)
+        if (!Number.isSafeInteger(itemId) || itemId < 1) return invalid(request)
+        const item = menu.find((entry) => entry.id === itemId)
+        if (!item) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Блюдо не найдено.')
+        if (item.place_id !== scope.place.id)
+          return error(request, 403, 'ACCESS_DENIED', 'Блюдо другой точки.')
+        const body: unknown = await request.json().catch(() => null)
+        if (
+          !record(body) ||
+          Object.keys(body).some(
+            (key) => !['name', 'price', 'type', 'is_available'].includes(key),
+          ) ||
+          !text(body.name, 100) ||
+          body.name.trim().length === 0 ||
+          !['ADDON', 'EXCLUSION'].includes(String(body.type)) ||
+          typeof body.price !== 'number' ||
+          !Number.isFinite(body.price) ||
+          body.price < 0 ||
+          body.price > 99999999.99 ||
+          (body.type === 'EXCLUSION' && body.price !== 0) ||
+          ('is_available' in body && typeof body.is_available !== 'boolean')
+        )
+          return invalid(request)
+        const allModifiers = menu.flatMap((entry) => entry.modifiers)
+        const nextId = allModifiers.length
+          ? Math.max(...allModifiers.map((entry) => entry.id)) + 1
+          : 1
+        const isAvailable = typeof body.is_available === 'boolean' ? body.is_available : true
+        const modifier: MenuModifier =
+          body.type === 'EXCLUSION'
+            ? {
+                id: nextId,
+                name: body.name,
+                price: 0,
+                type: 'EXCLUSION',
+                is_available: isAvailable,
+              }
+            : {
+                id: nextId,
+                name: body.name,
+                price: body.price,
+                type: 'ADDON',
+                is_available: isAvailable,
+              }
+        item.modifiers.push(modifier)
+        return complete(structuredClone(modifier), 201)
+      },
+    ),
+    http.patch(
+      '*/api/v1/business/places/:placeId/menu/:itemId/modifiers/:modifierId',
+      async ({ request, params }) => {
+        const failure = await beforeResponse(request)
+        if (failure) return failure
+        const scope = guard(request, params.placeId, true)
+        if (scope instanceof Response) return scope
+        const itemId = Number(params.itemId)
+        const modifierId = Number(params.modifierId)
+        if (!Number.isSafeInteger(itemId) || itemId < 1 || !Number.isSafeInteger(modifierId) || modifierId < 1)
+          return invalid(request)
+        const item = menu.find((entry) => entry.id === itemId)
+        if (!item) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Блюдо не найдено.')
+        if (item.place_id !== scope.place.id)
+          return error(request, 403, 'ACCESS_DENIED', 'Блюдо другой точки.')
+        const modifier = item.modifiers.find((entry) => entry.id === modifierId)
+        if (!modifier) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Модификатор не найден.')
+        const body: unknown = await request.json().catch(() => null)
+        if (
+          !record(body) ||
+          !Object.keys(body).length ||
+          Object.keys(body).some((key) => !['name', 'price', 'type'].includes(key))
+        )
+          return invalid(request)
+        if ('name' in body && (!text(body.name, 100) || body.name.trim().length === 0))
+          return invalid(request)
+        if ('type' in body && !['ADDON', 'EXCLUSION'].includes(String(body.type)))
+          return invalid(request)
+        if (
+          'price' in body &&
+          (typeof body.price !== 'number' ||
+            !Number.isFinite(body.price) ||
+            body.price < 0 ||
+            body.price > 99999999.99)
+        )
+          return invalid(request)
+        const nextType = (body.type as MenuModifier['type'] | undefined) ?? modifier.type
+        const nextPrice = (body.price as number | undefined) ?? modifier.price
+        if (nextType === 'EXCLUSION' && nextPrice !== 0) return invalid(request)
+        Object.assign(modifier, body)
+        return complete(structuredClone(modifier))
+      },
+    ),
+    http.put('*/api/v1/business/places/:placeId/photo', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true)
+      if (scope instanceof Response) return scope
+      const accepted = await acceptPhotoUpload(request)
+      if (accepted instanceof Response) return accepted
+      const oldId = scope.place.photo?.url.split('/').pop()
+      if (oldId) media.delete(oldId)
+      scope.place.photo = accepted.photo
+      return complete(accepted.uploaded)
+    }),
+    http.delete('*/api/v1/business/places/:placeId/photo', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true)
+      if (scope instanceof Response) return scope
+      const oldId = scope.place.photo?.url.split('/').pop()
+      if (oldId) media.delete(oldId)
+      scope.place.photo = null
+      return new HttpResponse(null, { status: 204 })
+    }),
+    http.put(
+      '*/api/v1/business/places/:placeId/menu/:itemId/photo',
+      async ({ request, params }) => {
+        const failure = await beforeResponse(request)
+        if (failure) return failure
+        const scope = guard(request, params.placeId, true)
+        if (scope instanceof Response) return scope
+        const itemId = Number(params.itemId)
+        if (!Number.isSafeInteger(itemId) || itemId < 1) return invalid(request)
+        const item = menu.find((entry) => entry.id === itemId)
+        if (!item) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Блюдо не найдено.')
+        if (item.place_id !== scope.place.id)
+          return error(request, 403, 'ACCESS_DENIED', 'Блюдо другой точки.')
+        const accepted = await acceptPhotoUpload(request)
+        if (accepted instanceof Response) return accepted
+        const oldId = item.photo?.url.split('/').pop()
+        if (oldId) media.delete(oldId)
+        item.photo = accepted.photo
+        return complete(accepted.uploaded)
+      },
+    ),
+    http.delete(
+      '*/api/v1/business/places/:placeId/menu/:itemId/photo',
+      async ({ request, params }) => {
+        const failure = await beforeResponse(request)
+        if (failure) return failure
+        const scope = guard(request, params.placeId, true)
+        if (scope instanceof Response) return scope
+        const itemId = Number(params.itemId)
+        if (!Number.isSafeInteger(itemId) || itemId < 1) return invalid(request)
+        const item = menu.find((entry) => entry.id === itemId)
+        if (!item) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Блюдо не найдено.')
+        if (item.place_id !== scope.place.id)
+          return error(request, 403, 'ACCESS_DENIED', 'Блюдо другой точки.')
+        const oldId = item.photo?.url.split('/').pop()
+        if (oldId) media.delete(oldId)
+        item.photo = null
+        return new HttpResponse(null, { status: 204 })
+      },
+    ),
+    http.get('*/api/v1/media/:id', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const id = String(params.id ?? '')
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        return invalid(request)
+      }
+      const asset = media.get(id)
+      const url = `/api/v1/media/${id}`
+      const published =
+        places.some((place) => place.photo?.url === url) ||
+        menu.some((item) => !item.is_archived && item.photo?.url === url)
+      if (!asset || !published) {
+        return error(request, 404, 'RESOURCE_NOT_FOUND', 'Фотография не найдена.')
+      }
+      return new HttpResponse(new Uint8Array(asset.bytes), {
+        status: 200,
+        headers: {
+          'Content-Type': asset.contentType,
+          'Cache-Control': 'public, max-age=300',
+          ETag: `"${id}"`,
+        },
+      })
+    }),
   ]
   return {
     handlers,
@@ -313,7 +678,10 @@ export function createManagementMock(deps: Dependencies) {
     reset() {
       employees = makeEmployees()
       places = structuredClone(demoPlaces)
+      menu = createDemoMenu()
       pausedOn.clear()
+      media.clear()
+      photoSerial = 0
     },
   }
 }
