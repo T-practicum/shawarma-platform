@@ -64,6 +64,15 @@ public class PlaceEntity {
     @JoinColumn(name = "photo_id", insertable = false, updatable = false)
     private MediaAssetEntity photo;
 
+    public PlaceEntity(String name, String address, PlaceSchedule schedule, PlaceStatus status, Instant createdAt) {
+        this.name = name;
+        this.address = address;
+        this.status = status;
+        this.openingTime = schedule.openingTime();
+        this.closingTime = schedule.closingTime();
+        this.createdAt = createdAt;
+    }
+
     public PlaceSchedule schedule() {
         return new PlaceSchedule(openingTime, closingTime);
     }

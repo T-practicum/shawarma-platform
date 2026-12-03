@@ -6,6 +6,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverters;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import shawarma.business.admin.api.dto.ManagerCreateRequest;
+import shawarma.business.admin.api.dto.PlaceCreateRequest;
 import shawarma.business.menu.api.dto.MenuItemCreateRequest;
 import shawarma.business.menu.api.dto.MenuItemUpdateRequest;
 import shawarma.business.menu.api.dto.ModifierCreateRequest;
@@ -80,10 +82,12 @@ public class BusinessRequestJsonConfiguration implements WebMvcConfigurer {
                 .build();
 
         for (var type : List.of(
+                ManagerCreateRequest.class,
                 MenuItemCreateRequest.class,
                 MenuItemUpdateRequest.class,
                 ModifierCreateRequest.class,
                 ModifierUpdateRequest.class,
+                PlaceCreateRequest.class,
                 PlacePauseRequest.class)) {
             converter.registerMappersForType(type, mappers -> {
                 mappers.put(MediaType.APPLICATION_JSON, strict);

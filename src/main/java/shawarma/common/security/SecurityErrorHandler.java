@@ -30,6 +30,12 @@ public class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDen
         write(request, response, HttpStatus.UNAUTHORIZED);
     }
 
+    void commenceAdmin(HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
+            throws IOException {
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "AdminPassword");
+        write(request, response, HttpStatus.UNAUTHORIZED);
+    }
+
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException exception)
             throws IOException {

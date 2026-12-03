@@ -10,18 +10,17 @@ import shawarma.business.place.application.PlaceService.ScheduleUpdate;
 
 public class PlaceScheduleUpdateRequest {
 
-    private static final String TIME_PATTERN = "^([01][0-9]|2[0-3]):[0-5][0-9]$";
     private LocalTime openingTime;
     private LocalTime closingTime;
 
     @JsonSetter(value = "opening_time", nulls = Nulls.FAIL)
     public void setOpeningTime(Object value) {
-        openingTime = parseTime(value);
+        openingTime = PlaceScheduleTime.parse(value);
     }
 
     @JsonSetter(value = "closing_time", nulls = Nulls.FAIL)
     public void setClosingTime(Object value) {
-        closingTime = parseTime(value);
+        closingTime = PlaceScheduleTime.parse(value);
     }
 
     @JsonAnySetter
@@ -37,12 +36,5 @@ public class PlaceScheduleUpdateRequest {
 
     public ScheduleUpdate toUpdate() {
         return new ScheduleUpdate(openingTime, closingTime);
-    }
-
-    private static LocalTime parseTime(Object value) {
-        if (!(value instanceof String text) || !text.matches(TIME_PATTERN)) {
-            throw new IllegalArgumentException("Часы задаются строкой в формате HH:mm");
-        }
-        return LocalTime.parse(text);
     }
 }

@@ -1,5 +1,7 @@
 package shawarma.business.auth.application;
 
+import static shawarma.common.security.AdminSecurityConfiguration.REQUIRE_ADMIN;
+
 import java.time.Clock;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -8,6 +10,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.business.auth.domain.EmployeeRole;
 import shawarma.business.auth.persistence.EmployeeEntity;
@@ -23,6 +26,9 @@ import shawarma.common.validation.TextValidation;
 @RequiredArgsConstructor
 @Transactional
 public class EmployeeService {
+
+    private static final int MAX_USERNAME_LENGTH = 50;
+    private static final int MAX_FULL_NAME_LENGTH = 100;
 
     private final PlaceAccessGuard access;
     private final PlaceQueryService places;
@@ -52,18 +58,22 @@ public class EmployeeService {
     @PreAuthorize("hasRole('MANAGER')")
     public EmployeeView create(long placeId, String username, String password, String fullName, EmployeeRole role) {
         lockForManagement(placeId, currentEmployeeId());
-        validateText(username, 50);
-        validateText(fullName, 100);
+        TextValidation.validateDatabaseText(username, MAX_USERNAME_LENGTH);
+        TextValidation.validateDatabaseText(fullName, MAX_FULL_NAME_LENGTH);
         if (role == null) {
             throw invalid("Укажите роль сотрудника");
         }
-        validatePassword(password);
-        String passwordHash = passwords.encode(password);
-        var now = clock.instant();
-        long id = inserts.insert(placeId, username, passwordHash, fullName, role, now)
-                .orElseThrow(() -> new ApiException(
-                        ErrorCode.EMPLOYEE_USERNAME_ALREADY_REGISTERED, "Этот логин сотрудника уже зарегистрирован"));
-        return new EmployeeView(id, placeId, username, fullName, role, true, now);
+        return insertEmployee(placeId, username, password, fullName, role);
+    }
+
+    // Проверка существования точки завершается до Argon2id. Вставка выполняется одним SQL-запросом.
+    @PreAuthorize(REQUIRE_ADMIN)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public EmployeeView createManagerAsAdmin(long placeId, String username, String password, String fullName) {
+        places.requireExists(placeId);
+        TextValidation.validateNonBlankDatabaseText(username, MAX_USERNAME_LENGTH);
+        TextValidation.validateNonBlankDatabaseText(fullName, MAX_FULL_NAME_LENGTH);
+        return insertEmployee(placeId, username, password, fullName, EmployeeRole.MANAGER);
     }
 
     @PreAuthorize("hasRole('MANAGER')")
@@ -85,7 +95,7 @@ public class EmployeeService {
         String fullName = update.fullName() != null ? update.fullName() : employee.getFullName();
         EmployeeRole role = update.role() != null ? update.role() : employee.getRole();
         boolean active = update.active() != null ? update.active() : employee.isActive();
-        validateText(fullName, 100);
+        TextValidation.validateDatabaseText(fullName, MAX_FULL_NAME_LENGTH);
         if (update.password() != null) {
             validatePassword(update.password());
         }
@@ -97,6 +107,17 @@ public class EmployeeService {
                 update.password() != null ? passwords.encode(update.password()) : employee.getPasswordHash();
         employee.update(fullName, role, active, passwordHash);
         return EmployeeView.from(employee);
+    }
+
+    private EmployeeView insertEmployee(
+            long placeId, String username, String password, String fullName, EmployeeRole role) {
+        validatePassword(password);
+        String passwordHash = passwords.encode(password);
+        var now = clock.instant();
+        long id = inserts.insert(placeId, username, passwordHash, fullName, role, now)
+                .orElseThrow(() -> new ApiException(
+                        ErrorCode.EMPLOYEE_USERNAME_ALREADY_REGISTERED, "Этот логин сотрудника уже зарегистрирован"));
+        return new EmployeeView(id, placeId, username, fullName, role, true, now);
     }
 
     private List<EmployeeEntity> lockForManagement(long placeId, long employeeId) {
@@ -130,20 +151,9 @@ public class EmployeeService {
         }
     }
 
-    private static void validateText(String value, int maxLength) {
-        TextValidation.validateDatabaseText(value);
-        validateLength(value, maxLength);
-    }
-
-    private static void validateLength(String value, int maxLength) {
-        if (value == null || value.isEmpty() || value.codePointCount(0, value.length()) > maxLength) {
-            throw invalid("Некорректные данные запроса");
-        }
-    }
-
     private static void validatePassword(String password) {
         TextValidation.validateUnicode(password);
-        validateLength(password, 64);
+        TextValidation.validateLength(password, 64);
     }
 
     private static ApiException invalid(String message) {
