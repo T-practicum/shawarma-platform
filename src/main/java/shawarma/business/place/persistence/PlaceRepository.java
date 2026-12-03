@@ -9,6 +9,8 @@ import org.springframework.data.repository.Repository;
 /** Читает точки с блокировкой: команды ждут занятую строку, фоновый пересчёт пропускает её до следующего прохода. */
 public interface PlaceRepository extends Repository<PlaceEntity, Long> {
 
+    PlaceEntity save(PlaceEntity place);
+
     @EntityGraph(attributePaths = "photo")
     Optional<PlaceEntity> findById(Long id);
 

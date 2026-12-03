@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { components as BusinessComponents } from './generated/business'
+import type { components as BusinessComponents, operations as BusinessOperations } from './generated/business'
 import type { components as ClientComponents } from './generated/client'
 
 export type KitchenOrder = BusinessComponents['schemas']['KitchenOrder']
@@ -22,6 +22,13 @@ export type MenuModifierCreate = BusinessComponents['schemas']['MenuModifierCrea
 export type MenuModifierUpdate = BusinessComponents['schemas']['MenuModifierUpdateRequest']
 export type Photo = BusinessComponents['schemas']['Photo']
 export type UploadedPhoto = BusinessComponents['schemas']['UploadedPhoto']
+export type PlacePromoCode = BusinessComponents['schemas']['PlacePromoCodeResponse']
+export type PlacePromoCodesPage = BusinessComponents['schemas']['PlacePromoCodesResponse']
+export type PromoDiscountType = PlacePromoCode['discount_type']
+export type PromoCodeCreate =
+  BusinessOperations['createPlacePromoCode']['requestBody']['content']['application/json']
+export type PromoCodeCreated =
+  BusinessOperations['createPlacePromoCode']['responses'][201]['content']['application/json']
 export type OrderStatus = KitchenOrder['status']
 export type CancellationReason = NonNullable<KitchenOrder['cancellation_reason']>
 export type OrderStatusCommand =
@@ -355,3 +362,85 @@ export const menuModifierUpdateSchema = z
     path: ['price'],
     message: 'Цена исключения должна быть 0 ₽.',
   })
+
+export function normalizePromoCode(value: string): string {
+  return value.trim().toUpperCase()
+}
+
+export const promoCodeFormatSchema = z
+  .string()
+  .regex(
+    /^[A-Za-z0-9_-]{3,32}$/,
+    'Промокод: от 3 до 32 латинских букв, цифр, дефисов или подчёркиваний.',
+  )
+
+export const promoCodeInputSchema = z.string().transform(normalizePromoCode).pipe(promoCodeFormatSchema)
+
+export const promoDiscountTypeSchema = z.enum(['FIXED', 'PERCENT'])
+
+export const promoDiscountValueSchema = z
+  .number()
+  .finite('Укажите размер скидки.')
+  .min(0.01, 'Скидка должна быть не меньше 0,01.')
+  .max(99999999.99, 'Скидка не может превышать 99 999 999,99.')
+  .refine(hasAtMostTwoDecimals, 'Укажите значение с точностью до сотых.')
+
+export const placePromoCodeSchema = z.object({
+  promo_code_id: safeIdSchema,
+  code: promoCodeFormatSchema,
+  discount_type: promoDiscountTypeSchema,
+  discount_value: promoDiscountValueSchema,
+  user_id: safeIdSchema.nullable(),
+  starts_at: dateTimeSchema.nullable(),
+  expires_at: dateTimeSchema.nullable(),
+  max_uses: safeIdSchema.nullable(),
+  used_count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  created_at: dateTimeSchema,
+  disabled_at: dateTimeSchema.nullable(),
+})
+
+export const placePromoCodesPageSchema = z
+  .object({
+    items: z.array(placePromoCodeSchema),
+    next_cursor: z.string().min(1).nullable(),
+  })
+  .refine(
+    (page) => new Set(page.items.map((item) => item.promo_code_id)).size === page.items.length,
+    'Список промокодов содержит повторяющиеся идентификаторы.',
+  )
+
+export const promoCodeCreateSchema = z
+  .strictObject({
+    code: promoCodeInputSchema,
+    discount_type: promoDiscountTypeSchema,
+    discount_value: promoDiscountValueSchema,
+    user_id: safeIdSchema.nullable().optional(),
+    starts_at: dateTimeSchema.nullable().optional(),
+    expires_at: dateTimeSchema.nullable().optional(),
+    max_uses: safeIdSchema.nullable().optional(),
+  })
+  .superRefine((body, context) => {
+    if (body.discount_type === 'PERCENT' && body.discount_value > 100) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['discount_value'],
+        message: 'Процентная скидка не может превышать 100%.',
+      })
+    }
+    if (
+      body.starts_at &&
+      body.expires_at &&
+      Date.parse(body.starts_at) >= Date.parse(body.expires_at)
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expires_at'],
+        message: 'Окончание действия должно быть позже начала.',
+      })
+    }
+  })
+
+export const promoCodeCreatedSchema = z.object({
+  promo_code_id: safeIdSchema,
+  code: promoCodeFormatSchema,
+})

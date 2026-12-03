@@ -4,6 +4,9 @@ import type { components as ClientComponents } from '../shared/api/generated/cli
 type KitchenOrder = BusinessComponents['schemas']['KitchenOrder']
 type OrderItem = BusinessComponents['schemas']['OrderItemSnapshot']
 type Modifier = BusinessComponents['schemas']['OrderModifier']
+export type StoredPromoCode = BusinessComponents['schemas']['PlacePromoCodeResponse'] & {
+  place_id: number
+}
 
 export const demoAccounts = [
   {
@@ -253,6 +256,125 @@ export function createDemoMenu(): BusinessComponents['schemas']['MenuItem'][] {
       modifiers: [
         { id: 201, name: 'Без лука', price: 0, type: 'EXCLUSION', is_available: true },
       ],
+    },
+  ]
+}
+
+export function createDemoPromoCodes(now: number): StoredPromoCode[] {
+  const day = 24 * 3600_000
+  const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString()
+  return [
+    {
+      promo_code_id: 1,
+      place_id: 1,
+      code: 'SHAWARMA10',
+      discount_type: 'PERCENT',
+      discount_value: 10,
+      user_id: null,
+      starts_at: iso(-5 * day),
+      expires_at: null,
+      max_uses: null,
+      used_count: 14,
+      created_at: iso(-5 * day),
+      disabled_at: null,
+    },
+    {
+      promo_code_id: 2,
+      place_id: 1,
+      code: 'LUNCH50',
+      discount_type: 'FIXED',
+      discount_value: 50,
+      user_id: null,
+      starts_at: iso(-3 * day),
+      expires_at: iso(7 * day),
+      max_uses: 50,
+      used_count: 12,
+      created_at: iso(-3 * day),
+      disabled_at: null,
+    },
+    {
+      promo_code_id: 3,
+      place_id: 1,
+      code: 'VIP15',
+      discount_type: 'PERCENT',
+      discount_value: 15,
+      user_id: 42,
+      starts_at: null,
+      expires_at: iso(14 * day),
+      max_uses: 1,
+      used_count: 0,
+      created_at: iso(-2 * day),
+      disabled_at: null,
+    },
+    {
+      promo_code_id: 4,
+      place_id: 1,
+      code: 'WEEKEND20',
+      discount_type: 'PERCENT',
+      discount_value: 20,
+      user_id: null,
+      starts_at: iso(2 * day),
+      expires_at: iso(5 * day),
+      max_uses: 100,
+      used_count: 0,
+      created_at: iso(-1 * day),
+      disabled_at: null,
+    },
+    {
+      promo_code_id: 5,
+      place_id: 1,
+      code: 'FIRST5',
+      discount_type: 'FIXED',
+      discount_value: 70,
+      user_id: null,
+      starts_at: null,
+      expires_at: null,
+      max_uses: 5,
+      used_count: 5,
+      created_at: iso(-6 * day),
+      disabled_at: null,
+    },
+    {
+      promo_code_id: 6,
+      place_id: 1,
+      code: 'AUTUMN100',
+      discount_type: 'FIXED',
+      discount_value: 100,
+      user_id: null,
+      starts_at: iso(-20 * day),
+      expires_at: iso(-2 * day),
+      max_uses: null,
+      used_count: 8,
+      created_at: iso(-20 * day),
+      disabled_at: null,
+    },
+    {
+      promo_code_id: 7,
+      place_id: 1,
+      code: 'OLDWINTER',
+      discount_type: 'PERCENT',
+      discount_value: 15,
+      user_id: null,
+      starts_at: null,
+      expires_at: null,
+      max_uses: null,
+      used_count: 3,
+      created_at: iso(-30 * day),
+      disabled_at: iso(-10 * day),
+    },
+    {
+      promo_code_id: 8,
+      place_id: 2,
+      code: 'LENINA10',
+      discount_type: 'PERCENT',
+      discount_value: 10,
+      user_id: null,
+      starts_at: null,
+      expires_at: null,
+      max_uses: null,
+      used_count: 2,
+      created_at: iso(-4 * day),
+      disabled_at: null,
     },
   ]
 }

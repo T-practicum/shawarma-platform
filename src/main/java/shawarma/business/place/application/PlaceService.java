@@ -1,5 +1,7 @@
 package shawarma.business.place.application;
 
+import static shawarma.common.security.AdminSecurityConfiguration.REQUIRE_ADMIN;
+
 import java.time.LocalTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -8,8 +10,9 @@ import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.metrics.BusinessMetrics;
+import shawarma.common.validation.TextValidation;
 
-/** Проверяет права менеджера и выполняет команды; об отказе сообщает после сохранения актуального статуса. */
+/** Проверяет доступ к операциям с точками и выполняет команды. */
 @Service
 @RequiredArgsConstructor
 public class PlaceService {
@@ -21,6 +24,16 @@ public class PlaceService {
     private final BusinessMetrics metrics;
 
     public record ScheduleUpdate(LocalTime openingTime, LocalTime closingTime) {}
+
+    @PreAuthorize(REQUIRE_ADMIN)
+    public PlaceView createAsAdmin(String name, String address, LocalTime openingTime, LocalTime closingTime) {
+        TextValidation.validateNonBlankDatabaseText(name, 150);
+        TextValidation.validateNonBlankDatabaseText(address, 255);
+        if (openingTime == null || closingTime == null) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Укажите время открытия и закрытия");
+        }
+        return transactions.create(name, address, openingTime, closingTime);
+    }
 
     @PreAuthorize(MANAGER_ACCESS)
     public PlaceView status(long placeId) {

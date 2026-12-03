@@ -422,6 +422,123 @@ describe('demo server contract', () => {
     ).toBe(204)
   })
 
+  it('lists with cursor, creates, validates, and disables promo codes with role isolation', async () => {
+    const cook = await token('cook')
+    const manager = await token('manager')
+    const manager2 = await token('manager_2')
+
+    expect((await request('/business/places/1/promo-codes', cook)).status).toBe(403)
+    expect((await request('/business/places/1/promo-codes', manager2)).status).toBe(403)
+
+    const page1Res = await request('/business/places/1/promo-codes?limit=2', manager)
+    expect(page1Res.status).toBe(200)
+    const page1 = (await page1Res.json()) as components['schemas']['PlacePromoCodesResponse']
+    expect(page1.items).toHaveLength(2)
+    expect(page1.next_cursor).toBeTruthy()
+
+    const page2Res = await request(
+      `/business/places/1/promo-codes?limit=2&cursor=${encodeURIComponent(page1.next_cursor!)}`,
+      manager,
+    )
+    expect(page2Res.status).toBe(200)
+    const page2 = (await page2Res.json()) as components['schemas']['PlacePromoCodesResponse']
+    expect(page2.items.length).toBeGreaterThan(0)
+    const ids = [...page1.items, ...page2.items].map((item) => item.promo_code_id)
+    expect(new Set(ids).size).toBe(ids.length)
+
+    expect((await request('/business/places/1/promo-codes?limit=0', manager)).status).toBe(400)
+    expect((await request('/business/places/1/promo-codes?cursor=bad', manager)).status).toBe(400)
+
+    const createdRes = await request(
+      '/business/places/1/promo-codes',
+      manager,
+      {
+        code: '  fresh_15 ',
+        discount_type: 'PERCENT',
+        discount_value: 15,
+        max_uses: 1,
+      },
+      'POST',
+    )
+    expect(createdRes.status).toBe(201)
+    const created = (await createdRes.json()) as { promo_code_id: number; code: string }
+    expect(created.code).toBe('FRESH_15')
+
+    // Duplicate across same place, other place, or global code returns 409
+    expect(
+      (
+        await request(
+          '/business/places/1/promo-codes',
+          manager,
+          { code: 'fresh_15', discount_type: 'FIXED', discount_value: 50 },
+          'POST',
+        )
+      ).status,
+    ).toBe(409)
+    expect(
+      (
+        await request(
+          '/business/places/1/promo-codes',
+          manager,
+          { code: 'GLOBAL10', discount_type: 'PERCENT', discount_value: 10 },
+          'POST',
+        )
+      ).status,
+    ).toBe(409)
+    expect(
+      (
+        await request(
+          '/business/places/1/promo-codes',
+          manager,
+          { code: 'OVER100', discount_type: 'PERCENT', discount_value: 101 },
+          'POST',
+        )
+      ).status,
+    ).toBe(400)
+
+    expect(
+      (
+        await request(
+          `/business/places/1/promo-codes/${created.promo_code_id}`,
+          cook,
+          undefined,
+          'DELETE',
+        )
+      ).status,
+    ).toBe(403)
+    expect(
+      (
+        await request(
+          `/business/places/2/promo-codes/${created.promo_code_id}`,
+          manager2,
+          undefined,
+          'DELETE',
+        )
+      ).status,
+    ).toBe(404)
+    expect(
+      (
+        await request(
+          `/business/places/1/promo-codes/${created.promo_code_id}`,
+          manager,
+          undefined,
+          'DELETE',
+        )
+      ).status,
+    ).toBe(204)
+    // Idempotent second DELETE returns 204
+    expect(
+      (
+        await request(
+          `/business/places/1/promo-codes/${created.promo_code_id}`,
+          manager,
+          undefined,
+          'DELETE',
+        )
+      ).status,
+    ).toBe(204)
+  })
+
   it('fails closed for unimplemented API requests', async () => {
     expect((await request('/business/places/1/stoplist', await token())).status).toBe(501)
   })

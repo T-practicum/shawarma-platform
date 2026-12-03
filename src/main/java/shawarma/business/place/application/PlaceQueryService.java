@@ -19,8 +19,16 @@ public class PlaceQueryService {
     }
 
     public PlaceView get(long id) {
-        return places.findById(id)
-                .map(PlaceView::from)
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка не найдена"));
+        return places.findById(id).map(PlaceView::from).orElseThrow(PlaceQueryService::notFound);
+    }
+
+    public void requireExists(long id) {
+        if (!places.existsById(id)) {
+            throw notFound();
+        }
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка не найдена");
     }
 }

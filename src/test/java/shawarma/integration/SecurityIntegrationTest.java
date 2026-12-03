@@ -67,7 +67,7 @@ import shawarma.common.security.JwtTokenIssuer;
 import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = "security.admin.password=")
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import({
@@ -110,6 +110,14 @@ class SecurityIntegrationTest {
 
     @MockitoSpyBean
     private PasswordEncoder passwords;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "attempted-admin-password"})
+    void adminOperationsStayClosedWhenPasswordIsUnset(String suppliedPassword) throws Exception {
+        mvc.perform(post("/api/v1/admin/places").header("X-Admin-Password", suppliedPassword))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
+    }
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

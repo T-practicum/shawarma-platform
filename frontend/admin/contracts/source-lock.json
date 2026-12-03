@@ -1,16 +1,15 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/T-practicum/shawarma-platform",
-  "commit": "0c444e2e5d892ca63d6701872ade3be0e6e8ee9f",
+  "commit": "c03ed51047daf73da02d628e4d77f9d12a5509ae",
   "importedOn": "2026-12-03",
   "sourceDirectory": "docs/api",
-  "note": "Includes uncommitted working-tree updates on branch add-photo-uploads (LF normalized)",
   "files": [
     {
       "path": "upstream/backend_api.yaml",
       "sourcePath": "docs/api/backend_api.yaml",
-      "bytes": 113626,
-      "sha256": "48fe254e13414457f46eb4c17105f16eba454b200f6930832a10f2276ffb0a4d"
+      "bytes": 118885,
+      "sha256": "853d1c9bdd1600514b86ab9cd41a4afac4d6dda2a0897c4b601ba4fc3d243156"
     },
     {
       "path": "upstream/client_api.yaml",

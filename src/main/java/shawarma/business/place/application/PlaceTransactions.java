@@ -2,6 +2,7 @@ package shawarma.business.place.application;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -18,7 +19,7 @@ import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.shared.place.PlaceStatus;
 
-/** Блокирует точку, затем проверяет время и сохраняет новое состояние. */
+/** Сохраняет новые точки и обновляет существующие под блокировкой. */
 @Service
 @RequiredArgsConstructor
 public class PlaceTransactions {
@@ -26,6 +27,14 @@ public class PlaceTransactions {
     private final PlaceRepository places;
     private final Clock clock;
     private final ZoneId placeZoneId;
+
+    @Transactional
+    PlaceView create(String name, String address, LocalTime openingTime, LocalTime closingTime) {
+        PlaceSchedule schedule = validatedSchedule(openingTime, closingTime);
+        Instant now = clock.instant();
+        var place = new PlaceEntity(name, address, schedule, schedule.statusAt(now, placeZoneId), now);
+        return PlaceView.from(places.save(place));
+    }
 
     // Статус и расписание откатываются вместе с внешней операцией.
     @Transactional
@@ -40,14 +49,10 @@ public class PlaceTransactions {
         PlaceEntity place = lock(placeId);
         var opening = update.openingTime() != null ? update.openingTime() : place.getOpeningTime();
         var closing = update.closingTime() != null ? update.closingTime() : place.getClosingTime();
-        if (!opening.isBefore(closing)) {
-            throw new ApiException(
-                    ErrorCode.VALIDATION_ERROR, "Открытие должно быть раньше закрытия в пределах одного дня");
-        }
+        PlaceSchedule schedule = validatedSchedule(opening, closing);
         Instant now = clock.instant();
         // Сначала снимаем паузу, завершившуюся по прежнему расписанию, чтобы новые часы её не восстановили.
         PlaceState state = place.schedule().refresh(place.state(), now, placeZoneId);
-        var schedule = new PlaceSchedule(opening, closing);
         place.applySchedule(schedule);
         place.applyState(schedule.refresh(state, now, placeZoneId));
         return PlaceView.from(place);
@@ -93,5 +98,13 @@ public class PlaceTransactions {
     private PlaceEntity lock(long placeId) {
         return places.findByIdForUpdate(placeId)
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка не найдена"));
+    }
+
+    private static PlaceSchedule validatedSchedule(LocalTime openingTime, LocalTime closingTime) {
+        try {
+            return new PlaceSchedule(openingTime, closingTime);
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, exception.getMessage(), exception);
+        }
     }
 }

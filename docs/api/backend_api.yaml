@@ -76,9 +76,83 @@ tags:
     description: Промокоды своей точки
   - name: PhotoManagement
     description: Обложки точки и её блюд
+  - name: PlatformAdmin
+    description: Создание точек и менеджеров платформы
 security:
   - bearerAuth: []
 paths:
+  /admin/places:
+    post:
+      tags: [PlatformAdmin]
+      summary: Создать точку
+      description: Начальный статус вычисляется по расписанию и текущему времени Уфы. Точка сразу доступна в публичном списке.
+      operationId: adminCreatePlace
+      security:
+        - adminPassword: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceCreateRequest'
+      responses:
+        '201':
+          description: Точка создана.
+          headers:
+            Location:
+              description: Публичный URL карточки точки.
+              schema:
+                type: string
+                example: /api/v1/business/places/1
+          content:
+            application/json:
+              schema:
+                $ref: './client_api.yaml#/components/schemas/Place'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+
+  /admin/places/{placeId}/managers:
+    post:
+      tags: [PlatformAdmin]
+      summary: Создать менеджера точки
+      description: Создаёт активного сотрудника с ролью `MANAGER`. Он может войти через `/business/auth/login`.
+      operationId: adminCreateManager
+      security:
+        - adminPassword: []
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagerCreateRequest'
+      responses:
+        '201':
+          description: Менеджер создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeDTO'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          description: Точка не найдена (`RESOURCE_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Логин уже занят в `employees` (`EMPLOYEE_USERNAME_ALREADY_REGISTERED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   # ================================================================
   # КУХНЯ
   # ================================================================
@@ -1068,6 +1142,54 @@ paths:
           $ref: '#/components/responses/PhotoNotFound'
 
   /business/places/{placeId}/promo-codes:
+    get:
+      tags: [PromoManagement]
+      summary: Список промокодов своей точки
+      operationId: listPlacePromoCodes
+      description: |
+        Доступно действующему менеджеру указанной точки. Список включает все коды точки,
+        в том числе отключённые, просроченные и исчерпанные. Глобальные коды в список не входят.
+        Порядок — `created_at DESC, id DESC`.
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+        - name: limit
+          in: query
+          description: Максимальное количество промокодов на странице.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница промокодов. На пустой странице `items` равен `[]`, на последней `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacePromoCodesResponse'
+        '400':
+          description: Некорректный формат `placeId`, недопустимый лимит или некорректный курсор (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT либо текущая учётная запись отсутствует или отключена (`AUTHENTICATION_FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет прав менеджера по JWT или текущей записи сотрудника либо точка не совпадает (`ACCESS_DENIED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
     post:
       tags: [PromoManagement]
       summary: Выпуск промокода для своей точки
@@ -1486,6 +1608,18 @@ components:
                 format: binary
                 description: Один файл JPEG или PNG до 8 МиБ и 24 мегапикселей.
   responses:
+    AdminBadRequest:
+      description: Некорректный запрос (`VALIDATION_ERROR`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    AdminUnauthorized:
+      description: Админский пароль отсутствует, неверен или не настроен (`AUTHENTICATION_FAILED`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
     PhotoBadRequest:
       description: Отсутствует файл, передано несколько файлов или файл повреждён.
       content:
@@ -1535,6 +1669,11 @@ components:
           schema:
             $ref: './_common.yaml#/components/schemas/ErrorResponse'
   securitySchemes:
+    adminPassword:
+      type: apiKey
+      in: header
+      name: X-Admin-Password
+      description: Секрет оператора платформы из `ADMIN_PASSWORD`.
     bearerAuth:
       type: http
       scheme: bearer
@@ -1590,6 +1729,53 @@ components:
         format: int64
         example: 102
   schemas:
+    PlaceCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, address, opening_time, closing_time]
+      description: Название и адрес должны содержать непробельный символ. Часы задаются по времени Уфы, время открытия должно быть раньше времени закрытия в тот же день.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: Шаурма у Вуза
+        address:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: ул. Заки Валиди, 32
+        opening_time:
+          type: string
+          minLength: 5
+          maxLength: 5
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '10:00'
+        closing_time:
+          type: string
+          minLength: 5
+          maxLength: 5
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '22:00'
+    ManagerCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, full_name]
+      description: Логин и имя должны содержать хотя бы один непробельный символ.
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: manager_vuz
+        password:
+          $ref: '#/components/schemas/EmployeePassword'
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Иван Иванов
+
     UploadedPhoto:
       type: object
       required: [photo_id, content_type, size_bytes, width, height]
@@ -1612,6 +1798,71 @@ components:
           type: integer
           minimum: 1
           maximum: 1600
+    PlacePromoCodesResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlacePromoCodeResponse'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы, если остались промокоды.
+    PlacePromoCodeResponse:
+      type: object
+      required: [promo_code_id, code, discount_type, discount_value, user_id, starts_at, expires_at,
+                 max_uses, used_count, created_at, disabled_at]
+      properties:
+        promo_code_id:
+          type: integer
+          format: int64
+        code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
+        discount_type:
+          type: string
+          enum: [FIXED, PERCENT]
+        discount_value:
+          type: number
+          minimum: 0.01
+          maximum: 99999999.99
+          multipleOf: 0.01
+          description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Идентификатор адресата. `null` означает, что код доступен всем клиентам.
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Начало действия включительно. `null` означает отсутствие нижней границы.
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Окончание действия исключительно. `null` означает отсутствие верхней границы.
+        max_uses:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Лимит использований. `null` означает отсутствие лимита.
+        used_count:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        disabled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Время отключения. Для кодов, которые не отключали, возвращается `null`.
     PlaceReviewsResponse:
       type: object
       required: [items, next_cursor]

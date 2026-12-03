@@ -100,6 +100,7 @@ public class SecurityConfiguration {
                                 HttpMethod.GET,
                                 "/api/v1/business/places/{placeId}/status",
                                 "/api/v1/business/places/{placeId}/employees",
+                                "/api/v1/business/places/{placeId}/promo-codes",
                                 "/api/v1/business/places/{placeId}/reviews",
                                 "/api/v1/business/places/{placeId}/menu")
                         .hasRole(MANAGER_ROLE)
