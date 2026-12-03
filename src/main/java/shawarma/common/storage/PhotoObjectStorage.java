@@ -66,7 +66,7 @@ public class PhotoObjectStorage {
             return client.getObject(request -> request.bucket(bucket).key(objectKey));
         } catch (NoSuchKeyException exception) {
             log.warn("Файл опубликованного фото отсутствует в S3: {}", objectKey);
-            throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Фото не найдено");
+            throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Фото не найдено", exception);
         } catch (SdkException exception) {
             log.warn(
                     "Чтение фото из S3 завершилось ошибкой ({})",

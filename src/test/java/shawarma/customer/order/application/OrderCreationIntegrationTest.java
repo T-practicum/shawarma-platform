@@ -38,7 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, OrderCreationIntegrationTest.TestClockConfiguration.class})
+@Import({PostgresTestConfiguration.class, OrderCreationIntegrationTest.FixedClockConfiguration.class})
 @Transactional
 class OrderCreationIntegrationTest {
 
@@ -63,7 +63,7 @@ class OrderCreationIntegrationTest {
     private record TestModifier(long id, ModifierType type, String name, BigDecimal price) {}
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestClockConfiguration {
+    static class FixedClockConfiguration {
 
         @Bean
         @Primary

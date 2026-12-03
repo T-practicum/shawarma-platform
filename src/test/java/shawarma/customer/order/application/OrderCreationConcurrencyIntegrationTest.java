@@ -33,7 +33,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, OrderCreationIntegrationTest.TestClockConfiguration.class})
+@Import({PostgresTestConfiguration.class, OrderCreationIntegrationTest.FixedClockConfiguration.class})
 class OrderCreationConcurrencyIntegrationTest {
 
     private static final String ORDERS = "/api/v1/orders";
@@ -243,7 +243,6 @@ class OrderCreationConcurrencyIntegrationTest {
             """).param("id", menuItemId).query(Boolean.class).single();
 
         Future<?> stopListFuture = null;
-        Future<MvcResult> orderFuture = null;
 
         try {
 
@@ -272,7 +271,7 @@ class OrderCreationConcurrencyIntegrationTest {
             assertThat(stopListUpdated.await(10, TimeUnit.SECONDS)).isTrue();
 
             // Поток 2: пытается оформить заказ.
-            orderFuture = executor.submit(() -> createOrder(customer));
+            Future<MvcResult> orderFuture = executor.submit(() -> createOrder(customer));
 
             // Пока транзакция стоп-листа открыта,
             // оформление не должно завершиться.

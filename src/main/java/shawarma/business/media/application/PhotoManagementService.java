@@ -104,7 +104,7 @@ public class PhotoManagementService {
         try (var input = file.getInputStream()) {
             return processor.process(input);
         } catch (IOException exception) {
-            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Не удалось прочитать фото");
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Не удалось прочитать фото", exception);
         }
     }
 

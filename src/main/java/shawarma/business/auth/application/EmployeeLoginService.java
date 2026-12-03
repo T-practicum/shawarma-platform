@@ -14,6 +14,8 @@ import shawarma.common.validation.TextValidation;
 @RequiredArgsConstructor
 public class EmployeeLoginService {
 
+    private static final int MAX_PASSWORD_CODE_POINTS = 64;
+
     // Для неизвестного логина тоже выполняем проверку по хешу, чтобы затруднить атаки по времени.
     private static final String DUMMY_HASH =
             "$argon2id$v=19$m=12288,t=3,p=1$EPpf80Zru7NLetfdJRHNxg$ysxl/pXYnsb42ss/r8R5GEaSAOar77a6uikxzAUjv/0";
@@ -26,7 +28,7 @@ public class EmployeeLoginService {
     public String login(String username, String password) {
         TextValidation.validateDatabaseText(username);
         TextValidation.validateUnicode(password);
-        if (password.codePointCount(0, password.length()) > 64) {
+        if (password.codePointCount(0, password.length()) > MAX_PASSWORD_CODE_POINTS) {
             metrics.recordEmployeeLogin(false);
             throw new BadCredentialsException("Неверные учётные данные");
         }

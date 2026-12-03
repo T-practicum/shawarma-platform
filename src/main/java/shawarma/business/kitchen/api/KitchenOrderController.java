@@ -53,7 +53,7 @@ public class KitchenOrderController {
         try {
             return OrderStatus.valueOf(status);
         } catch (IllegalArgumentException exception) {
-            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Неизвестный статус очереди");
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Неизвестный статус очереди", exception);
         }
     }
 }

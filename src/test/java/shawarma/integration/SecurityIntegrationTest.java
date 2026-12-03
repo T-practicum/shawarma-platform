@@ -73,13 +73,13 @@ import tools.jackson.databind.ObjectMapper;
     PostgresTestConfiguration.class,
     SecurityIntegrationTest.ProbeController.class,
     SecurityIntegrationTest.ProtectedScenarios.class,
-    SecurityIntegrationTest.TestSecurityConfiguration.class
+    SecurityIntegrationTest.SecurityFixtureConfiguration.class
 })
 @Transactional
 class SecurityIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-11-07T12:00:00Z");
-    private static final String LOGIN = "/api/v1/business/auth/login";
+    private static final String LOGIN_PATH = "/api/v1/business/auth/login";
 
     @Autowired
     private MockMvc mvc;
@@ -119,7 +119,7 @@ class SecurityIntegrationTest {
                 .matches(any(), any());
 
         login("dev_vuz_cook", "shawarma-dev");
-        error(loginRequest("missing", "shawarma-dev"), 401);
+        expectError(loginRequest("missing", "shawarma-dev"), 401);
         verify(passwords, times(2)).matches(any(), any());
     }
 
@@ -156,20 +156,20 @@ class SecurityIntegrationTest {
 
     @Test
     void rejectedCredentialsAndInactiveEmployeeHaveTheSameResponse() throws Exception {
-        String expected = error(loginRequest("missing", "shawarma-dev"), 401)
+        String expected = expectError(loginRequest("missing", "shawarma-dev"), 401)
                 .andExpect(jsonPath("$.message").value("Неверный логин или пароль"))
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        assertThat(error(loginRequest("dev_vuz_cook", "wrong"), 401)
+        assertThat(expectError(loginRequest("dev_vuz_cook", "wrong"), 401)
                         .andReturn()
                         .getResponse()
                         .getContentAsString())
                 .isEqualTo(expected);
         jdbc.sql("UPDATE employees SET is_active = false WHERE username = 'dev_vuz_manager'")
                 .update();
-        assertThat(error(loginRequest("dev_vuz_manager", "shawarma-dev"), 401)
+        assertThat(expectError(loginRequest("dev_vuz_manager", "shawarma-dev"), 401)
                         .andReturn()
                         .getResponse()
                         .getContentAsString())
@@ -184,8 +184,8 @@ class SecurityIntegrationTest {
                 .param("hash", passwords.encode(password))
                 .update();
         login("dev_vuz_cook", password);
-        error(loginRequest("dev_vuz_cook", password + character), 401);
-        error(loginRequest("missing", password + character), 401);
+        expectError(loginRequest("dev_vuz_cook", password + character), 401);
+        expectError(loginRequest("missing", password + character), 401);
         verify(passwords, times(1)).matches(any(), any());
     }
 
@@ -197,7 +197,7 @@ class SecurityIntegrationTest {
                 .param("hash", passwords.encode(password))
                 .update();
         login("dev_vuz_cook", password);
-        error(loginRequest("dev_vuz_cook", changedPassword), 401);
+        expectError(loginRequest("dev_vuz_cook", changedPassword), 401);
     }
 
     private static Stream<Arguments> exactPasswordExamples() {
@@ -219,7 +219,7 @@ class SecurityIntegrationTest {
                 "{\"username\":\"dev_vuz_cook\",\"password\":\"\"}"
             })
     void invalidLoginBodyUsesValidationError(String body) throws Exception {
-        error(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(body), 400);
+        expectError(post(LOGIN_PATH).contentType(MediaType.APPLICATION_JSON).content(body), 400);
     }
 
     @ParameterizedTest
@@ -227,7 +227,7 @@ class SecurityIntegrationTest {
     void malformedUnicodeInJsonPasswordUsesValidationErrorBeforeHashing(String escapedPassword) throws Exception {
         for (String username : List.of("dev_vuz_cook", "missing")) {
             String body = "{\"username\":\"" + username + "\",\"password\":\"" + escapedPassword + "\"}";
-            error(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(body), 400);
+            expectError(post(LOGIN_PATH).contentType(MediaType.APPLICATION_JSON).content(body), 400);
         }
         verify(passwords, never()).matches(any(), any());
     }
@@ -250,9 +250,9 @@ class SecurityIntegrationTest {
                 .getResponse()
                 .getContentAsString();
         assertThat(prometheus).contains("application=\"shawarma\"").contains("jvm_memory_used_bytes");
-        error(post("/actuator/prometheus"), 401);
+        expectError(post("/actuator/prometheus"), 401);
         registerCustomerAndLogin();
-        error(
+        expectError(
                 get("/error")
                         .with(request -> {
                             request.setDispatcherType(DispatcherType.ERROR);
@@ -282,16 +282,16 @@ class SecurityIntegrationTest {
         }
         mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
         mvc.perform(get("/v3/api-docs/")).andExpect(status().isNotFound());
-        error(post("/v3/api-docs/client_api.yaml"), 401);
+        expectError(post("/v3/api-docs/client_api.yaml"), 401);
     }
 
     @Test
     void bearerIsRequiredAndSessionsDoNotAuthenticateFollowingRequests() throws Exception {
         String path = "/api/v1/kitchen/orders";
-        error(get(path).accept(MediaType.APPLICATION_XML), 401)
+        expectError(get(path).accept(MediaType.APPLICATION_XML), 401)
                 .andExpect(jsonPath("$.message").value("Необходима аутентификация"))
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
-        error(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer broken"), 401)
+        expectError(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer broken"), 401)
                 .andExpect(jsonPath("$.message").value("Необходима аутентификация"));
         var response = mvc.perform(bearer(
                         get(path).param("place_id", placeId("dev_vuz").toString()),
@@ -299,14 +299,14 @@ class SecurityIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         assertThat(response.getRequest().getSession(false)).isNull();
-        error(get(path), 401);
+        expectError(get(path), 401);
     }
 
     @Test
     void invalidEmployeeClaimsUseAuthenticationError() throws Exception {
         for (String role : List.of("ADMIN", "COOK")) {
             String token = tokens.issue("cook", Map.of("role", role));
-            error(bearer(kitchenRequest(), token), 401);
+            expectError(bearer(kitchenRequest(), token), 401);
         }
     }
 
@@ -327,15 +327,15 @@ class SecurityIntegrationTest {
                                 .content(stopListBody),
                         cook))
                 .andExpect(status().isOk());
-        error(
+        expectError(
                 bearer(
                         post("/api/v1/business/places/{id}/stop-list", foreign)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(stopListBody),
                         cook),
                 403);
-        error(bearer(get("/api/v1/kitchen/orders").param("place_id", foreign.toString()), cook), 403);
-        error(bearer(post("/api/v1/business/places/{id}/pause", own), cook), 403);
+        expectError(bearer(get("/api/v1/kitchen/orders").param("place_id", foreign.toString()), cook), 403);
+        expectError(bearer(post("/api/v1/business/places/{id}/pause", own), cook), 403);
         try {
             mvc.perform(bearer(
                             post("/api/v1/business/places/{id}/pause", own)
@@ -347,19 +347,19 @@ class SecurityIntegrationTest {
             mvc.perform(bearer(post("/api/v1/business/places/{id}/resume", own), manager))
                     .andExpect(status().isOk());
         }
-        error(bearer(get("/api/v1/business/places/{id}/menu", foreign), manager), 403);
+        expectError(bearer(get("/api/v1/business/places/{id}/menu", foreign), manager), 403);
         long foreignOrder = jdbc.sql("SELECT id FROM orders WHERE place_id = :place")
                 .param("place", foreign)
                 .query(Long.class)
                 .single();
-        error(
+        expectError(
                 bearer(
                         patch("/api/v1/kitchen/orders/{id}/status", foreignOrder)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"status\":\"COOKING\"}"),
                         cook),
                 403);
-        error(
+        expectError(
                 bearer(
                         patch("/api/v1/kitchen/orders/{id}/status", Long.MAX_VALUE)
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -378,10 +378,10 @@ class SecurityIntegrationTest {
         mvc.perform(bearer(get(path, own), manager))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].place_id").value(own));
-        error(get(path, own), 401);
-        error(bearer(get(path, own), "broken"), 401);
-        error(bearer(get(path, own), cook), 403);
-        error(bearer(get(path, own), customer), 403);
+        expectError(get(path, own), 401);
+        expectError(bearer(get(path, own), "broken"), 401);
+        expectError(bearer(get(path, own), cook), 403);
+        expectError(bearer(get(path, own), customer), 403);
     }
 
     @Test
@@ -394,9 +394,9 @@ class SecurityIntegrationTest {
         String customer = registerCustomerAndLogin();
         for (String path :
                 List.of("/api/v1/business/places/" + own + "/stop-list", "/api/v1/kitchen/orders/" + order)) {
-            error(get(path), 401);
-            error(bearer(get(path), "broken"), 401);
-            error(bearer(get(path), customer), 403);
+            expectError(get(path), 401);
+            expectError(bearer(get(path), "broken"), 401);
+            expectError(bearer(get(path), customer), 403);
         }
     }
 
@@ -404,9 +404,9 @@ class SecurityIntegrationTest {
     void methodSecurityDistinguishesAnonymousAndForbiddenRequests() throws Exception {
         String place = placeId("dev_vuz").toString();
         // URL публичный: отказ здесь должен дать именно @PreAuthorize сервиса.
-        error(get("/api/v1/business/places").param("managerOnly", place).accept(MediaType.APPLICATION_XML), 401)
+        expectError(get("/api/v1/business/places").param("managerOnly", place).accept(MediaType.APPLICATION_XML), 401)
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
-        error(
+        expectError(
                         bearer(
                                 get("/api/v1/business/places").param("managerOnly", place),
                                 login("dev_vuz_cook", "shawarma-dev")),
@@ -433,11 +433,11 @@ class SecurityIntegrationTest {
                 .andExpect(jsonPath("$.cart_id").value(cartId))
                 .andExpect(jsonPath("$.place_id").value(placeId))
                 .andExpect(jsonPath("$.items").isEmpty());
-        error(bearer(kitchenRequest(), customer), 403);
-        error(bearer(get("/api/v1/cart"), login("dev_vuz_cook", "shawarma-dev")), 403);
+        expectError(bearer(kitchenRequest(), customer), 403);
+        expectError(bearer(get("/api/v1/cart"), login("dev_vuz_cook", "shawarma-dev")), 403);
         String confused =
                 tokens.issue("customer", Map.of("employee_id", userId, "name", "Клиент", "role", "ROLE_CUSTOMER"));
-        error(bearer(get("/api/v1/cart"), confused), 401);
+        expectError(bearer(get("/api/v1/cart"), confused), 401);
     }
 
     @Test
@@ -468,13 +468,13 @@ class SecurityIntegrationTest {
                 new Route(HttpMethod.PATCH, modifiersPath + "/" + modifier, "{\"name\":\"Другой соус\"}", 200),
                 new Route(HttpMethod.DELETE, modifiersPath + "/" + modifier, "", 204));
         for (var route : managerRoutes) {
-            error(
+            expectError(
                     request(route.method(), route.path())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(route.body()),
                     401);
             for (String denied : List.of(cook, customer)) {
-                error(
+                expectError(
                         bearer(
                                 request(route.method(), route.path())
                                         .contentType(MediaType.APPLICATION_JSON)
@@ -489,8 +489,8 @@ class SecurityIntegrationTest {
                             manager))
                     .andExpect(status().is(route.success()));
         }
-        error(bearer(post("/api/v1/business/places"), manager), 403);
-        error(bearer(get("/api/v1/not-in-contract"), manager), 403);
+        expectError(bearer(post("/api/v1/business/places"), manager), 403);
+        expectError(bearer(get("/api/v1/not-in-contract"), manager), 403);
     }
 
     @Test
@@ -522,13 +522,13 @@ class SecurityIntegrationTest {
                 new Route(HttpMethod.PATCH, itemPath, "{\"quantity\":2}"),
                 new Route(HttpMethod.DELETE, itemPath, ""),
                 new Route(HttpMethod.DELETE, "/api/v1/cart", ""))) {
-            error(
+            expectError(
                     request(route.method(), route.path())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(route.body()),
                     401);
             for (String denied : List.of(manager, cook)) {
-                error(
+                expectError(
                         bearer(
                                 request(route.method(), route.path())
                                         .contentType(MediaType.APPLICATION_JSON)
@@ -578,12 +578,12 @@ class SecurityIntegrationTest {
                 new Route(HttpMethod.GET, "/api/v1/orders/latest", ""),
                 new Route(HttpMethod.POST, foreignOrderPath + "/review", "{\"rating\":5}"),
                 new Route(HttpMethod.GET, foreignOrderPath, ""))) {
-            error(
+            expectError(
                     request(route.method(), route.path())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(route.body()),
                     401);
-            error(
+            expectError(
                     bearer(
                             request(route.method(), route.path())
                                     .contentType(MediaType.APPLICATION_JSON)
@@ -591,7 +591,7 @@ class SecurityIntegrationTest {
                             "broken"),
                     401);
             for (String denied : List.of(manager, cook)) {
-                error(
+                expectError(
                         bearer(
                                 request(route.method(), route.path())
                                         .contentType(MediaType.APPLICATION_JSON)
@@ -600,7 +600,7 @@ class SecurityIntegrationTest {
                         403);
             }
         }
-        error(
+        expectError(
                 bearer(
                         post("/api/v1/orders")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -615,8 +615,8 @@ class SecurityIntegrationTest {
         mvc.perform(bearer(get("/api/v1/orders/latest"), customer))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
-        error(bearer(get(foreignOrderPath), customer), 404);
-        error(bearer(get("/api/v1/orders/{id}", Long.MAX_VALUE), customer), 404);
+        expectError(bearer(get(foreignOrderPath), customer), 404);
+        expectError(bearer(get("/api/v1/orders/{id}", Long.MAX_VALUE), customer), 404);
 
         long dish = jdbc.sql("SELECT id FROM menu_items WHERE place_id = :place AND is_available AND NOT is_archived")
                 .param("place", placeId("dev_vuz"))
@@ -663,7 +663,7 @@ class SecurityIntegrationTest {
                 .single();
         assertThat(((Number) decoder.decode(token).getClaim("user_id")).longValue())
                 .isEqualTo(userId);
-        error(customerLoginRequest("+79999999999", "shawarma-dev"), 401);
+        expectError(customerLoginRequest("+79999999999", "shawarma-dev"), 401);
         verify(passwords, times(2)).matches(eq("shawarma-dev"), startsWith("$argon2id$v=19$m=12288,t=3,p=1$"));
     }
 
@@ -681,9 +681,9 @@ class SecurityIntegrationTest {
                         .single())
                 .startsWith("$argon2id$v=19$m=12288,t=3,p=1$");
         customerLogin("+79000000003", password);
-        error(customerLoginRequest("+79000000003", character.repeat(63) + "x"), 401);
-        error(customerLoginRequest("+79000000003", password + character), 401);
-        error(
+        expectError(customerLoginRequest("+79000000003", character.repeat(63) + "x"), 401);
+        expectError(customerLoginRequest("+79000000003", password + character), 401);
+        expectError(
                 post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(
@@ -743,7 +743,7 @@ class SecurityIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder loginRequest(String username, String password) {
-        return post(LOGIN)
+        return post(LOGIN_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("username", username, "password", password)));
     }
@@ -761,7 +761,7 @@ class SecurityIntegrationTest {
         return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     }
 
-    private ResultActions error(MockHttpServletRequestBuilder request, int status) throws Exception {
+    private ResultActions expectError(MockHttpServletRequestBuilder request, int status) throws Exception {
         String code = switch (status) {
             case 400 -> "VALIDATION_ERROR";
             case 401 -> "AUTHENTICATION_FAILED";
@@ -769,10 +769,10 @@ class SecurityIntegrationTest {
             case 404 -> "RESOURCE_NOT_FOUND";
             default -> throw new IllegalArgumentException();
         };
-        return error(request, status, code);
+        return expectError(request, status, code);
     }
 
-    private ResultActions error(MockHttpServletRequestBuilder request, int status, String code) throws Exception {
+    private ResultActions expectError(MockHttpServletRequestBuilder request, int status, String code) throws Exception {
         return mvc.perform(request)
                 .andExpect(status().is(status))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -808,7 +808,7 @@ class SecurityIntegrationTest {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestSecurityConfiguration {
+    static class SecurityFixtureConfiguration {
         @Bean
         @Primary
         Clock testClock() {

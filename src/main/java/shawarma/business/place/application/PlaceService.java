@@ -14,19 +14,21 @@ import shawarma.common.metrics.BusinessMetrics;
 @RequiredArgsConstructor
 public class PlaceService {
 
+    private static final String MANAGER_ACCESS = "hasRole('MANAGER')";
+
     private final PlaceAccessGuard access;
     private final PlaceTransactions transactions;
     private final BusinessMetrics metrics;
 
     public record ScheduleUpdate(LocalTime openingTime, LocalTime closingTime) {}
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize(MANAGER_ACCESS)
     public PlaceView status(long placeId) {
         access.checkAccess(placeId);
         return transactions.status(placeId);
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize(MANAGER_ACCESS)
     public PlaceView updateSchedule(long placeId, ScheduleUpdate update) {
         access.checkAccess(placeId);
         if (update.openingTime() == null && update.closingTime() == null) {
@@ -35,7 +37,7 @@ public class PlaceService {
         return transactions.updateSchedule(placeId, update);
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize(MANAGER_ACCESS)
     public PlaceOperationResult pause(long placeId, Integer minutes) {
         access.checkAccess(placeId);
         if (minutes != null && minutes < 1) {
@@ -50,7 +52,7 @@ public class PlaceService {
         return result;
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize(MANAGER_ACCESS)
     public PlaceOperationResult resume(long placeId) {
         access.checkAccess(placeId);
         PlaceOperationResult result = transactions.resume(placeId);

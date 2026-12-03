@@ -20,19 +20,22 @@ import shawarma.shared.order.OrderStatus;
 @RequiredArgsConstructor
 public class BusinessMetrics {
 
+    private static final String PLACE_ID_TAG = "place_id";
+
     private final MeterRegistry registry;
 
     /** Фиксирует оформленный заказ и его сумму после фиксации транзакции. */
     public void recordOrderCreated(long placeId, BigDecimal totalAmount) {
         String place = Long.toString(placeId);
         runAfterCommit(() -> {
-            increment("shawarma.orders.created", "Количество успешно оформленных заказов по точкам", "place_id", place);
+            increment(
+                    "shawarma.orders.created", "Количество успешно оформленных заказов по точкам", PLACE_ID_TAG, place);
             if (totalAmount != null) {
                 DistributionSummary.builder("shawarma.order.amount")
                         .description("Распределение суммы оформленных заказов в рублях")
                         .baseUnit("rub")
                         .publishPercentileHistogram()
-                        .tag("place_id", place)
+                        .tag(PLACE_ID_TAG, place)
                         .register(registry)
                         .record(totalAmount.doubleValue());
             }
@@ -65,7 +68,7 @@ public class BusinessMetrics {
             increment(
                     "shawarma.orders.status.transitions",
                     "Количество переходов заказов по статусам кухни",
-                    "place_id",
+                    PLACE_ID_TAG,
                     place,
                     "status",
                     target.name());
@@ -74,7 +77,7 @@ public class BusinessMetrics {
                 increment(
                         "shawarma.orders.cancelled",
                         "Количество отменённых заказов по точкам и причинам",
-                        "place_id",
+                        PLACE_ID_TAG,
                         place,
                         "reason",
                         reason.name());
@@ -103,7 +106,7 @@ public class BusinessMetrics {
         increment(
                 "shawarma.place.pause.events",
                 "События паузы и возобновления приёма заказов точками",
-                "place_id",
+                PLACE_ID_TAG,
                 Long.toString(placeId),
                 "action",
                 "pause");
@@ -114,7 +117,7 @@ public class BusinessMetrics {
         increment(
                 "shawarma.place.pause.events",
                 "События паузы и возобновления приёма заказов точками",
-                "place_id",
+                PLACE_ID_TAG,
                 Long.toString(placeId),
                 "action",
                 "resume");
@@ -127,7 +130,7 @@ public class BusinessMetrics {
         runAfterCommit(() -> increment(
                 "shawarma.stoplist.changes",
                 "Изменения доступности блюд и модификаторов в стоп-листе",
-                "place_id",
+                PLACE_ID_TAG,
                 place,
                 "item_type",
                 itemType,
@@ -177,7 +180,7 @@ public class BusinessMetrics {
         Timer.builder(name)
                 .description(description)
                 .publishPercentileHistogram()
-                .tag("place_id", placeId)
+                .tag(PLACE_ID_TAG, placeId)
                 .register(registry)
                 .record(Duration.between(start, end));
     }

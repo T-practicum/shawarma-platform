@@ -67,10 +67,20 @@ public class MenuItemEntity {
             MenuCategory category,
             int cookingTime) {
         this.placeId = placeId;
-        update(name, description, basePrice, category, cookingTime, false);
+        setDetails(name, description, basePrice, category, cookingTime, false);
     }
 
     public void update(
+            String name,
+            String description,
+            BigDecimal basePrice,
+            MenuCategory category,
+            int cookingTime,
+            boolean archived) {
+        setDetails(name, description, basePrice, category, cookingTime, archived);
+    }
+
+    private void setDetails(
             String name,
             String description,
             BigDecimal basePrice,

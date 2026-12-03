@@ -30,7 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, OrderCreationRollbackIntegrationTest.TestClockConfiguration.class})
+@Import({PostgresTestConfiguration.class, OrderCreationRollbackIntegrationTest.FixedClockConfiguration.class})
 class OrderCreationRollbackIntegrationTest {
 
     private static final String ORDERS = "/api/v1/orders";
@@ -50,7 +50,7 @@ class OrderCreationRollbackIntegrationTest {
     private record Customer(long id, String token) {}
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestClockConfiguration {
+    static class FixedClockConfiguration {
 
         @Bean
         @Primary
@@ -230,7 +230,7 @@ class OrderCreationRollbackIntegrationTest {
 
             // Проверяем, что ошибка вызвана
             // именно тестовым триггером.
-            boolean triggerErrorConfirmed = false;
+            boolean triggerErrorConfirmed;
 
             try {
                 MvcResult result = mvc.perform(post(ORDERS)

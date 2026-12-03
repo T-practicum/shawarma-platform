@@ -57,7 +57,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, MenuOperationsIntegrationTest.TestClock.class})
+@Import({PostgresTestConfiguration.class, MenuOperationsIntegrationTest.ClockConfiguration.class})
 class MenuOperationsIntegrationTest {
     private static final Instant NOW = Instant.parse("2026-11-08T07:00:00Z");
 
@@ -277,7 +277,7 @@ class MenuOperationsIntegrationTest {
         perform(post(itemPath() + "/modifiers"), json.writeValueAsString(fields))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        if (!field.equals("is_available")) {
+        if (!"is_available".equals(field)) {
             perform(patch(modifierPath()), json.writeValueAsString(Map.of(field, value)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -741,7 +741,7 @@ class MenuOperationsIntegrationTest {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestClock {
+    static class ClockConfiguration {
         @Bean
         @Primary
         MutableClock menuClock() {

@@ -349,7 +349,9 @@ class PlaceOperationsIntegrationTest {
         try (var statement = connection.prepareStatement("SELECT id FROM places WHERE id = ? FOR " + mode)) {
             statement.setLong(1, placeId);
             try (var rows = statement.executeQuery()) {
-                assertThat(rows.next()).isTrue();
+                if (!rows.next()) {
+                    throw new AssertionError("Точка для блокировки не найдена, id=" + placeId);
+                }
             }
         }
     }
@@ -399,7 +401,7 @@ class PlaceOperationsIntegrationTest {
     private MockHttpServletRequestBuilder request(String command, long placeId) {
         return post("/api/v1/business/places/{id}/" + command, placeId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(command.equals("pause") ? "{}" : "");
+                .content("pause".equals(command) ? "{}" : "");
     }
 
     private String token(String role, long placeId) {

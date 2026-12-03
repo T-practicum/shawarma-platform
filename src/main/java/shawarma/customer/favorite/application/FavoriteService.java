@@ -35,7 +35,7 @@ public class FavoriteService {
         } catch (DataIntegrityViolationException exception) {
             if (exception.getMostSpecificCause() instanceof SQLException sql
                     && FOREIGN_KEY_VIOLATION.equals(sql.getSQLState())) {
-                throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка или клиент не найдены");
+                throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка или клиент не найдены", exception);
             }
             throw exception;
         }

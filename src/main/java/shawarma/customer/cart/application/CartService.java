@@ -267,7 +267,7 @@ public class CartService {
     }
 
     private void validateQuantity(int quantity) {
-        if (quantity < 1) {
+        if (quantity <= 0) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Количество должно быть не меньше 1");
         }
     }

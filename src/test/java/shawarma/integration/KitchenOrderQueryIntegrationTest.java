@@ -350,7 +350,7 @@ class KitchenOrderQueryIntegrationTest {
 
     private long insertOrder(long placeId, OrderStatus initial, Instant created, String modifiers) {
         long user = jdbc.queryForObject("SELECT id FROM users WHERE phone = '+79000000001'", Long.class);
-        BigDecimal amount = new BigDecimal(modifiers == null || modifiers.equals("[]") ? "500.00" : "500.20");
+        BigDecimal amount = new BigDecimal(modifiers == null || "[]".equals(modifiers) ? "500.00" : "500.20");
         boolean cooking =
                 initial == OrderStatus.COOKING || initial == OrderStatus.READY || initial == OrderStatus.COMPLETED;
         boolean ready = initial == OrderStatus.READY || initial == OrderStatus.COMPLETED;

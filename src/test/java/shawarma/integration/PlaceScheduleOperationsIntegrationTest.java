@@ -50,6 +50,7 @@ import shawarma.business.place.application.PlaceService;
 import shawarma.business.place.application.PlaceService.ScheduleUpdate;
 import shawarma.business.place.application.PlaceTransactions;
 import shawarma.common.security.JwtTokenIssuer;
+import shawarma.shared.place.PlaceStatus;
 import shawarma.support.MutableClock;
 import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.ObjectMapper;
@@ -59,6 +60,8 @@ import tools.jackson.databind.ObjectMapper;
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import({PostgresTestConfiguration.class, PlaceScheduleOperationsIntegrationTest.TimeConfig.class})
 class PlaceScheduleOperationsIntegrationTest {
+
+    private static final String SCHEDULE_OPERATION = "schedule";
 
     private static final Instant NOW = at("12:00:00");
 
@@ -133,15 +136,15 @@ class PlaceScheduleOperationsIntegrationTest {
     void partialUpdatesKeepOmittedHoursAndApplyNewStatusImmediately() throws Exception {
         String orders = snapshot("orders");
         String items = snapshot("order_items");
-        mvc.perform(manager("schedule", own).content("{\"opening_time\":\"13:00\"}"))
+        mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"opening_time\":\"13:00\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.opening_time").value("13:00"))
                 .andExpect(jsonPath("$.closing_time").value("22:00"))
                 .andExpect(jsonPath("$.status").value("CLOSED"));
-        mvc.perform(manager("schedule", own).content("{\"opening_time\":\"11:00\",\"closing_time\":\"12:10\"}"))
+        mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"opening_time\":\"11:00\",\"closing_time\":\"12:10\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CLOSING_SOON"));
-        mvc.perform(manager("schedule", own).content("{\"closing_time\":\"23:00\"}"))
+        mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"closing_time\":\"23:00\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.opening_time").value("11:00"))
                 .andExpect(jsonPath("$.closing_time").value("23:00"))
@@ -158,12 +161,12 @@ class PlaceScheduleOperationsIntegrationTest {
     @CsvSource({"12:15,PAUSED", "12:14,CLOSING_SOON", "11:59,CLOSED", "23:00,PAUSED"})
     void newAcceptanceIntervalDeterminesWhetherActivePauseSurvives(String closing, String expected) throws Exception {
         setPause(NOW.minusSeconds(60), NOW.plusSeconds(3600));
-        var response = mvc.perform(manager("schedule", own).content("{\"closing_time\":\"" + closing + "\"}"))
+        var response = mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"closing_time\":\"" + closing + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(expected))
                 .andReturn()
                 .getResponse();
-        if (expected.equals("PAUSED")) {
+        if (PlaceStatus.PAUSED.name().equals(expected)) {
             assertThat(Instant.parse(json.readTree(response.getContentAsString())
                             .get("paused_until")
                             .asString()))
@@ -180,13 +183,13 @@ class PlaceScheduleOperationsIntegrationTest {
     void extendingHoursDoesNotRestorePauseEndedByOldScheduleOrPreviousDay() throws Exception {
         setPause(NOW, null);
         clock.set(at("21:45:00.000001"));
-        mvc.perform(manager("schedule", own).content("{\"closing_time\":\"23:00\"}"))
+        mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"closing_time\":\"23:00\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("OPEN"));
         assertPauseCleared("OPEN");
         setPause(NOW, null);
         clock.set(NOW.plusSeconds(86400));
-        mvc.perform(manager("schedule", own).content("{\"opening_time\":\"09:00\"}"))
+        mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"opening_time\":\"09:00\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("OPEN"));
         assertPauseCleared("OPEN");
@@ -225,14 +228,14 @@ class PlaceScheduleOperationsIntegrationTest {
     void invalidScheduleLeavesDataUnchanged(String body) throws Exception {
         setPause(NOW.minusSeconds(60), NOW.plusSeconds(3600));
         String before = snapshot("places");
-        mvc.perform(manager("schedule", own).content(body))
+        mvc.perform(manager(SCHEDULE_OPERATION, own).content(body))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         assertThat(snapshot("places")).isEqualTo(before);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status", "schedule"})
+    @ValueSource(strings = {"status", SCHEDULE_OPERATION})
     void onlyManagerOfOwnPlaceHasAccessAndIdentifiersAreValidated(String operation) throws Exception {
         mvc.perform(request(operation, own)).andExpect(status().isUnauthorized());
         mvc.perform(request(operation, own).header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
@@ -287,8 +290,8 @@ class PlaceScheduleOperationsIntegrationTest {
         try (var executor = Executors.newFixedThreadPool(2);
                 var connection = dataSource.getConnection()) {
             lock(connection, "SHARE");
-            var openingRequest = manager("schedule", own).content("{\"opening_time\":\"11:00\"}");
-            var closingRequest = manager("schedule", own).content("{\"closing_time\":\"23:00\"}");
+            var openingRequest = manager(SCHEDULE_OPERATION, own).content("{\"opening_time\":\"11:00\"}");
+            var closingRequest = manager(SCHEDULE_OPERATION, own).content("{\"closing_time\":\"23:00\"}");
             var opening = executor.submit(
                     () -> mvc.perform(openingRequest).andReturn().getResponse().getStatus());
             var closing = executor.submit(
@@ -304,18 +307,18 @@ class PlaceScheduleOperationsIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status", "schedule"})
+    @ValueSource(strings = {"status", SCHEDULE_OPERATION})
     void placeChangesRollBackWithOuterTransaction(String operation) {
         setPause(NOW.minusSeconds(60), NOW);
         String before = snapshot("places");
         new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-            var view = operation.equals("status")
+            var view = "status".equals(operation)
                     ? transactions.status(own)
                     : transactions.updateSchedule(own, new ScheduleUpdate(null, java.time.LocalTime.of(23, 0)));
             entityManager.flush();
             assertThat(view.status().name()).isEqualTo("OPEN");
             assertPauseCleared("OPEN");
-            if (operation.equals("schedule")) {
+            if (SCHEDULE_OPERATION.equals(operation)) {
                 assertThat(jdbc.queryForObject("SELECT closing_time FROM places WHERE id = ?", java.sql.Time.class, own)
                                 .toLocalTime())
                         .isEqualTo(java.time.LocalTime.of(23, 0));
@@ -326,7 +329,7 @@ class PlaceScheduleOperationsIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status", "schedule"})
+    @ValueSource(strings = {"status", SCHEDULE_OPERATION})
     void currentTimeIsReadAfterWaitingForPlaceLock(String operation) throws Exception {
         clock.set(NOW.minusSeconds(1));
         setPause(NOW.minusSeconds(60), NOW);
@@ -376,7 +379,7 @@ class PlaceScheduleOperationsIntegrationTest {
 
     private MockHttpServletRequestBuilder request(String operation, Object placeId) {
         String url = "/api/v1/business/places/{id}/" + operation;
-        return operation.equals("status")
+        return "status".equals(operation)
                 ? get(url, placeId)
                 : patch(url, placeId).contentType(MediaType.APPLICATION_JSON).content("{\"closing_time\":\"23:00\"}");
     }
@@ -392,7 +395,9 @@ class PlaceScheduleOperationsIntegrationTest {
         try (var statement = connection.prepareStatement("SELECT id FROM places WHERE id = ? FOR " + mode)) {
             statement.setLong(1, own);
             try (var rows = statement.executeQuery()) {
-                assertThat(rows.next()).isTrue();
+                if (!rows.next()) {
+                    throw new AssertionError("Точка для блокировки не найдена, id=" + own);
+                }
             }
         }
     }

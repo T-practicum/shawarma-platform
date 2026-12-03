@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import shawarma.customer.order.domain.OrderReview;
@@ -17,6 +18,8 @@ import shawarma.customer.order.domain.OrderReview;
 @Repository
 @RequiredArgsConstructor
 public class OrderReviewRepository {
+
+    private static final RowMapper<OrderReview> REVIEW_MAPPER = (row, _) -> readReview(row);
 
     private final JdbcClient jdbc;
 
@@ -33,7 +36,7 @@ public class OrderReviewRepository {
                 .param("rating", rating)
                 .param("comment", comment, Types.VARCHAR)
                 .param("createdAt", createdAt.atOffset(ZoneOffset.UTC))
-                .query(OrderReviewRepository::readReview)
+                .query(REVIEW_MAPPER)
                 .optional();
     }
 
@@ -45,7 +48,7 @@ public class OrderReviewRepository {
                 """)
                 .param("orderId", orderId)
                 .param("userId", userId)
-                .query(OrderReviewRepository::readReview)
+                .query(REVIEW_MAPPER)
                 .optional();
     }
 
@@ -63,7 +66,7 @@ public class OrderReviewRepository {
                 .param("beforeTime", beforeTime, Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("beforeId", beforeId)
                 .param("limit", limit)
-                .query((row, rowNumber) -> new PlaceReviewRow(row.getLong("id"), readReview(row, rowNumber)))
+                .query((row, _) -> new PlaceReviewRow(row.getLong("id"), readReview(row)))
                 .list();
     }
 
@@ -82,7 +85,7 @@ public class OrderReviewRepository {
                 .param("beforeTime", beforeTime, Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("beforeId", beforeId)
                 .param("limit", limit)
-                .query((row, rowNumber) -> {
+                .query((row, _) -> {
                     var completedAt = row.getObject("completed_at", OffsetDateTime.class);
                     return new CompletedOrderRow(
                             row.getLong("id"),
@@ -90,12 +93,12 @@ public class OrderReviewRepository {
                             row.getBigDecimal("total_amount"),
                             row.getObject("created_at", OffsetDateTime.class).toInstant(),
                             completedAt == null ? null : completedAt.toInstant(),
-                            readReview(row, rowNumber));
+                            readReview(row));
                 })
                 .list();
     }
 
-    private static OrderReview readReview(ResultSet row, int rowNumber) throws SQLException {
+    private static OrderReview readReview(ResultSet row) throws SQLException {
         var createdAt = row.getObject("review_created_at", OffsetDateTime.class);
         return createdAt == null
                 ? null

@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -13,7 +16,6 @@ import java.util.UUID;
 import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
-import liquibase.database.core.PostgresDatabase;
 import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.ClassLoaderResourceAccessor;
 import lombok.RequiredArgsConstructor;
@@ -78,7 +80,7 @@ class BusinessPersistenceTest {
             assertThat(cook.getCreatedAt()).isEqualTo(Instant.parse("2026-01-15T07:00:00Z"));
 
             var place = places.findById(cook.getPlaceId()).orElseThrow();
-            assertThat(place.getOpeningTime()).isEqualTo(LocalTime.of(prefix.equals("dev_vuz") ? 9 : 10, 0));
+            assertThat(place.getOpeningTime()).isEqualTo(LocalTime.of("dev_vuz".equals(prefix) ? 9 : 10, 0));
             var dishes = menu.findAllByPlaceIdOrderByIdAsc(place.getId());
             assertThat(dishes).hasSize(3);
             assertThat(dishes).filteredOn(MenuItemEntity::isAvailable).hasSize(1);
@@ -188,37 +190,37 @@ class BusinessPersistenceTest {
     @Test
     void devFixturesRequireExplicitContextAndRunOnce() throws Exception {
         String schema = "fixtures_" + UUID.randomUUID().toString().replace("-", "");
-        try (var connection = DriverManager.getConnection(
-                        connectionDetails.getJdbcUrl(),
-                        connectionDetails.getUsername(),
-                        connectionDetails.getPassword());
-                var statement = connection.createStatement()) {
-            statement.execute("CREATE SCHEMA " + schema);
-            try {
+        try (var schemaConnection = openConnection();
+                var schemaStatement = schemaConnection.createStatement()) {
+            schemaStatement.execute("CREATE SCHEMA " + schema);
+            try (var connection = openConnection()) {
                 connection.setSchema(schema);
-                var database = new PostgresDatabase();
-                database.setConnection(new JdbcConnection(connection));
-                database.setDefaultSchemaName(schema);
-                database.setLiquibaseSchemaName(schema);
-                var liquibase = new Liquibase(
-                        "db/changelog/db.changelog-master.yaml", new ClassLoaderResourceAccessor(), database);
-                liquibase.update(new Contexts(), new LabelExpression());
-                assertCounts(statement, 0, 0, 0, 0, 0, 0, 0);
-                liquibase.update(new Contexts("dev"), new LabelExpression());
-                assertCounts(statement, 2, 4, 6, 6, 1, 2, 2);
-                statement.execute("UPDATE menu_items SET name = 'Изменено разработчиком'");
-                liquibase.update(new Contexts("dev"), new LabelExpression());
-                assertCounts(statement, 2, 4, 6, 6, 1, 2, 2);
-                try (var result = statement.executeQuery(
-                        "SELECT count(*) FROM menu_items WHERE name = 'Изменено разработчиком'")) {
-                    result.next();
-                    assertThat(result.getInt(1)).isEqualTo(6);
+                try (var resources = new ClassLoaderResourceAccessor();
+                        var liquibase = new Liquibase(
+                                "db/changelog/db.changelog-master.yaml", resources, new JdbcConnection(connection));
+                        var statement = connection.createStatement()) {
+                    liquibase.getDatabase().setDefaultSchemaName(schema);
+                    liquibase.getDatabase().setLiquibaseSchemaName(schema);
+                    liquibase.update(new Contexts(), new LabelExpression());
+                    assertCounts(statement, 0, 0, 0, 0, 0, 0, 0);
+                    liquibase.update(new Contexts("dev"), new LabelExpression());
+                    assertCounts(statement, 2, 4, 6, 6, 1, 2, 2);
+                    statement.execute("UPDATE menu_items SET name = 'Изменено разработчиком'");
+                    liquibase.update(new Contexts("dev"), new LabelExpression());
+                    assertCounts(statement, 2, 4, 6, 6, 1, 2, 2);
+                    assertThat(queryCount(
+                                    statement, "SELECT count(*) FROM menu_items WHERE name = 'Изменено разработчиком'"))
+                            .isEqualTo(6);
                 }
             } finally {
-                connection.setSchema("public");
-                statement.execute("DROP SCHEMA " + schema + " CASCADE");
+                schemaStatement.execute("DROP SCHEMA " + schema + " CASCADE");
             }
         }
+    }
+
+    private Connection openConnection() throws SQLException {
+        return DriverManager.getConnection(
+                connectionDetails.getJdbcUrl(), connectionDetails.getUsername(), connectionDetails.getPassword());
     }
 
     private OrderRow seededOrder(String prefix) {
@@ -227,7 +229,7 @@ class BusinessPersistenceTest {
     }
 
     private Long otherPlaceId(String prefix) {
-        String other = prefix.equals("dev_vuz") ? "dev_hub" : "dev_vuz";
+        String other = "dev_vuz".equals(prefix) ? "dev_hub" : "dev_vuz";
         return employees.findByUsername(other + "_cook").orElseThrow().getPlaceId();
     }
 
@@ -244,19 +246,28 @@ class BusinessPersistenceTest {
                 OffsetDateTime.parse(createdAt),
                 List.of("COOKING", "READY", "COMPLETED").contains(status) ? OffsetDateTime.parse(createdAt) : null,
                 List.of("READY", "COMPLETED").contains(status) ? OffsetDateTime.parse(createdAt) : null,
-                status.equals("COMPLETED") ? OffsetDateTime.parse(createdAt) : null,
-                status.equals("CANCELLED") ? OffsetDateTime.parse(createdAt) : null,
-                status.equals("CANCELLED") ? "CLIENT_CANCELLED" : null,
+                "COMPLETED".equals(status) ? OffsetDateTime.parse(createdAt) : null,
+                "CANCELLED".equals(status) ? OffsetDateTime.parse(createdAt) : null,
+                "CANCELLED".equals(status) ? "CLIENT_CANCELLED" : null,
                 source.id());
     }
 
-    private void assertCounts(java.sql.Statement statement, int... counts) throws Exception {
+    private void assertCounts(Statement statement, int... counts) throws SQLException {
         var tables = List.of("places", "employees", "menu_items", "modifiers", "users", "orders", "order_items");
         for (int i = 0; i < tables.size(); i++) {
-            try (var result = statement.executeQuery("SELECT count(*) FROM " + tables.get(i))) {
-                result.next();
-                assertThat(result.getInt(1)).as(tables.get(i)).isEqualTo(counts[i]);
+            String table = tables.get(i);
+            assertThat(queryCount(statement, "SELECT count(*) FROM " + table))
+                    .as(table)
+                    .isEqualTo(counts[i]);
+        }
+    }
+
+    private static int queryCount(Statement statement, String sql) throws SQLException {
+        try (var result = statement.executeQuery(sql)) {
+            if (!result.next()) {
+                throw new AssertionError("Запрос подсчёта не вернул строку: " + sql);
             }
+            return result.getInt(1);
         }
     }
 }

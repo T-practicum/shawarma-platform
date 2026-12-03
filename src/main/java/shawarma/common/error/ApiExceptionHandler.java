@@ -44,7 +44,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApiException(ApiException exception, ServletWebRequest request) {
         ErrorResponse body = errors.create(exception, getRequestUri(request));
-        if (body.status() >= 500) {
+        if (HttpStatusCode.valueOf(body.status()).is5xxServerError()) {
             log.error("Ошибка обработки запроса", exception);
         }
         return buildJsonResponse(body.status(), body);

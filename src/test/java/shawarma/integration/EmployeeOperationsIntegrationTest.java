@@ -59,12 +59,12 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, EmployeeOperationsIntegrationTest.TestClock.class})
+@Import({PostgresTestConfiguration.class, EmployeeOperationsIntegrationTest.ClockConfiguration.class})
 class EmployeeOperationsIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-11-11T07:00:00.123456Z");
     private static final String ME = "/api/v1/business/auth/me";
-    private static final String LOGIN = "/api/v1/business/auth/login";
+    private static final String LOGIN_PATH = "/api/v1/business/auth/login";
     private static final String INITIAL_HASH =
             "$argon2id$v=19$m=12288,t=3,p=1$EPpf80Zru7NLetfdJRHNxg$ysxl/pXYnsb42ss/r8R5GEaSAOar77a6uikxzAUjv/0";
 
@@ -399,7 +399,7 @@ class EmployeeOperationsIntegrationTest {
                         "{\"full_name\":\"" + escapedText + "\",\"is_active\":false,\"password\":\"changed\"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        mvc.perform(post(LOGIN)
+        mvc.perform(post(LOGIN_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + escapedText + "\",\"password\":\"password\"}"))
                 .andExpect(status().isBadRequest())
@@ -491,7 +491,7 @@ class EmployeeOperationsIntegrationTest {
             case "moved" -> jdbc.update("UPDATE employees SET place_id = ? WHERE id = ?", foreign, manager);
             default -> throw new IllegalArgumentException(change);
         }
-        boolean inactive = change.equals("disabled") || change.equals("missing");
+        boolean inactive = "disabled".equals(change) || "missing".equals(change);
         for (var route : staffRoutes()) {
             perform(request(route.method(), route.path()), route.body())
                     .andExpect(status().is(inactive ? 401 : 403))
@@ -691,7 +691,7 @@ class EmployeeOperationsIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder loginRequest(String username, String password) {
-        return post(LOGIN)
+        return post(LOGIN_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("username", username, "password", password)));
     }
@@ -778,7 +778,7 @@ class EmployeeOperationsIntegrationTest {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestClock {
+    static class ClockConfiguration {
         @Bean
         @Primary
         MutableClock employeeClock() {

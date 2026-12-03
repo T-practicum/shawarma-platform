@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import shawarma.shared.order.CancellationReason;
@@ -25,6 +26,24 @@ public class KitchenOrderRepository {
 			cancellation_reason, cancellation_comment, status, order_type, customer_name, total_amount
 			""";
 
+    private static final RowMapper<OrderRow> ORDER_ROW_MAPPER = (row, _) -> {
+        String cancellationReason = row.getString("cancellation_reason");
+        return new OrderRow(
+                row.getLong("id"),
+                row.getLong("place_id"),
+                instant(row, "created_at"),
+                instant(row, "cooking_started_at"),
+                instant(row, "ready_at"),
+                instant(row, "completed_at"),
+                instant(row, "cancelled_at"),
+                cancellationReason == null ? null : CancellationReason.valueOf(cancellationReason),
+                row.getString("cancellation_comment"),
+                OrderStatus.valueOf(row.getString("status")),
+                OrderType.valueOf(row.getString("order_type")),
+                row.getString("customer_name"),
+                row.getBigDecimal("total_amount"));
+    };
+
     private final JdbcClient jdbc;
 
     public List<OrderRow> findActiveByPlaceId(long placeId) {
@@ -34,7 +53,7 @@ public class KitchenOrderRepository {
 				ORDER BY created_at, id
 				""")
                 .param("placeId", placeId)
-                .query(KitchenOrderRepository::mapOrder)
+                .query(ORDER_ROW_MAPPER)
                 .list();
     }
 
@@ -46,7 +65,7 @@ public class KitchenOrderRepository {
 				""")
                 .param("placeId", placeId)
                 .param("status", status.name())
-                .query(KitchenOrderRepository::mapOrder)
+                .query(ORDER_ROW_MAPPER)
                 .list();
     }
 
@@ -54,7 +73,7 @@ public class KitchenOrderRepository {
         return jdbc.sql("SELECT " + ORDER_COLUMNS + "FROM orders WHERE id = :id AND place_id = :placeId")
                 .param("id", id)
                 .param("placeId", placeId)
-                .query(KitchenOrderRepository::mapOrder)
+                .query(ORDER_ROW_MAPPER)
                 .optional();
     }
 
@@ -92,7 +111,7 @@ public class KitchenOrderRepository {
                 .param("current", current.name())
                 .param("target", target.name())
                 .param("now", now.atOffset(ZoneOffset.UTC))
-                .query(KitchenOrderRepository::mapOrder)
+                .query(ORDER_ROW_MAPPER)
                 .optional();
     }
 
@@ -110,26 +129,8 @@ public class KitchenOrderRepository {
                 .param("reason", reason.name())
                 .param("comment", comment, Types.VARCHAR)
                 .param("now", now.atOffset(ZoneOffset.UTC))
-                .query(KitchenOrderRepository::mapOrder)
+                .query(ORDER_ROW_MAPPER)
                 .optional();
-    }
-
-    private static OrderRow mapOrder(ResultSet row, int number) throws SQLException {
-        String cancellationReason = row.getString("cancellation_reason");
-        return new OrderRow(
-                row.getLong("id"),
-                row.getLong("place_id"),
-                instant(row, "created_at"),
-                instant(row, "cooking_started_at"),
-                instant(row, "ready_at"),
-                instant(row, "completed_at"),
-                instant(row, "cancelled_at"),
-                cancellationReason == null ? null : CancellationReason.valueOf(cancellationReason),
-                row.getString("cancellation_comment"),
-                OrderStatus.valueOf(row.getString("status")),
-                OrderType.valueOf(row.getString("order_type")),
-                row.getString("customer_name"),
-                row.getBigDecimal("total_amount"));
     }
 
     private static Instant instant(ResultSet row, String column) throws SQLException {

@@ -20,6 +20,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 @Configuration(proxyBeanMethods = false)
 public class JwtConfiguration {
 
+    private static final int MIN_SECRET_BYTES = 32;
+
     @Bean
     SecretKey jwtSecretKey(@Value("${security.jwt.secret}") String encodedSecret) {
         byte[] secret;
@@ -28,8 +30,9 @@ public class JwtConfiguration {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("JWT_SECRET должен быть в формате Base64");
         }
-        if (secret.length < 32) {
-            throw new IllegalArgumentException("JWT_SECRET должен содержать не менее 32 случайных байт в Base64");
+        if (secret.length < MIN_SECRET_BYTES) {
+            throw new IllegalArgumentException(
+                    "JWT_SECRET должен содержать не менее " + MIN_SECRET_BYTES + " случайных байт в Base64");
         }
         return new SecretKeySpec(secret, "HmacSHA256");
     }

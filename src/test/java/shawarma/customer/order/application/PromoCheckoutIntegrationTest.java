@@ -45,12 +45,12 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, PromoCheckoutIntegrationTest.TestClockConfiguration.class})
+@Import({PostgresTestConfiguration.class, PromoCheckoutIntegrationTest.MutableClockConfiguration.class})
 class PromoCheckoutIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-11-07T12:00:00Z");
     private static final String ORDERS = "/api/v1/orders";
-    private static final String PREVIEW = "/api/v1/cart/promo-code/preview";
+    private static final String PREVIEW_PATH = "/api/v1/cart/promo-code/preview";
     private static final String MANAGEMENT = "/api/v1/business/places/{placeId}/promo-codes";
 
     @Autowired
@@ -466,7 +466,7 @@ class PromoCheckoutIntegrationTest {
     }
 
     private ResultActions preview(Actor customer, String code) throws Exception {
-        return mvc.perform(request(post(PREVIEW), customer.token(), Map.of("promo_code", code)));
+        return mvc.perform(request(post(PREVIEW_PATH), customer.token(), Map.of("promo_code", code)));
     }
 
     private MockHttpServletRequestBuilder request(
@@ -483,7 +483,7 @@ class PromoCheckoutIntegrationTest {
     private record Actor(long id, String token) {}
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestClockConfiguration {
+    static class MutableClockConfiguration {
         @Bean
         @Primary
         MutableClock testClock() {

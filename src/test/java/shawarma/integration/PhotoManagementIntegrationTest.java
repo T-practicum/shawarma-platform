@@ -83,8 +83,8 @@ class PhotoManagementIntegrationTest {
 
     @BeforeEach
     void setup() {
-        place = place();
-        otherPlace = place();
+        place = insertPlace();
+        otherPlace = insertPlace();
         manager = staff(place, "MANAGER");
     }
 
@@ -230,7 +230,7 @@ class PhotoManagementIntegrationTest {
         var releaseFirst = new CountDownLatch(1);
         var writes = new AtomicInteger();
         doAnswer(invocation -> {
-                    if (writes.incrementAndGet() == 1) {
+                    if (writes.getAndIncrement() == 0) {
                         firstWriting.countDown();
                         assertThat(releaseFirst.await(10, TimeUnit.SECONDS)).isTrue();
                     }
@@ -379,7 +379,7 @@ class PhotoManagementIntegrationTest {
         return PLACES + place + "/menu/" + item + "/photo";
     }
 
-    private long place() {
+    private long insertPlace() {
         return jdbc.sql("""
                 INSERT INTO places (name, address, status, opening_time, closing_time)
                 VALUES ('Точка', 'Адрес', 'CLOSED', '09:00', '23:00') RETURNING id

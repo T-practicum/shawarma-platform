@@ -63,6 +63,8 @@ import shawarma.shared.order.OrderStatus;
 })
 class ApiExceptionHandlerTest {
 
+    private static final String DATABASE_BUG_KIND = "database";
+
     private static final Instant NOW = Instant.parse("2026-11-07T12:34:56Z");
 
     @Autowired
@@ -113,7 +115,7 @@ class ApiExceptionHandlerTest {
     void frameworkKeepsItsHttpStatus(MockHttpServletRequestBuilder request, int httpStatus, ErrorCode code, String path)
             throws Exception {
         ResultActions result = assertError(request, httpStatus, code, path);
-        if (httpStatus == 405) {
+        if (httpStatus == HttpStatus.METHOD_NOT_ALLOWED.value()) {
             result.andExpect(header().string(HttpHeaders.ALLOW, containsString("GET")));
         }
     }
@@ -174,7 +176,7 @@ class ApiExceptionHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/probe/bug/argument", "/probe/bug/database", "/probe/invalid-return"})
+    @ValueSource(strings = {"/probe/bug/argument", "/probe/bug/" + DATABASE_BUG_KIND, "/probe/invalid-return"})
     void programmingErrorsRemainInternal(String path) throws Exception {
         assertError(get(path), 500, ErrorCode.INTERNAL_ERROR, path)
                 .andExpect(jsonPath("$.message").value("Внутренняя ошибка сервера"));
@@ -251,7 +253,7 @@ class ApiExceptionHandlerTest {
 
         @GetMapping("/bug/{kind}")
         void bug(@PathVariable String kind) {
-            if (kind.equals("database")) {
+            if (DATABASE_BUG_KIND.equals(kind)) {
                 throw new DataIntegrityViolationException("private details");
             }
             throw new IllegalArgumentException("private details");

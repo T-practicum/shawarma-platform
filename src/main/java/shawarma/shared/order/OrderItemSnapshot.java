@@ -18,6 +18,8 @@ public record OrderItemSnapshot(
         List<ModifierSnapshot> modifiersSnapshot) {
 
     public OrderItemSnapshot {
-        modifiersSnapshot = modifiersSnapshot == null ? null : List.copyOf(modifiersSnapshot);
+        if (modifiersSnapshot != null) {
+            modifiersSnapshot = List.copyOf(modifiersSnapshot);
+        }
     }
 }

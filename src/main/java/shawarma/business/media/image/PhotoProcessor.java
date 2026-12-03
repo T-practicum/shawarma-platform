@@ -49,7 +49,7 @@ public class PhotoProcessor {
             BufferedImage image = decodeAndResize(bytes, format(bytes));
             return new NormalizedPhoto(encodeJpeg(image), "image/jpeg", image.getWidth(), image.getHeight());
         } catch (IOException exception) {
-            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Не удалось обработать фотографию");
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Не удалось обработать фотографию", exception);
         } finally {
             processingSlots.release();
         }
@@ -88,7 +88,7 @@ public class PhotoProcessor {
             var readParams = reader.getDefaultReadParam();
             readParams.setSourceSubsampling(subsampling, subsampling, 0, 0);
             BufferedImage source = reader.read(0, readParams);
-            int orientation = format.equals("jpeg") ? readOrientation(bytes) : 1;
+            int orientation = "jpeg".equals(format) ? readOrientation(bytes) : 1;
             boolean swapsDimensions = orientation >= 5;
             double scale = Math.min(1, (double) MAX_OUTPUT_SIDE / longestSide);
             return resize(

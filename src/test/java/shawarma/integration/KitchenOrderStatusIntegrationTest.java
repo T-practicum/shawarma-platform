@@ -14,6 +14,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -69,7 +70,7 @@ import shawarma.support.PostgresTestConfiguration;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, KitchenOrderStatusIntegrationTest.TestConfig.class})
+@Import({PostgresTestConfiguration.class, KitchenOrderStatusIntegrationTest.ClockConfiguration.class})
 class KitchenOrderStatusIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-11-08T12:00:00Z");
@@ -573,8 +574,8 @@ class KitchenOrderStatusIntegrationTest {
     }
 
     private Instant time(long orderId, String column) {
-        Timestamp value =
-                jdbc.queryForObject("SELECT " + column + " FROM orders WHERE id = ?", Timestamp.class, orderId);
+        OffsetDateTime value =
+                jdbc.queryForObject("SELECT " + column + " FROM orders WHERE id = ?", OffsetDateTime.class, orderId);
         return value == null ? null : value.toInstant();
     }
 
@@ -623,7 +624,9 @@ class KitchenOrderStatusIntegrationTest {
         try (var statement = connection.prepareStatement("SELECT id FROM orders WHERE id = ? FOR UPDATE")) {
             statement.setLong(1, id);
             try (var rows = statement.executeQuery()) {
-                assertThat(rows.next()).isTrue();
+                if (!rows.next()) {
+                    throw new AssertionError("Заказ для блокировки не найден, id=" + id);
+                }
             }
         }
     }
@@ -644,7 +647,7 @@ class KitchenOrderStatusIntegrationTest {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestConfig {
+    static class ClockConfiguration {
         @Bean
         MutableClock mutableClock() {
             return new MutableClock(NOW);

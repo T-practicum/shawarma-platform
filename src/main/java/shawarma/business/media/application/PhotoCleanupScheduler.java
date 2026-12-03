@@ -10,10 +10,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class PhotoCleanupScheduler {
 
-    private final PhotoCleanupService cleanup;
+    private final PhotoCleanupService cleanupService;
 
     @Scheduled(fixedDelayString = "PT5M", initialDelayString = "PT5M")
     public void cleanup() {
-        cleanup.cleanBatch();
+        cleanupService.cleanBatch();
     }
 }
