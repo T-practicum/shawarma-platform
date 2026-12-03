@@ -36,6 +36,12 @@ public class OrderCreationEntity {
             precision = 10, scale = 2)
     private BigDecimal totalAmount;
 
+    @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal discountAmount;
+
+    @Column(name = "promo_code_id")
+    private Long promoCodeId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private OrderStatus status;
@@ -52,12 +58,16 @@ public class OrderCreationEntity {
             String customerName,
             Long placeId,
             BigDecimal totalAmount,
+            BigDecimal discountAmount,
+            Long promoCodeId,
             Instant createdAt) {
 
         this.userId = userId;
         this.customerName = customerName;
         this.placeId = placeId;
         this.totalAmount = totalAmount;
+        this.discountAmount = discountAmount;
+        this.promoCodeId = promoCodeId;
         this.status = OrderStatus.ACCEPTED;
         this.orderType = OrderType.PICKUP;
         this.createdAt = Objects.requireNonNull(

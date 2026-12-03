@@ -13,13 +13,12 @@ public class OrderCreationPlaceRepository {
 
     private final JdbcClient jdbc;
 
-    public Optional<PlaceRow> findByIdForShare(long placeId) {
+    public Optional<PlaceRow> find(long placeId, boolean lock) {
         return jdbc.sql("""
                 SELECT status, opening_time, closing_time
                 FROM places
                 WHERE id = :placeId
-                FOR SHARE
-                """)
+                """ + (lock ? "FOR SHARE" : ""))
                 .param("placeId", placeId)
                 .query((result, rowNumber) -> new PlaceRow(
                         result.getString("status"),

@@ -10,7 +10,7 @@ info:
     определены в `_common.yaml`, схемы `ErrorCode` и `ErrorResponse`.
 
     ## MVP
-    Заказ создается в `ACCEPTED`, оплата — на кассе при получении (`CASH`).
+    Заказ создается в `ACCEPTED`. При ненулевой сумме клиент платит на кассе при получении (`CASH`).
     Оформление не подтверждает оплату и не создает запись в `payments`.
     `CREATED`, онлайн- и mock-оплата, учет платежей через API отложены.
 
@@ -365,6 +365,61 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /cart/promo-code/preview:
+    post:
+      tags: [Cart]
+      summary: Предварительный расчёт скидки по промокоду
+      operationId: previewPromoCode
+      description: |
+        Проверяет промокод, точку и актуальный состав корзины на момент запроса.
+        Скидка может покрыть всю сумму корзины, тогда `total_amount` равен `0.00`.
+        Корзина не меняется, использование не резервируется. При оформлении
+        передайте код снова в `POST /orders`, чтобы сервер повторил проверки.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [promo_code]
+              properties:
+                promo_code:
+                  $ref: './_common.yaml#/components/schemas/PromoCode'
+      responses:
+        '200':
+          description: Актуальная сумма до скидки, скидка и итог к оплате.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subtotal_amount, discount_amount, total_amount]
+                properties:
+                  subtotal_amount:
+                    type: number
+                  discount_amount:
+                    type: number
+                  total_amount:
+                    type: number
+                    minimum: 0
+        '400':
+          description: Неверный формат кода или пустая корзина.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Неприменимый промокод, недоступный состав, закрытая точка или превышение лимита суммы заказа.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /cart/items:
     post:
       tags: [Cart]
@@ -535,11 +590,16 @@ paths:
       summary: Оформление заказа из корзины
       description: |
         Создает заказ в `ACCEPTED` и неизменяемые снимки позиций `order_items`.
-        Оплата — на кассе при получении (`CASH`); оформление не подтверждает оплату
-        и не создает запись в `payments`. Этап `CREATED` и платежи через API отложены.
+        При ненулевой сумме клиент платит на кассе при получении (`CASH`).
+        Оформление не подтверждает оплату и не создает запись в `payments`.
+        Этап `CREATED` и платежи через API отложены.
 
         `user_id` и `customer_name` берет из профиля клиента, `place_id` и состав —
         из корзины. Сервер рассчитывает `total_amount` по ценам на момент оформления.
+        При наличии `promo_code` сервер проверяет его заново и сохраняет итог со скидкой.
+        Фиксированная скидка ограничена суммой заказа. Если скидка покрывает всю сумму,
+        `total_amount` равен `0.00`, заказ выдаётся без оплаты.
+        Успешное создание заказа расходует одно использование. Отмена его не возвращает.
 
         Перед созданием повторно читает БД и проверяет:
         1. Корзина не пуста. Точка в `OPEN`; прием заказов уже начался,
@@ -547,11 +607,11 @@ paths:
         2. Блюда существуют, принадлежат точке корзины, доступны и неархивны.
         3. Модификаторы существуют, принадлежат выбранным блюдам и доступны.
            Названия и цены в JSONB корзины не заменяют проверку существования.
-        4. `subtotal` каждой позиции и `total_amount` по текущим ценам не превышают
+        4. `subtotal` каждой позиции и `subtotal_amount` заказа до скидки не превышают
            `99999999.99` (`NUMERIC(10,2)`). Расчет — в точной десятичной арифметике
            до записи в БД, без округления или обрезания превышений до лимита.
 
-        Проверки, фиксация цен и состава, создание `orders`/`order_items`
+        Проверки, списание использования промокода, фиксация цен и состава, создание `orders`/`order_items`
         и удаление корзины с позициями выполняются в одной транзакции.
         Изменения доступности до оформления учитываются без гонки между проверкой и записью.
         Пустая корзина — `400`; неподходящий статус точки или время, недоступный состав
@@ -572,7 +632,7 @@ paths:
               $ref: '#/components/schemas/CreateOrderRequest'
       responses:
         '201':
-          description: Заказ создан в `ACCEPTED`, корзина очищена; оплата на кассе при получении.
+          description: Заказ создан в `ACCEPTED`, корзина очищена. Итоговая сумма указана в `total_amount`.
           content:
             application/json:
               schema:
@@ -600,8 +660,9 @@ paths:
             Точка не принимает заказы по статусу или расписанию; блюдо отсутствует,
             архивировано, в стоп-листе или относится к другой точке; модификатор удален,
             недоступен или не принадлежит блюду.
-            При `subtotal` позиции или `total_amount` больше `99999999.99`
+            При `subtotal` позиции или сумме до скидки больше `99999999.99`
             поле `message` содержит превышенную сумму и лимит.
+            Неприменимый промокод возвращает `PROMO_CODE_NOT_APPLICABLE`.
             Заказ не создан, корзина сохранена.
           content:
             application/json:
@@ -1309,6 +1370,8 @@ components:
       properties:
         order_type:
           $ref: './_common.yaml#/components/schemas/OrderType'
+        promo_code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
       # TODO(спецификация): в MVP поддерживается строго PICKUP; текущий контракт
       # допускает omit и подставляет PICKUP по умолчанию.
     OrderReviewRequest:
@@ -1383,6 +1446,7 @@ components:
         total_amount:
           type: number
           format: double
+          minimum: 0
         created_at:
           type: string
           format: date-time
@@ -1398,7 +1462,7 @@ components:
         Заказ из общей БД. При `CANCELLED` причина и время отмены обязательны
         и не равны `null`; в остальных статусах `null` допустим.
         К2 сохраняет их вместе со статусом, К1 только читает.
-      required: [order_id, place_id, status, order_type, customer_name, total_amount, created_at, items, review]
+      required: [order_id, place_id, status, order_type, customer_name, subtotal_amount, discount_amount, total_amount, created_at, items, review]
       properties:
         order_id:
           type: integer
@@ -1419,10 +1483,16 @@ components:
           type: number
           format: double
           minimum: 0
-          exclusiveMinimum: true
           maximum: 99999999.99
           multipleOf: 0.01
+          description: Итог с учётом скидки. Ноль означает выдачу без оплаты.
           example: 300.00
+        subtotal_amount:
+          type: number
+          description: Сохранённая сумма заказа до скидки.
+        discount_amount:
+          type: number
+          description: Сохранённая скидка по промокоду. Для заказов без промокода равна 0.
         cancellation_reason:
           description: Причина отмены; при `CANCELLED` обязательна, `null` запрещен.
           oneOf:

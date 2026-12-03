@@ -294,7 +294,9 @@
 | `user_id` | `BIGINT` | NO | Команда 1 | FK на `users.id`. |
 | `customer_name` | `VARCHAR(100)` | NO | Команда 1 | Имя клиента для выдачи: К1 копирует `users.name` при оформлении. После создания заказа имя в нём не меняется. |
 | `place_id` | `BIGINT` | NO | Команда 1 | FK на `places.id`. |
-| `total_amount` | `NUMERIC(10,2)` | NO | Команда 1 | Итоговая стоимость чека. |
+| `total_amount` | `NUMERIC(10,2)` | NO | Команда 1 | Итог к оплате с учётом скидки. |
+| `discount_amount` | `NUMERIC(10,2)` | NO | Команда 1 | Неизменяемая скидка. По умолчанию `0.00`. Сумма до скидки равна `total_amount + discount_amount`. |
+| `promo_code_id` | `BIGINT` | YES | Команда 1 | Применённый промокод, FK на `promo_codes.id`. |
 | `status` | `VARCHAR(30)` | NO | К1 $\rightarrow$ К2 | Статус заказа (`OrderStatus`). |
 | `order_type` | `VARCHAR(20)` | NO | Команда 1 | Способ получения / тип заказа (`OrderType`). В MVP строго `PICKUP`. Значение по умолчанию: `'PICKUP'`. |
 | `cancellation_reason`| `VARCHAR(50)` | YES | Команда 2 | Причина отмены (`CancellationReason`). |
@@ -309,7 +311,7 @@
   * `PRIMARY KEY (id)`
   * `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT` — запрет удаления пользователя при наличии оформленных заказов.
   * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных заказов.
-  * `CHECK (total_amount > 0)` — общая стоимость заказа строго больше нуля (`total_amount > 0`), согласовано с `CHECK (amount > 0)` в `payments`.
+  * `CHECK (total_amount > 0 OR (total_amount = 0 AND promo_code_id IS NOT NULL))` — нулевой итог допустим для заказа со скидкой по промокоду. Такой заказ выдаётся без платежа.
   * `CHECK (status IN ('CREATED', 'ACCEPTED', 'COOKING', 'READY', 'COMPLETED', 'CANCELLED'))` — допустимые значения `OrderStatus` (п. 1.1).
   * `CHECK (cancellation_reason IS NULL OR cancellation_reason IN ('OUT_OF_STOCK', 'KITCHEN_OVERLOADED', 'TECHNICAL_FAILURE', 'CLIENT_CANCELLED', 'CLIENT_NO_SHOW'))` — допустимые значения `CancellationReason` (п. 1.2).
   * `CHECK (status <> 'CANCELLED' OR (cancelled_at IS NOT NULL AND cancellation_reason IS NOT NULL))` — отменённый заказ всегда содержит время и причину отмены.
@@ -345,16 +347,21 @@
 
 ---
 
+#### Таблица `promo_codes`
+
+`code` уникален по всей платформе и хранится в верхнем регистре. Пустой `place_id` означает глобальный код, пустой `user_id` даёт доступ всем клиентам. Поля `starts_at` и `expires_at` ограничивают действие интервалом `[starts_at, expires_at)`. Пустой `max_uses` даёт неограниченный лимит. `used_count` считает оформленные заказы, включая отменённые. `discount_type` задаёт `FIXED` или `PERCENT`, `discount_value` хранит значение скидки. Для кодов точек `created_by_employee_id` указывает менеджера, `disabled_at` фиксирует окончательное отключение.
+
 ### 2.4. Разграничение доступа по таблицам между контурами
 
 Базовое правило: **записывать в таблицу вправе только её владелец** (раздел 2.1 — Команда №1, раздел 2.2 — Команда №2). Чтение чужих таблиц разрешено только в случаях, указанных ниже. Для сквозных таблиц `orders` и `order_items` права разделены по этапам жизненного цикла заказа. Сейчас у контуров общее подключение к БД, поэтому эти ограничения нужно соблюдать в коде приложения.
 
 | Таблица | Владелец | Клиентский контур (К1) | Бизнес-контур (К2) |
 |---|---|---|---|
-| `users` | К1 | SELECT, INSERT, UPDATE | — |
+| `users` | К1 | SELECT, INSERT, UPDATE | SELECT `id` для проверки адресата промокода |
 | `carts` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `cart_items` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `payments` | К1 | SELECT, INSERT, UPDATE | — |
+| `promo_codes` | Общая | SELECT, UPDATE `used_count` | SELECT, INSERT для своей точки, UPDATE `disabled_at` для своей точки |
 | `reviews` (Post-MVP) | К1 | SELECT, INSERT | SELECT для менеджера своей точки |
 | `favorites` (Post-MVP) | К1 | SELECT, INSERT, DELETE | — |
 | `places` | К2 | SELECT | SELECT, INSERT, UPDATE |
@@ -369,7 +376,7 @@
 2. **`order_items`:** К1 сохраняет весь состав в одной транзакции с заказом. После создания заказа ни один контур не добавляет, не меняет и не удаляет его позиции. Единственное исключение — обнуление `menu_item_id` ссылочным действием `ON DELETE SET NULL` при физическом удалении блюда (п. 3.2); в штатной работе блюда не удаляются, а архивируются (п. 3.3), так что это лишь страховка.
 3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), К2 — только заказы своей точки (`orders.place_id`).
 4. **К1 только читает `places`, `menu_items` и `modifiers`** (каталог, стоп-лист, статус точки; интеграционные точки 1–2 общей спецификации). Доступа к `employees` у К1 нет. Данные читаются напрямую из общей БД. Межконтурных вызовов API нет.
-5. **К2 не обращается к `users`:** имя клиента для выдачи берётся из `orders.customer_name`.
+5. **К2 проверяет `users.id` при выпуске персонального промокода.** Имя клиента для выдачи берётся из `orders.customer_name`.
 6. **`menu_items`:** у К2 нет `DELETE` — блюдо убирается из меню мягким удалением (`is_archived = true`, п. 3.3).
 7. **`reviews`:** При чтении отзывов точки оба контура используют `orders.place_id` связанного заказа. К1 отдаёт только оценку, комментарий и время сохранения. К2 также возвращает номер заказа менеджеру своей точки.
 

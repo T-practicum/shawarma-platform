@@ -35,7 +35,7 @@ info:
     Изменение профиля, роли, пароля или `is_active` не перевыпускает и не отзывает
     ранее выданные JWT: их клеймы сохраняются до истечения срока; новые клеймы
     выдаются при следующем входе. Дополнительные проверки актуальной учётной записи
-    для `/business/auth/me` и управления персоналом описаны ниже.
+    для `/business/auth/me`, управления персоналом и промокодами описаны ниже.
 
     ## Доступ
     `place_id` из JWT должен совпадать с `placeId` в пути, `place_id` в query
@@ -72,6 +72,8 @@ tags:
     description: Управление сотрудниками своей точки
   - name: StaffAuth
     description: Аутентификация персонала
+  - name: PromoManagement
+    description: Промокоды своей точки
 security:
   - bearerAuth: []
 paths:
@@ -962,6 +964,142 @@ paths:
   # ================================================================
   # УПРАВЛЕНИЕ ПЕРСОНАЛОМ
   # ================================================================
+  /business/places/{placeId}/promo-codes:
+    post:
+      tags: [PromoManagement]
+      summary: Выпуск промокода для своей точки
+      operationId: createPlacePromoCode
+      description: |
+        Операция доступна действующему менеджеру своей точки. Точка определяется по пути.
+        Отсутствующий или `null` в `user_id` означает любого клиента. `max_uses: 1` задаёт
+        одноразовый промокод, `null` или отсутствие лимита допускает неограниченное число заказов.
+        `starts_at` включается в интервал действия, `expires_at` исключается. Отсутствующая
+        граница не ограничивает время действия. Время передаётся со смещением, точность хранения — микросекунды.
+        Код уникален по всей платформе, включая отключённые коды.
+      parameters:
+        - name: placeId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, discount_type, discount_value]
+              properties:
+                code:
+                  $ref: './_common.yaml#/components/schemas/PromoCode'
+                discount_type:
+                  type: string
+                  enum: [FIXED, PERCENT]
+                discount_value:
+                  type: number
+                  minimum: 0.01
+                  maximum: 99999999.99
+                  multipleOf: 0.01
+                  description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
+                user_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  nullable: true
+                starts_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                expires_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                max_uses:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  nullable: true
+      responses:
+        '201':
+          description: Промокод создан.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [promo_code_id, code]
+                properties:
+                  promo_code_id:
+                    type: integer
+                    format: int64
+                  code:
+                    $ref: './_common.yaml#/components/schemas/PromoCode'
+        '400':
+          description: Некорректный запрос или неизвестный клиент.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Отсутствует действующая аутентификация сотрудника.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Сотрудник не является менеджером указанной точки.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Такой промокод уже существует (`PROMO_CODE_ALREADY_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  /business/places/{placeId}/promo-codes/{promoId}:
+    delete:
+      tags: [PromoManagement]
+      summary: Отключение промокода своей точки
+      operationId: disablePlacePromoCode
+      description: Отключение идемпотентно. Уже оформленные заказы сохраняют скидку.
+      parameters:
+        - name: placeId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: promoId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: Промокод отключён.
+        '401':
+          description: Отсутствует действующая аутентификация сотрудника.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Сотрудник не является менеджером указанной точки.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Промокода с таким идентификатором нет у точки.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /business/places/{placeId}/employees:
     get:
       tags: [StaffManagement]
@@ -1404,10 +1542,9 @@ components:
           type: number
           format: double
           minimum: 0
-          exclusiveMinimum: true
           maximum: 99999999.99
           multipleOf: 0.01
-          description: Сумма заказа.
+          description: Итог с учётом скидки. Ноль означает выдачу без оплаты. Позиции содержат цены до скидки.
           example: 300.00
         items:
           type: array

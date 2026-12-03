@@ -82,6 +82,7 @@ public class SecurityConfiguration {
 						// управление точкой, меню и персоналом - только менеджер
 						.requestMatchers(HttpMethod.POST,
 								"/api/v1/business/places/{placeId}/employees",
+								"/api/v1/business/places/{placeId}/promo-codes",
 								"/api/v1/business/places/{placeId}/pause",
 								"/api/v1/business/places/{placeId}/resume",
 								"/api/v1/business/places/{placeId}/menu",
@@ -97,6 +98,7 @@ public class SecurityConfiguration {
 								"/api/v1/business/places/{placeId}/menu/{itemId}",
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.DELETE,
+								"/api/v1/business/places/{placeId}/promo-codes/{promoId}",
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
 
 						// корзина, заказы, отзывы и избранное - покупатель
@@ -110,6 +112,7 @@ public class SecurityConfiguration {
 								"/api/v1/orders/{orderId}").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.POST,
 								"/api/v1/cart/items",
+								"/api/v1/cart/promo-code/preview",
 								"/api/v1/orders",
 								"/api/v1/orders/{orderId}/review").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.PATCH,

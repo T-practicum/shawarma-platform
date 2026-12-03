@@ -33,6 +33,7 @@ class CustomerOrderResponseTest {
                 OrderType.PICKUP,
                 "Иван",
                 new BigDecimal("500.00"),
+                new BigDecimal("0.00"),
                 null,
                 null,
                 Instant.parse("2026-11-08T12:00:00Z"),
@@ -69,7 +70,8 @@ class CustomerOrderResponseTest {
                 OrderStatus.ACCEPTED,
                 OrderType.PICKUP,
                 "Иван",
-                new BigDecimal("300.00"),
+                new BigDecimal("280.00"),
+                new BigDecimal("20.00"),
                 null,
                 null,
                 Instant.parse("2026-11-08T12:00:00Z"),
@@ -85,6 +87,8 @@ class CustomerOrderResponseTest {
                 CustomerOrderResponse.from(view);
 
         assertThat(response.items()).isEmpty();
+        assertThat(response.subtotalAmount()).isEqualByComparingTo("300.00");
+        assertThat(response.discountAmount()).isEqualByComparingTo("20.00");
         assertThat(response.cancellationReason()).isNull();
         assertThat(response.cancelledAt()).isNull();
     }

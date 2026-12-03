@@ -29,8 +29,12 @@ import shawarma.customer.order.persistence.OrderCreationRepository;
 import shawarma.customer.order.persistence.OrderCreationItemEntity;
 import shawarma.customer.order.persistence.OrderCreationItemRepository;
 import shawarma.customer.order.persistence.OrderCreationPlaceRepository;
+import shawarma.customer.order.persistence.OrderCreationPlaceRepository.PlaceRow;
+import shawarma.customer.promo.domain.PromoOffer;
+import shawarma.customer.promo.persistence.CheckoutPromoRepository;
 import shawarma.shared.order.ModifierSnapshot;
 import shawarma.shared.order.OrderItemSnapshot;
+import shawarma.shared.promo.PromoCode;
 
 @Service
 @RequiredArgsConstructor
@@ -42,6 +46,7 @@ public class OrderCreationService {
 
     private static final BigDecimal MAX_ORDER_AMOUNT =
             new BigDecimal("99999999.99");
+    private static final BigDecimal NO_DISCOUNT = new BigDecimal("0.00");
 
     private final OrderCreationRepository orderRepository;
     private final OrderCreationItemRepository itemRepository;
@@ -49,6 +54,7 @@ public class OrderCreationService {
     private final CartCatalogService cartCatalogService;
     private final CustomerAccessService customerAccessService;
     private final OrderCreationPlaceRepository placeRepository;
+    private final CheckoutPromoRepository promoRepository;
     private final Clock clock;
     private final BusinessMetrics metrics;
 
@@ -56,18 +62,26 @@ public class OrderCreationService {
             new PriceCalculator();
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Long createOrder(Long userId, String customerName) {
+    public Long createOrder(Long userId, String customerName, PromoCode promoCode) {
         try {
-            return createOrderInternal(userId, customerName);
+            return createOrderInternal(userId, customerName, promoCode);
         } catch (ApiException exception) {
             metrics.recordOrderRejected(exception.getCode());
             throw exception;
         }
     }
 
-    private Long createOrderInternal(Long userId, String customerName) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PromoPrice previewPromo(long userId, PromoCode code) {
+        var cart = priceCart(userId, false);
+        var promo = promoRepository.find(code, false).orElse(null);
+        Instant now = clock.instant();
+        checkPlaceHours(cart.place(), now);
+        return applyPromo(cart, userId, promo, now);
+    }
 
-        // 1. Проверка обязательных данных
+    private Long createOrderInternal(Long userId, String customerName, PromoCode promoCode) {
+
         if (userId == null ||
                 customerName == null ||
                 customerName.isBlank() ||
@@ -79,11 +93,39 @@ public class OrderCreationService {
             );
         }
 
-        // 2. Блокировка клиента
         customerAccessService.lockCustomer(userId);
 
-        // 3. Получение и блокировка корзины
-        var cart = cartRepository.findCart(userId, true)
+        var cart = priceCart(userId, true);
+        PromoOffer promo = null;
+        if (promoCode != null) {
+            // Если точка закрыта, не ждём промокод.
+            checkPlaceHours(cart.place(), clock.instant());
+            promo = promoRepository.find(promoCode, true).orElse(null);
+        }
+        Instant now = clock.instant();
+        checkPlaceHours(cart.place(), now);
+        PromoPrice price = promoCode == null
+                ? new PromoPrice(cart.subtotal(), NO_DISCOUNT, cart.subtotal())
+                : applyPromo(cart, userId, promo, now);
+        if (promo != null) {
+            promoRepository.incrementUses(promo.id());
+        }
+
+        var order = orderRepository.save(new OrderCreationEntity(userId, customerName, cart.placeId(),
+                price.totalAmount(), price.discountAmount(), promo == null ? null : promo.id(), now));
+
+        for (OrderItemSnapshot item : cart.items()) {
+            itemRepository.save(new OrderCreationItemEntity(order.getId(), item.menuItemId(), item.dishName(),
+                    item.basePrice(), item.quantity(), item.subtotal(), item.modifiersSnapshot()));
+        }
+
+        cartRepository.deleteCart(userId);
+        metrics.recordOrderCreated(cart.placeId(), price.totalAmount());
+        return order.getId();
+    }
+
+    private PricedCart priceCart(long userId, boolean lock) {
+        var cart = cartRepository.findCart(userId, lock)
                 .orElseThrow(() -> new ApiException(
                         ErrorCode.CART_EMPTY,
                         "Корзина пуста"
@@ -98,18 +140,19 @@ public class OrderCreationService {
             );
         }
 
-        // 4. Проверка точки питания
-        checkPlace(cart.placeId());
+        var place = placeRepository.find(cart.placeId(), lock)
+                .orElseThrow(() -> new ApiException(ErrorCode.PLACE_NOT_ACCEPTING_ORDERS, "Точка питания недоступна"));
+        if (!"OPEN".equals(place.status())) {
+            throw new ApiException(ErrorCode.PLACE_NOT_ACCEPTING_ORDERS, "Точка не принимает заказы");
+        }
 
-        // 5. Загрузка актуального каталога с блокировкой
         var catalog = cartCatalogService.load(
-                cart.placeId(), true
+                cart.placeId(), lock
         );
 
         List<OrderItemSnapshot> snapshots = new ArrayList<>();
         BigDecimal totalAmount = BigDecimal.ZERO;
 
-        // 6. Проверка блюд и модификаторов
         for (var cartItem : cartItems) {
 
             var dish = catalog.dishes().get(
@@ -176,7 +219,6 @@ public class OrderCreationService {
                 modifierPrices.add(modifier.price());
             }
 
-            // 7. Пересчёт стоимости по текущим ценам
             BigDecimal subtotal = priceCalculator.subtotal(
                     dish.price(),
                     modifierPrices,
@@ -205,7 +247,6 @@ public class OrderCreationService {
                 );
             }
 
-            // 8. Фиксация состава и цен заказа
             snapshots.add(
                     new OrderItemSnapshot(
                             dish.id(),
@@ -225,71 +266,31 @@ public class OrderCreationService {
             );
         }
 
-        // 9. Получение единого времени создания заказа
-        Instant now = clock.instant();
-
-        // 10. Создание заказа
-        OrderCreationEntity order =
-                new OrderCreationEntity(
-                        userId,
-                        customerName,
-                        cart.placeId(),
-                        totalAmount,
-                        now
-                );
-
-        order = orderRepository.save(order);
-
-        // 11. Сохранение позиций и JSONB-снимков
-        for (OrderItemSnapshot item : snapshots) {
-
-            OrderCreationItemEntity orderItem =
-                    new OrderCreationItemEntity(
-                            order.getId(),
-                            item.menuItemId(),
-                            item.dishName(),
-                            item.basePrice(),
-                            item.quantity(),
-                            item.subtotal(),
-                            item.modifiersSnapshot()
-                    );
-
-            itemRepository.save(orderItem);
-        }
-
-        // 12. Очистка корзины
-        cartRepository.deleteCart(userId);
-
-        metrics.recordOrderCreated(cart.placeId(), totalAmount);
-
-        // 13. Возврат ID созданного заказа
-        return order.getId();
+        return new PricedCart(cart.placeId(), place, snapshots, totalAmount);
     }
 
-    private void checkPlace(long placeId) {
-
-        var place = placeRepository.findByIdForShare(placeId)
-                .orElseThrow(() -> new ApiException(
-                        ErrorCode.PLACE_NOT_ACCEPTING_ORDERS,
-                        "Точка питания недоступна"
-                ));
-
-        // Проверка статуса точки
-        if (!"OPEN".equals(place.status())) {
-            throw new ApiException(
-                    ErrorCode.PLACE_NOT_ACCEPTING_ORDERS,
-                    "Точка не принимает заказы"
-            );
+    private static PromoPrice applyPromo(PricedCart cart, long userId, PromoOffer promo, Instant now) {
+        if (promo == null || !promo.appliesTo(userId, cart.placeId(), now)) {
+            throw promoNotApplicable();
         }
+        BigDecimal discount = promo.discountOn(cart.subtotal());
+        if (discount.signum() <= 0) {
+            throw promoNotApplicable();
+        }
+        return new PromoPrice(cart.subtotal(), discount, cart.subtotal().subtract(discount));
+    }
 
-        // Проверка расписания по времени Уфы
-        LocalTime now = LocalTime.now(clock.withZone(UFA_ZONE));
+    private static ApiException promoNotApplicable() {
+        return new ApiException(ErrorCode.PROMO_CODE_NOT_APPLICABLE, "Промокод нельзя применить к этому заказу");
+    }
 
+    private static void checkPlaceHours(PlaceRow place, Instant now) {
+        LocalTime localTime = LocalTime.ofInstant(now, UFA_ZONE);
         LocalTime lastOrderTime =
                 place.closingTime().minusMinutes(15);
 
-        if (now.isBefore(place.openingTime()) ||
-                now.isAfter(lastOrderTime)) {
+        if (localTime.isBefore(place.openingTime()) ||
+                localTime.isAfter(lastOrderTime)) {
 
             throw new ApiException(
                     ErrorCode.PLACE_NOT_ACCEPTING_ORDERS,
@@ -297,4 +298,8 @@ public class OrderCreationService {
             );
         }
     }
+
+    private record PricedCart(long placeId, PlaceRow place, List<OrderItemSnapshot> items, BigDecimal subtotal) {}
+
+    public record PromoPrice(BigDecimal subtotalAmount, BigDecimal discountAmount, BigDecimal totalAmount) {}
 }

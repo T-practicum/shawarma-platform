@@ -5,3 +5,7 @@ databaseChangeLog:
       file: db/changelog/changes/incremental/20261107123843-shared-dev-fixtures.sql
   - include:
       file: db/changelog/changes/incremental/20261122220000-prod-demo-fixtures.sql
+  - include:
+      file: db/changelog/changes/incremental/20261203120000-shared-promo-codes.sql
+  - include:
+      file: db/changelog/changes/incremental/20261203120100-shared-free-promo-orders.sql
