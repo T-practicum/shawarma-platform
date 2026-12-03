@@ -6,14 +6,17 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.business.auth.application.ActiveManagerAccess;
+import shawarma.business.promo.domain.PlacePromoCode;
 import shawarma.business.promo.persistence.PromoManagementRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.pagination.TimeIdCursor;
 import shawarma.shared.promo.DiscountType;
 import shawarma.shared.promo.PromoCode;
 
@@ -26,6 +29,22 @@ public class PromoManagementService {
     private final ActiveManagerAccess managers;
     private final PromoManagementRepository promos;
     private final Clock clock;
+
+    @Transactional(readOnly = true)
+    public Page list(long placeId, int limit, String cursor) {
+        managers.check(placeId);
+        if (limit < 1 || limit > 100) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "limit должен быть от 1 до 100");
+        }
+
+        var before = TimeIdCursor.parse(cursor, "Некорректный курсор промокодов");
+        var rows = promos.findPage(placeId, before.createdAt(), before.id(), limit + 1);
+        if (rows.size() <= limit) {
+            return new Page(rows, null);
+        }
+        var last = rows.get(limit - 1);
+        return new Page(rows.subList(0, limit), last.createdAt() + "/" + last.id());
+    }
 
     public CreatedPromo create(
             long placeId,
@@ -67,4 +86,10 @@ public class PromoManagementService {
     }
 
     public record CreatedPromo(long id, String code) {}
+
+    public record Page(List<PlacePromoCode> items, String nextCursor) {
+        public Page {
+            items = List.copyOf(items);
+        }
+    }
 }
