@@ -6,6 +6,7 @@ import { useSessionStore } from '@/modules/auth/session'
 import { api, errorMessage, type Place } from '@/shared/api'
 import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
+import CatalogPhoto from './CatalogPhoto.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import { useFavorites } from './favorites'
 
@@ -57,7 +58,7 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
       <div v-else ref="grid" class="place-grid">
         <article v-for="place in placesQuery.data.value" :key="place.id" class="surface place-card">
           <div class="place-card__top">
-            <span class="place-card__symbol"><Store :size="28" aria-hidden="true" /></span>
+            <span class="place-card__symbol"><CatalogPhoto :photo="place.photo"><Store :size="28" aria-hidden="true" /></CatalogPhoto></span>
             <div class="place-card__actions">
               <StatusBadge :status="place.status" />
               <FavoriteButton :name="place.name" :authenticated="session.isAuthenticated" :selected="favorites.selected(place.id)" :locked="favorites.locked.value" :saving="favorites.savingId.value === place.id" @toggle="toggleFavorite(place, $event)" />

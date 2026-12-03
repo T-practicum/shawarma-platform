@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import CatalogPhoto from './CatalogPhoto.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { ArrowLeft, ShoppingBag, Check, LoaderCircle, CircleAlert, Plus, X } from '@lucide/vue'
@@ -54,8 +55,6 @@ const money = (value: number) => new Intl.NumberFormat('ru-RU', { style: 'curren
 const { commands, blocked, dialogOpen, saving, error, addedItemId, oldPlaceName, requestAdd, replaceCart } = useSelectionActions()
 const disabled = computed(() => !item.value?.is_available || invalidOptions.value || !totalValid.value || saving.value || commands.busy || blocked.value)
 const buttonLabel = computed(() => saving.value ? 'Добавляем…' : `${addedItemId.value === itemId.value ? 'Добавить ещё' : 'Добавить'} · ${money(totalCents.value / 100)}`)
-const art = computed(() => `/images/menu/${({ SHAWARMA: 'shawarma', DRINKS: 'drinks', SNACKS: 'snacks' } as Record<string,string>)[item.value?.category ?? ''] ?? 'fallback'}.svg`)
-function imageError(event: Event) { const target = event.target as HTMLImageElement; if (!target.src.endsWith('/fallback.svg')) target.src = '/images/menu/fallback.svg' }
 function add() { if (item.value && placeId.value !== null) void requestAdd(placeId.value,item.value,selected.value,quantity.value) }
 async function refresh() { await Promise.all([placeQuery.refetch(), menuQuery.refetch()]) }
 function leaveItem() { void router.push(menuPath.value) }
@@ -80,7 +79,7 @@ function backdrop(event: MouseEvent) {
       <div v-if="blocked" class="notice notice--warning" role="status"><p>Сначала уточните результат предыдущего действия. <RouterLink to="/cart" class="text-link">Проверить корзину</RouterLink></p></div>
       <div v-if="addedItemId === itemId" class="notice notice--success" role="status"><Check :size="20" aria-hidden="true" /><div class="notice__copy"><p>Блюдо добавлено в корзину</p><RouterLink to="/cart" class="text-link">Проверить заказ</RouterLink></div></div>
       <div class="item-layout">
-        <section class="surface item-overview"><div class="item-overview__art"><img :src="art" alt="" width="260" height="230" @error="imageError" /></div><div class="item-overview__copy"><span class="eyebrow">{{ placeQuery.data.value?.name }}</span><h1>{{ item.name }}</h1><p v-if="item.description" class="muted">{{ item.description }}</p><span class="money item-overview__price">{{ money(item.base_price) }}</span><p v-if="!item.is_available" class="notice notice--warning">Блюдо закончилось. Выберите другое в меню.</p><StatusBadge v-if="placeQuery.data.value" :status="placeQuery.data.value.status" /></div></section>
+        <section class="surface item-overview"><div class="item-overview__art"><CatalogPhoto :photo="item.photo" :category="item.category" eager /></div><div class="item-overview__copy"><span class="eyebrow">{{ placeQuery.data.value?.name }}</span><h1>{{ item.name }}</h1><p v-if="item.description" class="muted">{{ item.description }}</p><span class="money item-overview__price">{{ money(item.base_price) }}</span><p v-if="!item.is_available" class="notice notice--warning">Блюдо закончилось. Выберите другое в меню.</p><StatusBadge v-if="placeQuery.data.value" :status="placeQuery.data.value.status" /></div></section>
         <section class="surface item-options" aria-label="Настройка блюда">
           <fieldset v-if="addons.length" class="option-group"><legend>Добавить</legend><p class="option-group__hint">Можно выбрать несколько добавок</p><label v-for="modifier in addons" :key="modifier.id" class="option-row" :class="{ 'option-row--disabled': !modifier.is_available }"><input v-model="selected" type="checkbox" :value="modifier.id" :disabled="(!modifier.is_available && !selected.includes(modifier.id)) || saving || commands.busy" /><span class="option-row__copy"><span>{{ modifier.name }}</span><span v-if="!modifier.is_available" class="small">Закончилось{{ selected.includes(modifier.id) ? ' — уберите из выбора' : '' }}</span></span><span class="option-row__price money">+{{ money(modifier.price) }}</span></label></fieldset>
           <fieldset v-if="exclusions.length" class="option-group"><legend>Убрать</legend><p class="option-group__hint">Без доплаты</p><label v-for="modifier in exclusions" :key="modifier.id" class="option-row" :class="{ 'option-row--disabled': !modifier.is_available }"><input v-model="selected" type="checkbox" :value="modifier.id" :disabled="(!modifier.is_available && !selected.includes(modifier.id)) || saving || commands.busy" /><span class="option-row__copy"><span>{{ modifier.name }}</span><span v-if="!modifier.is_available" class="small">Сейчас недоступно</span></span><span class="option-row__price money">0 ₽</span></label></fieldset>

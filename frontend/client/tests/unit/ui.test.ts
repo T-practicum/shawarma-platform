@@ -19,7 +19,7 @@ import { reloadError, requestSafeReload, updateAvailable } from '@/app/update'
 import { markerKey } from '@/modules/checkout/marker'
 
 const emptyCart: Cart = { cart_id: null, place_id: null, items: [], total_amount: 0, updated_at: null }
-const dish: MenuItem = { id: 12, name: 'Классическая', description: 'Курица и овощи', category: 'SHAWARMA', base_price: 270, is_available: true, modifiers: [{ id: 102, name: 'Сыр', type: 'ADDON', price: 30, is_available: true }] }
+const dish: MenuItem = { id: 12, name: 'Классическая', description: 'Курица и овощи', category: 'SHAWARMA', base_price: 270, is_available: true, photo: null, modifiers: [{ id: 102, name: 'Сыр', type: 'ADDON', price: 30, is_available: true }] }
 function token() {
   return { access_token: `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ user_id: 7, name: 'Иван', role: 'ROLE_CUSTOMER', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.signature`, token_type: 'Bearer' as const, expires_in: 3600 }
 }
@@ -74,7 +74,7 @@ describe('выбор блюда и вход', () => {
     session.login(token())
     const { actions, commands } = await selection()
     vi.spyOn(api, 'getCart').mockResolvedValue({ cart_id: 9, place_id: 2, updated_at: '2026-11-18T10:00:00Z', total_amount: 270, items: [{ item_id: 90, menu_item_id: 12, dish_name: 'Классическая', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 270 }] })
-    vi.spyOn(api, 'getPlace').mockResolvedValue({ id: 2, name: 'Вторая точка', address: 'Улица, 2', status: 'OPEN', opening_time: '09:00', closing_time: '23:00' })
+    vi.spyOn(api, 'getPlace').mockResolvedValue({ id: 2, name: 'Вторая точка', address: 'Улица, 2', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null })
     const clear = vi.spyOn(commands, 'clear').mockResolvedValue()
     const add = vi.spyOn(commands, 'add').mockRejectedValue(new ApiError('Блюдо недоступно', { kind: 'http', status: 409, code: 'ITEM_UNAVAILABLE' }))
     await actions.requestAdd(1, dish, [102], 1)
@@ -90,7 +90,7 @@ describe('выбор блюда и вход', () => {
 describe('добавление из истории заказов', () => {
   const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
   const previousOrder: Order = {
-    order_id: 105, place_id: 1, status: 'COMPLETED', order_type: 'PICKUP', customer_name: 'Иван', total_amount: 1280, created_at: '2026-11-18T12:00:00Z',
+    order_id: 105, place_id: 1, status: 'COMPLETED', order_type: 'PICKUP', customer_name: 'Иван', subtotal_amount: 1280, discount_amount: 0, total_amount: 1280, created_at: '2026-11-18T12:00:00Z',
     items: [
       { dish_name: 'Шаурма классическая', base_price: 270, quantity: 2, subtotal: 600, modifiers_snapshot: [{ type: 'ADDON', name: 'Халапеньо', price: 30 }, { type: 'EXCLUSION', name: 'Лук', price: 0 }] },
       { dish_name: 'Чёрный чай', base_price: 70, quantity: 2, subtotal: 140, modifiers_snapshot: null },

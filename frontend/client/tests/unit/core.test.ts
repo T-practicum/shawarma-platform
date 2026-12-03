@@ -15,7 +15,7 @@ import { FixtureBackend } from '../../src/mocks/model'
 
 const body = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const cart: Cart = { cart_id: 1, place_id: 1, items: [{ item_id: 1, menu_item_id: 1, dish_name: 'Классическая', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 270 }], total_amount: 270, updated_at: '2026-11-18T12:00:00Z' }
-const order: Order = { order_id: 105, place_id: 1, status: 'COOKING', order_type: 'PICKUP', customer_name: 'Иван', total_amount: 270, created_at: '2026-11-18T12:00:00Z', items: [{ dish_name: 'Классическая', quantity: 1, base_price: 270, subtotal: 270, modifiers_snapshot: [] }] }
+const order: Order = { order_id: 105, place_id: 1, status: 'COOKING', order_type: 'PICKUP', customer_name: 'Иван', subtotal_amount: 270, discount_amount: 0, total_amount: 270, created_at: '2026-11-18T12:00:00Z', items: [{ dish_name: 'Классическая', quantity: 1, base_price: 270, subtotal: 270, modifiers_snapshot: [] }] }
 const place = { id: 1, name: 'На кампусе', address: 'Улица, 1', status: 'OPEN', opening_time: '09:00', closing_time: '23:00' }
 function token(id = 7, role = 'ROLE_CUSTOMER', expires = Math.floor(Date.now() / 1000) + 3600) {
   return `header.${Buffer.from(JSON.stringify({ user_id: id, name: 'Иван', role, exp: expires })).toString('base64url')}.signature`
@@ -50,6 +50,14 @@ describe('money and JSON boundaries', () => {
     expect(orderSchema.parse(order).status).toBe('COOKING')
     expect(orderSchema.safeParse({ ...order, status: 'CANCELLED' }).success).toBe(false)
     expect(orderSchema.safeParse({ ...order, items: [{ ...order.items[0]!, base_price: 250 }] }).success).toBe(false)
+  })
+  it('preserves legacy totals and requires discount amounts to match the order snapshot', () => {
+    const legacy = { ...order, subtotal_amount: undefined, discount_amount: undefined }
+    expect(orderSchema.parse(legacy)).toMatchObject({ subtotal_amount: 270, discount_amount: 0, total_amount: 270 })
+    expect(orderSchema.safeParse({ ...order, discount_amount: undefined }).success).toBe(false)
+    expect(orderSchema.safeParse({ ...order, subtotal_amount: 300, discount_amount: 30 }).success).toBe(false)
+    expect(orderSchema.safeParse({ ...order, discount_amount: 30 }).success).toBe(false)
+    expect(orderSchema.parse({ ...order, discount_amount: 270, total_amount: 0 }).total_amount).toBe(0)
   })
   it('keeps an empty CreateOrderRequest optional after type generation', () => {
     const request: components['schemas']['CreateOrderRequest'] = {}

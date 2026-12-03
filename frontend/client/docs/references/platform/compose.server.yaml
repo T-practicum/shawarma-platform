@@ -1,50 +1,255 @@
+name: shawarma-platform
+
+# Оба режима используют один Caddyfile и хранят состояние в тех же томах.
+x-caddy: &caddy
+  # Конфиг входит в образ: его изменение приведёт к обновлению контейнера в CD.
+  build: ./infra/proxy
+  restart: unless-stopped
+  volumes:
+    - caddy_data:/data
+    - caddy_config:/config
+
 services:
-  app:
+  db:
+    image: postgres:17-alpine
+    # обновляем в пределах версии
+    pull_policy: always
+    # Docker перезапустит завершившийся процесс, но сохранит ручную остановку.
+    restart: unless-stopped
     environment:
+      POSTGRES_DB: ${DB_NAME:-shawarma}
+      POSTGRES_USER: ${DB_USER:-shawarma}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  photo-storage:
+    image: chrislusf/seaweedfs:4.56
+    profiles: ["${MEDIA_S3_COMPOSE_PROFILE:-media}"]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/seaweedfs/start-photos.sh"]
+    environment:
+      MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-shawarma-photos}
+      MEDIA_S3_ACCESS_KEY: ${MEDIA_S3_ACCESS_KEY:-}
+      MEDIA_S3_SECRET_KEY: ${MEDIA_S3_SECRET_KEY:-}
+    ports:
+      # Нужен Spring на хосте при make backend и make dev.
+      - "127.0.0.1:${MEDIA_S3_PORT:-8333}:8333"
+    networks: [photo_storage]
+    volumes:
+      - photo_storage_data:/data
+      - ./infra/storage/start-photos.sh:/etc/seaweedfs/start-photos.sh:ro
+    tmpfs:
+      - /run/photo-storage:mode=0700
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  app:
+    build: .
+    # Docker перезапустит завершившийся процесс, но сохранит ручную остановку.
+    restart: unless-stopped
+    environment:
+      # db — имя сервиса во внутренней сети; localhost указывал бы на сам app.
+      DB_HOST: db
       # Spring строит внешние ссылки Swagger с HTTPS и портом из заголовков Caddy.
       SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-shawarma}
+      DB_USER: ${DB_USER:-shawarma}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-}
+      MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-shawarma-photos}
+      MEDIA_S3_REGION: ${MEDIA_S3_REGION:-us-east-1}
+      MEDIA_S3_ACCESS_KEY: ${MEDIA_S3_ACCESS_KEY:-}
+      MEDIA_S3_SECRET_KEY: ${MEDIA_S3_SECRET_KEY:-}
+      MEDIA_CLEANUP_ENABLED: ${MEDIA_CLEANUP_ENABLED:-true}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    networks: [default, photo_storage]
+    # При запуске ждём готовности PostgreSQL, а не только старта её процесса.
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # curl завершится с ошибкой при HTTP 503 или ожидании ответа дольше 3 секунд.
+      test: ["CMD", "curl", "--fail", "--max-time", "3", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+
+  admin:
+    # Собираем админку из того же коммита, что и бэкенд.
+    build: ./frontend/admin
+    restart: unless-stopped
+
+  client:
+    build: ./frontend/client
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: app:8080
+    depends_on:
+      app:
+        condition: service_healthy
 
   caddy:
-    # Конфиг входит в образ: его изменение приведёт к обновлению контейнера в CD.
-    build: ./infra/proxy
-    restart: unless-stopped
+    <<: *caddy
+    profiles: [server]
     ports:
-      # HTTP нужен для ACME; HTTPS стенда занят другим сервисом, поэтому Caddy слушает 8443 !!!!
+      # HTTP нужен для ACME; HTTPS доступен на стандартном порту 443.
       - "80:80"
-      - "8443:8443"
+      - "443:443"
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
       # Понадобится после включения закомментированного блока Grafana.
       GRAFANA_DOMAIN: ${GRAFANA_DOMAIN:-grafana-shawarma.mooo.com}
+
+  caddy-local:
+    <<: *caddy
+    profiles: [local]
+    ports:
+      - "127.0.0.1:8088:8088"
+      - "127.0.0.1:8089:8089"
+    environment:
+      SITE_DOMAIN: 127.0.0.1
+      ACME_EMAIL: local@example.invalid
+      SITE_SCHEME: http
+      SITE_PORT: "8088"
+      GRAFANA_SCHEME: http
+      GRAFANA_DOMAIN: 127.0.0.1
+      GRAFANA_PORT: "8089"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8088/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: db:5432/${DB_NAME:-shawarma}?sslmode=disable
+      DATA_SOURCE_USER: ${DB_USER:-shawarma}
+      DATA_SOURCE_PASS: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      # Исключаем служебные ФС хоста из метрик диска; $$ в Compose экранирует символ $ в регулярке.
+      # Пример: /proc и /sys игнорируются, а корневой диск / остаётся в метриках.
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
     volumes:
-      # Сертификаты и ACME-аккаунт должны переживать обновления контейнера.
-      - caddy_data:/data
-      - caddy_config:/config
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
 
-  # Включить после подготовки образа админки со сборкой Vite base=/admin/.
-  # Образ должен отдавать dist из / и возвращать index.html для SPA-маршрутов.
-  # admin:
-  #   image: ${ADMIN_IMAGE:?Set ADMIN_IMAGE}
-  #   restart: unless-stopped
+  cadvisor:
+    # ${VAR:-default} берёт переменную из env, а если её нет — подставляет значение после «:-».
+    # Пример для rootless Docker: DOCKER_SOCK=/run/user/1001/docker.sock
+    # по умолчанию путь к rootful Docker socket
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    restart: unless-stopped
+    command:
+      - --docker_only=true
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
+      - ${DOCKER_DATA_DIR:-/var/lib/docker}:/var/lib/docker:ro
 
-  # Включить вместе с маршрутом Grafana в Caddyfile и томом ниже.
-  # grafana:
-  #   image: ${GRAFANA_IMAGE:?Set GRAFANA_IMAGE}
-  #   restart: unless-stopped
-  #   environment:
-  #     GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}:8443/
-  #     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
-  #     GF_USERS_ALLOW_SIGN_UP: "false"
-  #   volumes:
-  #     - grafana_data:/var/lib/grafana
+  alertmanager:
+    build: ./infra/alertmanager
+    restart: unless-stopped
+    environment:
+      GRAFANA_IRM_WEBHOOK_URL: ${GRAFANA_IRM_WEBHOOK_URL:-}
+      DMS_WEBHOOK_URL: ${DMS_WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - alertmanager_data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
 
-  # Включить после появления образа клиентского сайта, слушающего порт 80.
-  # client:
-  #   image: ${CLIENT_IMAGE:?Set CLIENT_IMAGE}
-  #   restart: unless-stopped
+  prometheus:
+    build: ./infra/prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus_data:/prometheus
+    depends_on:
+      alertmanager:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  grafana:
+    build: ./infra/grafana
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://grafana-shawarma.mooo.com/}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      # ${VAR:?текст} останавливает запуск Compose с ошибкой, если переменная не задана или пустая.
+      # Пример: без GRAFANA_PASSWORD в production.env деплой сразу выведет «Set GRAFANA_PASSWORD».
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_LOCAL_PORT:-3000}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
 
 volumes:
+  postgres_data:
+  photo_storage_data:
   caddy_data:
   caddy_config:
-  # grafana_data:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:
+
+networks:
+  photo_storage:
