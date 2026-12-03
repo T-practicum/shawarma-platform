@@ -89,8 +89,16 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - name: Run Java tests & Liquibase migrations
-        run: ./gradlew --no-daemon check
+      - name: Run Java tests, Liquibase migrations and static analysis
+        run: ./gradlew --no-daemon --continue check
+
+      - name: Check Java formatting (advisory)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p build/reports/spotless
+          ./gradlew --no-daemon spotlessCheck 2>&1 | tee build/reports/spotless/check.log
 
       # =========== Этап 2: runtime-образ и отказоустойчивость ===========
       # Проверяем собранный Docker-образ приложения, схему БД, health и восстановление после сбоя БД.
@@ -98,7 +106,7 @@ jobs:
         run: python3 infra/ci/checks.py --runtime-only
 
       # ========= Финальный этап: диагностика =========
-      - name: Save test reports and runtime logs
+      - name: Save test and analysis reports and runtime logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -106,6 +114,9 @@ jobs:
           path: |
             build/test-results/test/
             build/reports/tests/test/
+            build/reports/pmd/
+            build/reports/spotbugs/
+            build/reports/spotless/
             build/ci/
           if-no-files-found: warn
           retention-days: 7

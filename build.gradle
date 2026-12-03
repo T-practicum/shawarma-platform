@@ -1,7 +1,10 @@
 plugins {
 	id 'java'
+	id 'pmd'
 	id 'org.springframework.boot' version '4.1.1'
 	id 'io.spring.dependency-management' version '1.1.7'
+	id 'com.diffplug.spotless' version '8.12.0'
+	id 'com.github.spotbugs' version '6.5.15'
 }
 
 group = 'ru.practicum'
@@ -17,7 +20,40 @@ repositories {
 	mavenCentral()
 }
 
+spotless {
+	enforceCheck = false
+	lineEndings = com.diffplug.spotless.LineEnding.UNIX
+
+	java {
+		target 'src/main/java/**/*.java', 'src/test/java/**/*.java'
+		palantirJavaFormat('2.103.0')
+		removeUnusedImports()
+		trimTrailingWhitespace()
+		endWithNewline()
+	}
+}
+
+pmd {
+	toolVersion = '7.30.0'
+	ruleSets = []
+	ruleSetFiles = files('config/pmd/ruleset.xml')
+	consoleOutput = true
+	ignoreFailures = true
+}
+
+def pmdJrt = javaToolchains.launcherFor(java.toolchain).map {
+	it.metadata.installationPath.file('lib/jrt-fs.jar')
+}
+
+spotbugs {
+	toolVersion = '4.10.5'
+	excludeFilter = layout.projectDirectory.file('config/spotbugs/exclude.xml')
+	ignoreFailures = true
+}
+
 dependencies {
+	pmdAux files(pmdJrt)
+
 	compileOnly 'org.projectlombok:lombok'
 	annotationProcessor 'org.projectlombok:lombok'
 	testCompileOnly 'org.projectlombok:lombok'
@@ -48,6 +84,29 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	inputs.file(layout.projectDirectory.file('lombok.config'))
+			.withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+tasks.withType(Pmd).configureEach {
+	reports {
+		html.required = true
+		xml.required = true
+	}
+}
+
+tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {
+	reports {
+		create('html') {
+			required = true
+		}
+		create('xml') {
+			required = true
+		}
+	}
 }
 
 tasks.named('processResources') {

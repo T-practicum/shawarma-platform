@@ -8,7 +8,7 @@ LOCAL_ENV = SITE_DOMAIN=127.0.0.1 ACME_EMAIL=local@example.invalid GRAFANA_ROOT_
 COMPOSE = $(LOCAL_ENV) docker compose --project-directory "$(PROJECT_DIR)" --env-file "$(PROJECT_DIR).env" -f "$(PROJECT_DIR)compose.server.yaml" --profile local
 export APP
 
-.PHONY: help init backend up frontend dev down logs status build image check test run ci
+.PHONY: help init backend up frontend dev down logs status build image check test lint format run ci
 
 help:
 	@printf '%s\n' \
@@ -27,6 +27,8 @@ help:
 		'image     Собрать Docker-образ Java-приложения' \
 		'check     Проверить конфигурацию локального Compose' \
 		'test      Запустить Java-тесты' \
+		'lint      Проверить форматирование и запустить статический анализ Java' \
+		'format    Применить форматирование Java через Spotless' \
 		'ci        Выполнить локальные проверки CI' \
 		'status    Показать состояние контейнеров' \
 		'logs      Показать последние логи контейнеров'
@@ -66,6 +68,12 @@ check:
 
 test:
 	cd "$(PROJECT_DIR)" && ./gradlew test
+
+lint:
+	cd "$(PROJECT_DIR)" && ./gradlew --continue spotlessCheck pmdMain pmdTest spotbugsMain spotbugsTest
+
+format:
+	cd "$(PROJECT_DIR)" && ./gradlew spotlessApply
 
 run:
 	cd "$(PROJECT_DIR)" && ./gradlew bootRun

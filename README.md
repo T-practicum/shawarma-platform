@@ -118,7 +118,13 @@ make init
 | `make build` | Запускает сборку Gradle с проверками (нужны JDK 25 и Docker). |
 | `make run` | Вызывает `./gradlew bootRun` напрямую (требует уже настроенного PostgreSQL). |
 | `make test` | Запускает Java-тесты с Testcontainers (нужны JDK 25 и Docker). |
+| `make lint` | Проверяет формат Java через Spotless и запускает PMD и SpotBugs для основного кода и тестов. |
+| `make format` | Применяет форматирование Java через Spotless. |
 | `make ci` | Проверяет миграции, Java, схему, health и восстановление после отказа БД в изолированном стенде (нужны JDK 25 и Docker). |
+
+В PowerShell анализ можно запустить командой `.\gradlew.bat --continue spotlessCheck pmdMain pmdTest spotbugsMain spotbugsTest`.
+PMD и SpotBugs сохраняют HTML и XML в `build/reports/pmd/` и `build/reports/spotbugs/`.
+В CI проверки кода пока работают в информационном режиме. Отчёты и лог Spotless доступны в артефакте `ci-reports`.
 
 Подробное описание проверок — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
 

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Shawarma Java"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+    <description>Правила анализа основного и тестового Java-кода.</description>
+
+    <rule ref="category/java/bestpractices.xml">
+        <!-- Проект использует JUnit Jupiter, эта проверка предлагает синтаксис JUnit 4. -->
+        <exclude name="JUnitUseExpected"/>
+        <!-- В интеграционных тестах несколько связанных утверждений проверяют один сценарий. -->
+        <exclude name="UnitTestAssertionsShouldIncludeMessage"/>
+        <exclude name="UnitTestContainsTooManyAsserts"/>
+        <exclude name="UnitTestShouldIncludeAssert"/>
+    </rule>
+    <rule ref="category/java/errorprone.xml">
+        <!-- DoNotHardCodeSDCard проверяет Android-код и падает на тестовых невалидных суррогатах Unicode. -->
+        <exclude name="DoNotHardCodeSDCard"/>
+    </rule>
+
+    <rule ref="category/java/codestyle.xml/ClassNamingConventions"/>
+    <rule ref="category/java/codestyle.xml/FieldNamingConventions"/>
+    <rule ref="category/java/codestyle.xml/MethodNamingConventions"/>
+    <rule ref="category/java/codestyle.xml/UnnecessaryBoxing"/>
+    <rule ref="category/java/codestyle.xml/UnnecessaryCast"/>
+    <rule ref="category/java/codestyle.xml/UnnecessaryModifier"/>
+    <rule ref="category/java/codestyle.xml/UnnecessarySemicolon"/>
+</ruleset>
