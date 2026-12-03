@@ -38,7 +38,7 @@ class PlaceQueryIntegrationTest {
 		mvc.perform(get("/api/v1/business/places/{id}", id)).andExpect(status().isOk())
 				.andExpect(content().json("""
 						{"id":%d,"name":"Закрытая точка","address":"Адрес","status":"CLOSED",
-						 "paused_until":null,"opening_time":"10:00","closing_time":"22:00"}
+						 "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null}
 						""".formatted(id), JsonCompareMode.STRICT));
 	}
 

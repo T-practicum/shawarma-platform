@@ -6,6 +6,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import shawarma.business.media.application.PhotoCleanupService;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.security.JwtTokenIssuer;
@@ -39,8 +44,11 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -56,6 +64,7 @@ class PhotoManagementIntegrationTest {
     @Autowired private JdbcClient jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private JwtTokenIssuer tokens;
+    @Autowired private PhotoCleanupService cleanup;
     @MockitoBean private PhotoObjectStorage storage;
 
     private long place;
@@ -151,6 +160,18 @@ class PhotoManagementIntegrationTest {
     }
 
     @Test
+    void storageReadErrorHasNoPhotoEtag() throws Exception {
+        UUID id = photoId(upload(placePath(), manager, jpeg()));
+        when(storage.open("photos/" + id))
+                .thenThrow(new ApiException(ErrorCode.PHOTO_STORAGE_UNAVAILABLE, "S3 недоступен"));
+
+        mvc.perform(get("/api/v1/media/{id}", id))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("PHOTO_STORAGE_UNAVAILABLE"))
+                .andExpect(header().doesNotExist("ETag"));
+    }
+
+    @Test
     void doesNotPublishWhenTheManagerIsDisabledDuringTheUpload() throws Exception {
         doAnswer(invocation -> {
             jdbc.sql("UPDATE employees SET is_active = false WHERE id = :id").param("id", manager.id()).update();
@@ -161,6 +182,104 @@ class PhotoManagementIntegrationTest {
         assertThat(jdbc.sql("SELECT photo_id IS NULL FROM places WHERE id = :id").param("id", place)
                 .query(Boolean.class).single()).isTrue();
         assertThat(pendingAssets()).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentUploadsPublishInCommitOrder() throws Exception {
+        var firstWriting = new CountDownLatch(1);
+        var releaseFirst = new CountDownLatch(1);
+        var writes = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (writes.incrementAndGet() == 1) {
+                firstWriting.countDown();
+                assertThat(releaseFirst.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+            return null;
+        }).when(storage).put(anyString(), any(), anyString());
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var first = executor.submit(() -> photoId(upload(placePath(), manager, jpeg())));
+            UUID second;
+            try {
+                assertThat(firstWriting.await(10, TimeUnit.SECONDS)).isTrue();
+                second = photoId(upload(placePath(), manager, jpeg()));
+                assertThat(currentPlacePhoto()).isEqualTo(second);
+            } finally {
+                releaseFirst.countDown();
+            }
+            UUID firstId = first.get(10, TimeUnit.SECONDS);
+            assertThat(currentPlacePhoto()).isEqualTo(firstId);
+            assertThat(assetState(firstId)).isEqualTo("READY");
+            assertThat(assetState(second)).isEqualTo("DELETE_PENDING");
+        }
+    }
+
+    @Test
+    void cleanupPreventsLatePublicationAndWaitsBeforeDeletingTheObject() throws Exception {
+        UUID original = photoId(upload(placePath(), manager, jpeg()));
+        when(storage.isConfigured()).thenReturn(true);
+        var writing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            writing.countDown();
+            assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+            return null;
+        }).when(storage).put(anyString(), any(), anyString());
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var request = executor.submit(() -> upload(placePath(), manager, jpeg()).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PHOTO_UPLOAD_EXPIRED")));
+            try {
+                assertThat(writing.await(10, TimeUnit.SECONDS)).isTrue();
+                jdbc.sql("""
+                        UPDATE media_assets SET updated_at = updated_at - INTERVAL '2 hours'
+                        WHERE place_id = :place AND status = 'PENDING'
+                        """).param("place", place).update();
+                cleanup.cleanBatch();
+                assertThat(pendingAssets()).isZero();
+                verify(storage, never()).delete(anyString());
+            } finally {
+                release.countDown();
+            }
+            request.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(currentPlacePhoto()).isEqualTo(original);
+    }
+
+    @Test
+    void cleanupRetriesFailedDeletionAfterGraceAndProcessesTheRestOfTheBatch() throws Exception {
+        UUID first = photoId(upload(placePath(), manager, jpeg()));
+        UUID second = photoId(upload(placePath(), manager, jpeg()));
+        UUID ready = photoId(upload(placePath(), manager, jpeg()));
+        when(storage.isConfigured()).thenReturn(true);
+        String key = "photos/" + first;
+        doThrow(new ApiException(ErrorCode.PHOTO_STORAGE_UNAVAILABLE, "S3 недоступен")).doNothing()
+                .when(storage).delete(key);
+
+        ageRetiredPhotos();
+        cleanup.cleanBatch();
+        cleanup.cleanBatch();
+        verify(storage).delete(key);
+        verify(storage).delete("photos/" + second);
+        assertThat(assetState(first)).isEqualTo("DELETE_PENDING");
+        assertThat(assetExists(second)).isFalse();
+
+        ageRetiredPhotos();
+        cleanup.cleanBatch();
+        assertThat(assetExists(first)).isFalse();
+        assertThat(currentPlacePhoto()).isEqualTo(ready);
+    }
+
+    private void ageRetiredPhotos() {
+        jdbc.sql("""
+                UPDATE media_assets SET updated_at = updated_at - INTERVAL '10 minutes'
+                WHERE place_id = :place AND status = 'DELETE_PENDING'
+                """).param("place", place).update();
+    }
+
+    private boolean assetExists(UUID id) {
+        return jdbc.sql("SELECT EXISTS (SELECT FROM media_assets WHERE id = :id)").param("id", id)
+                .query(Boolean.class).single();
     }
 
     private ResultActions upload(String path, Actor actor, byte[] bytes) throws Exception {

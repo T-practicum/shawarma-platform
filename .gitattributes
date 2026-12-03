@@ -1,3 +1,4 @@
 /gradlew text eol=lf
+/infra/storage/start-photos.sh text eol=lf
 *.bat text eol=crlf
 *.jar binary

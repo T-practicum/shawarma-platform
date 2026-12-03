@@ -92,7 +92,7 @@ class MenuQueryIntegrationTest {
 				  {
 				    "id": %d, "place_id": %d, "name": "Шаурма классическая", "description": "Курица и овощи",
 				    "base_price": 250.00, "category": "SHAWARMA", "is_available": true, "is_archived": false,
-				    "cooking_time": 10, "modifiers": [
+				    "cooking_time": 10, "photo": null, "modifiers": [
 				      {"id": %d, "name": "Соус", "price": 0.10, "type": "ADDON", "is_available": true},
 				      {"id": %d, "name": "Без лука", "price": 0.00, "type": "EXCLUSION", "is_available": true},
 				      {"id": %d, "name": "Сыр", "price": 30.00, "type": "ADDON", "is_available": false}
@@ -101,12 +101,12 @@ class MenuQueryIntegrationTest {
 				  {
 				    "id": %d, "place_id": %d, "name": "Морс", "description": "Ягодный напиток",
 				    "base_price": 80.00, "category": "DRINKS", "is_available": false, "is_archived": false,
-				    "cooking_time": 1, "modifiers": []
+				    "cooking_time": 1, "photo": null, "modifiers": []
 				  },
 				  {
 				    "id": %d, "place_id": %d, "name": "Старая закуска", "description": null,
 				    "base_price": 99999999.99, "category": "SNACKS", "is_available": true, "is_archived": true,
-				    "cooking_time": 5, "modifiers": [
+				    "cooking_time": 5, "photo": null, "modifiers": [
 				      {"id": %d, "name": "Соус к закуске", "price": 1.25, "type": "ADDON", "is_available": true}
 				    ]
 				  }

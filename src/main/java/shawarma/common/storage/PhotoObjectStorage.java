@@ -1,5 +1,6 @@
 package shawarma.common.storage;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 
@@ -17,6 +18,7 @@ import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 @Slf4j
 @Component
@@ -34,8 +36,12 @@ public class PhotoObjectStorage {
         this.client = createClient(endpoint, bucket, region, accessKey, secretKey);
     }
 
+    public boolean isConfigured() {
+        return client != null;
+    }
+
     public void requireConfigured() {
-        if (client == null) {
+        if (!isConfigured()) {
             throw unavailable();
         }
     }
@@ -47,6 +53,31 @@ public class PhotoObjectStorage {
                     RequestBody.fromBytes(bytes));
         } catch (SdkException exception) {
             log.warn("Запись фото в S3 завершилась ошибкой ({})", exception.getClass().getSimpleName());
+            throw unavailable();
+        }
+    }
+
+    public InputStream open(String objectKey) {
+        requireConfigured();
+        try {
+            return client.getObject(request -> request.bucket(bucket).key(objectKey));
+        } catch (NoSuchKeyException exception) {
+            log.warn("Файл опубликованного фото отсутствует в S3: {}", objectKey);
+            throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Фото не найдено");
+        } catch (SdkException exception) {
+            log.warn("Чтение фото из S3 завершилось ошибкой ({})", exception.getClass().getSimpleName());
+            throw unavailable();
+        }
+    }
+
+    public void delete(String objectKey) {
+        requireConfigured();
+        try {
+            client.deleteObject(request -> request.bucket(bucket).key(objectKey));
+        } catch (NoSuchKeyException ignored) {
+            // Объект мог быть удалён при предыдущей попытке.
+        } catch (SdkException exception) {
+            log.warn("Удаление фото из S3 завершилось ошибкой ({})", exception.getClass().getSimpleName());
             throw unavailable();
         }
     }

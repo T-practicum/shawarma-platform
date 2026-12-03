@@ -11,6 +11,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import shawarma.shared.media.PhotoView;
 
 /** проверка JWT и доступ к маршрутам */
 @Configuration(proxyBeanMethods = false)
@@ -66,7 +67,8 @@ public class SecurityConfiguration {
 								"/actuator/prometheus",
 								"/api/v1/business/places",
 								"/api/v1/business/places/{placeId}",
-								"/api/v1/places/{placeId}/menu").permitAll()
+								"/api/v1/places/{placeId}/menu",
+								PhotoView.PATH + "/{id}").permitAll()
 
 						// профиль, кухня и стоп-лист - повар или менеджер
 						.requestMatchers(HttpMethod.GET,

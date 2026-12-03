@@ -61,9 +61,9 @@ class FavoriteIntegrationTest {
                 .andExpect(content().json("""
                         [
                           {"id":%d,"name":"Вторая точка","address":"Адрес","status":"OPEN",
-                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00"},
+                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null},
                           {"id":%d,"name":"Первая точка","address":"Адрес","status":"CLOSED",
-                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00"}
+                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null}
                         ]
                         """.formatted(second, first), JsonCompareMode.STRICT));
     }

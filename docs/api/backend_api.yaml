@@ -993,6 +993,8 @@ paths:
           $ref: '#/components/responses/PhotoForbidden'
         '404':
           $ref: '#/components/responses/PhotoNotFound'
+        '409':
+          $ref: '#/components/responses/PhotoUploadExpired'
         '413':
           $ref: '#/components/responses/PhotoTooLarge'
         '415':
@@ -1042,6 +1044,8 @@ paths:
           $ref: '#/components/responses/PhotoForbidden'
         '404':
           $ref: '#/components/responses/PhotoNotFound'
+        '409':
+          $ref: '#/components/responses/PhotoUploadExpired'
         '413':
           $ref: '#/components/responses/PhotoTooLarge'
         '415':
@@ -1506,6 +1510,12 @@ components:
         application/json:
           schema:
             $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    PhotoUploadExpired:
+      description: Время загрузки фотографии истекло.
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
     PhotoTooLarge:
       description: Размер файла или изображения превышает установленный лимит.
       content:
@@ -1933,8 +1943,10 @@ components:
       allOf:
         - $ref: '#/components/schemas/PlaceStatusResponse'
         - type: object
-          required: [name, opening_time, closing_time]
+          required: [name, opening_time, closing_time, photo]
           properties:
+            photo:
+              $ref: './_common.yaml#/components/schemas/Photo'
             name:
               type: string
               maxLength: 150
@@ -1992,9 +2004,13 @@ components:
     # ---------- Меню ----------
     MenuItem:
       type: object
-      description: Блюдо с модификаторами. Доступность и архивация независимы.
-      required: [id, place_id, name, base_price, category, is_available, is_archived, cooking_time, modifiers]
+      description: |
+        Блюдо с модификаторами. Доступность и архивация независимы.
+        Для архивного блюда `photo` равно `null`. При восстановлении снова выдаётся привязанная обложка.
+      required: [id, place_id, name, base_price, category, is_available, is_archived, cooking_time, modifiers, photo]
       properties:
+        photo:
+          $ref: './_common.yaml#/components/schemas/Photo'
         id:
           type: integer
           format: int64

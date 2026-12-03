@@ -3,6 +3,7 @@ package shawarma.business.media.persistence;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @RequiredArgsConstructor
 public class PhotoRepository {
+
+    private static final String UNREFERENCED = """
+            NOT EXISTS (SELECT 1 FROM places WHERE id = asset.place_id AND photo_id = asset.id)
+            AND NOT EXISTS (SELECT 1 FROM menu_items WHERE id = asset.menu_item_id AND photo_id = asset.id)
+            """;
 
     private final JdbcClient jdbc;
 
@@ -83,10 +89,52 @@ public class PhotoRepository {
         return jdbc.sql("""
                 UPDATE media_assets asset SET status = 'DELETE_PENDING', updated_at = :now
                 WHERE id = :id AND status IN ('PENDING', 'READY')
-                  AND NOT EXISTS (SELECT 1 FROM places WHERE id = asset.place_id AND photo_id = asset.id)
-                  AND NOT EXISTS (SELECT 1 FROM menu_items WHERE id = asset.menu_item_id AND photo_id = asset.id)
-                """).param("id", photoId).param("now", now.atOffset(ZoneOffset.UTC)).update() == 1;
+                  AND (%s)
+                """.formatted(UNREFERENCED))
+                .param("id", photoId).param("now", now.atOffset(ZoneOffset.UTC)).update() == 1;
+    }
+
+    public void expirePending(Instant cutoff, Instant now, int limit) {
+        jdbc.sql("""
+                WITH expired AS (
+                    SELECT asset.id FROM media_assets asset
+                    WHERE status = 'PENDING' AND updated_at <= :cutoff
+                      AND (%s)
+                    ORDER BY updated_at, id LIMIT :limit FOR NO KEY UPDATE OF asset SKIP LOCKED
+                )
+                UPDATE media_assets asset SET status = 'DELETE_PENDING', updated_at = :now
+                FROM expired WHERE asset.id = expired.id
+                """.formatted(UNREFERENCED))
+                .param("cutoff", cutoff.atOffset(ZoneOffset.UTC)).param("now", now.atOffset(ZoneOffset.UTC))
+                .param("limit", limit).update();
+    }
+
+    public List<DeletionCandidate> findDeletions(Instant cutoff, int limit) {
+        return jdbc.sql("""
+                SELECT id, object_key FROM media_assets asset
+                WHERE status = 'DELETE_PENDING' AND updated_at <= :cutoff AND (%s)
+                ORDER BY updated_at, id LIMIT :limit
+                """.formatted(UNREFERENCED))
+                .param("cutoff", cutoff.atOffset(ZoneOffset.UTC)).param("limit", limit)
+                .query((row, index) -> new DeletionCandidate(row.getObject("id", UUID.class), row.getString("object_key")))
+                .list();
+    }
+
+    public void deferDeletion(UUID id, Instant now) {
+        jdbc.sql("""
+                UPDATE media_assets SET updated_at = :now
+                WHERE id = :id AND status = 'DELETE_PENDING' AND updated_at < :now
+                """)
+                .param("id", id).param("now", now.atOffset(ZoneOffset.UTC)).update();
+    }
+
+    public void removeDeleted(UUID id) {
+        jdbc.sql("""
+                DELETE FROM media_assets asset WHERE id = :id AND status = 'DELETE_PENDING' AND (%s)
+                """.formatted(UNREFERENCED)).param("id", id).update();
     }
 
     public record Target(UUID photoId) {}
+
+    public record DeletionCandidate(UUID id, String objectKey) {}
 }

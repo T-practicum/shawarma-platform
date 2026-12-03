@@ -71,7 +71,7 @@ public class PhotoManagementService {
         var target = photos.lockTarget(placeId, itemId).orElseThrow(() -> targetNotFound(itemId));
         Instant now = clock.instant();
         if (!photos.markReady(photoId, placeId, itemId, now)) {
-            throw new IllegalStateException("Загрузка фото больше не ожидает привязки: " + photoId);
+            throw new ApiException(ErrorCode.PHOTO_UPLOAD_EXPIRED, "Срок загрузки фото истёк. Загрузите его снова.");
         }
         photos.setTargetPhoto(placeId, itemId, photoId);
         if (target.photoId() != null) {

@@ -7,12 +7,16 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import shawarma.business.media.persistence.MediaAssetEntity;
 import shawarma.shared.menu.MenuCategory;
 
 @Entity(name = "BusinessMenuItem")
@@ -50,6 +54,10 @@ public class MenuItemEntity {
 
 	@Column(name = "cooking_time", nullable = false)
 	private int cookingTime;
+
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "photo_id", insertable = false, updatable = false)
+	private MediaAssetEntity photo;
 
 	public MenuItemEntity(long placeId, String name, String description, BigDecimal basePrice,
 			MenuCategory category, int cookingTime) {

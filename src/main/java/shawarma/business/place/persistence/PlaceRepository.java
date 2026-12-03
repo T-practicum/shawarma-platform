@@ -2,14 +2,17 @@ package shawarma.business.place.persistence;
 
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Читает точки с блокировкой: команды ждут занятую строку, фоновый пересчёт пропускает её до следующего прохода. */
 public interface PlaceRepository extends Repository<PlaceEntity, Long> {
 
+	@EntityGraph(attributePaths = "photo")
 	Optional<PlaceEntity> findById(Long id);
 
+	@EntityGraph(attributePaths = "photo")
 	List<PlaceEntity> findAllByOrderByIdAsc();
 
 	boolean existsById(Long id);

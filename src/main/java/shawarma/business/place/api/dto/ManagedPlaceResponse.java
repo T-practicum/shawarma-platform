@@ -6,16 +6,17 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.time.LocalTime;
 import shawarma.business.place.application.PlaceView;
+import shawarma.shared.media.PhotoView;
 import shawarma.shared.place.PlaceStatus;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record ManagedPlaceResponse(@JsonProperty("place_id") long placeId, String name, PlaceStatus status,
 		@JsonProperty("paused_until") Instant pausedUntil,
 		@JsonProperty("opening_time") @JsonFormat(pattern = "HH:mm") LocalTime openingTime,
-		@JsonProperty("closing_time") @JsonFormat(pattern = "HH:mm") LocalTime closingTime) {
+		@JsonProperty("closing_time") @JsonFormat(pattern = "HH:mm") LocalTime closingTime, PhotoView photo) {
 
 	public static ManagedPlaceResponse from(PlaceView place) {
 		return new ManagedPlaceResponse(place.id(), place.name(), place.status(), place.pausedUntil(),
-				place.openingTime(), place.closingTime());
+				place.openingTime(), place.closingTime(), place.photo());
 	}
 }
