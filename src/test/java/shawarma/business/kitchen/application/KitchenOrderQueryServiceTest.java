@@ -39,8 +39,8 @@ class KitchenOrderQueryServiceTest {
 
 		var result = service.getQueue(1, null);
 		assertThat(result).extracting(KitchenOrderView::orderId).containsExactly(10L, 11L, 12L);
-		assertThat(result.get(0).items()).containsExactly(firstItem.toSnapshot());
-		assertThat(result.get(1).items()).containsExactly(secondItem.toSnapshot());
+		assertThat(result.get(0).items()).containsExactly(firstItem.snapshot());
+		assertThat(result.get(1).items()).containsExactly(secondItem.snapshot());
 		assertThat(result.get(2).items()).isEmpty();
 		assertThat(result.get(0).totalAmount()).isEqualByComparingTo("500.20");
 		assertThat(result.get(0).items().getFirst().menuItemId()).isNull();
@@ -76,7 +76,7 @@ class KitchenOrderQueryServiceTest {
 		var result = service.getOrder(10);
 		assertThat(result.status()).isEqualTo(OrderStatus.COMPLETED);
 		assertThat(result.customerName()).isEqualTo("Имя из заказа");
-		assertThat(result.items()).containsExactly(snapshot.toSnapshot());
+		assertThat(result.items()).containsExactly(snapshot.snapshot());
 	}
 
 	@Test

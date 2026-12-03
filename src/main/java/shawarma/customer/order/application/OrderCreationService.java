@@ -24,10 +24,7 @@ import shawarma.customer.auth.application.CustomerAccessService;
 import shawarma.customer.cart.domain.PriceCalculator;
 import shawarma.customer.cart.persistence.CartRepository;
 import shawarma.customer.catalog.application.CartCatalogService;
-import shawarma.customer.order.persistence.OrderCreationEntity;
 import shawarma.customer.order.persistence.OrderCreationRepository;
-import shawarma.customer.order.persistence.OrderCreationItemEntity;
-import shawarma.customer.order.persistence.OrderCreationItemRepository;
 import shawarma.customer.order.persistence.OrderCreationPlaceRepository;
 import shawarma.customer.order.persistence.OrderCreationPlaceRepository.PlaceRow;
 import shawarma.customer.promo.domain.PromoOffer;
@@ -49,7 +46,6 @@ public class OrderCreationService {
     private static final BigDecimal NO_DISCOUNT = new BigDecimal("0.00");
 
     private final OrderCreationRepository orderRepository;
-    private final OrderCreationItemRepository itemRepository;
     private final CartRepository cartRepository;
     private final CartCatalogService cartCatalogService;
     private final CustomerAccessService customerAccessService;
@@ -111,17 +107,12 @@ public class OrderCreationService {
             promoRepository.incrementUses(promo.id());
         }
 
-        var order = orderRepository.save(new OrderCreationEntity(userId, customerName, cart.placeId(),
-                price.totalAmount(), price.discountAmount(), promo == null ? null : promo.id(), now));
-
-        for (OrderItemSnapshot item : cart.items()) {
-            itemRepository.save(new OrderCreationItemEntity(order.getId(), item.menuItemId(), item.dishName(),
-                    item.basePrice(), item.quantity(), item.subtotal(), item.modifiersSnapshot()));
-        }
+        long orderId = orderRepository.insert(userId, customerName, cart.placeId(), price.totalAmount(),
+                price.discountAmount(), promo == null ? null : promo.id(), now, cart.items());
 
         cartRepository.deleteCart(userId);
         metrics.recordOrderCreated(cart.placeId(), price.totalAmount());
-        return order.getId();
+        return orderId;
     }
 
     private PricedCart priceCart(long userId, boolean lock) {

@@ -1,6 +1,5 @@
 package shawarma.business.menu.api.dto;
 
-import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
@@ -8,66 +7,31 @@ import jakarta.validation.constraints.AssertTrue;
 import java.math.BigDecimal;
 import shawarma.business.menu.application.MenuCommandService.ItemUpdate;
 import shawarma.shared.menu.MenuCategory;
-import tools.jackson.databind.annotation.JsonDeserialize;
 
 /** Только описание допускает явный null; отсутствие поля сохраняет прежнее значение. */
 public class MenuItemUpdateRequest {
-	private String name;
 	private String description;
 	private boolean descriptionPresent;
-	private BigDecimal basePrice;
-	private MenuCategory category;
-	private Integer cookingTime;
-	private Boolean archived;
 
 	@JsonSetter(value = "name", nulls = Nulls.FAIL)
-	public void setName(Object value) {
-		if (!(value instanceof String text)) {
-			throw new IllegalArgumentException("name должен быть строкой");
-		}
-		name = text;
-	}
-
-	@JsonSetter("description")
-	public void setDescription(Object value) {
-		if (value != null && !(value instanceof String)) {
-			throw new IllegalArgumentException("description должен быть строкой или null");
-		}
-		descriptionPresent = true;
-		description = (String) value;
-	}
+	private String name;
 
 	@JsonSetter(value = "base_price", nulls = Nulls.FAIL)
-	@JsonDeserialize(using = MenuPriceDeserializer.class)
-	public void setBasePrice(BigDecimal value) { basePrice = value; }
+	private BigDecimal basePrice;
 
 	@JsonSetter(value = "category", nulls = Nulls.FAIL)
-	public void setCategory(Object value) {
-		if (!(value instanceof String text)) {
-			throw new IllegalArgumentException("category должен быть строкой");
-		}
-		category = MenuCategory.valueOf(text);
-	}
+	private MenuCategory category;
 
-	@JsonSetter("cooking_time")
-	public void setCookingTime(Object value) {
-		if (!(value instanceof Integer minutes)) {
-			throw new IllegalArgumentException("cooking_time должен быть целым числом int32");
-		}
-		cookingTime = minutes;
-	}
+	@JsonSetter(value = "cooking_time", nulls = Nulls.FAIL)
+	private Integer cookingTime;
 
 	@JsonSetter(value = "is_archived", nulls = Nulls.FAIL)
-	public void setArchived(Object value) {
-		if (!(value instanceof Boolean flag)) {
-			throw new IllegalArgumentException("is_archived должен быть логическим значением");
-		}
-		archived = flag;
-	}
+	private Boolean archived;
 
-	@JsonAnySetter
-	public void rejectUnknownField(String name, Object value) {
-		throw new IllegalArgumentException("Неизвестное поле блюда: " + name);
+	@JsonSetter("description")
+	public void setDescription(String value) {
+		descriptionPresent = true;
+		description = value;
 	}
 
 	@JsonIgnore

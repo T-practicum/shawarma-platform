@@ -1,6 +1,5 @@
 package shawarma.integration;
 
-import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.sql.DriverManager;
 import java.time.Instant;
@@ -19,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.liquibase.autoconfigure.LiquibaseAutoConfiguration;
@@ -26,19 +27,17 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.util.ReflectionTestUtils;
 import shawarma.business.auth.domain.EmployeeRole;
 import shawarma.business.auth.persistence.EmployeeRepository;
-import shawarma.business.kitchen.persistence.KitchenOrderEntity;
 import shawarma.business.kitchen.persistence.KitchenOrderItemRepository;
 import shawarma.business.kitchen.persistence.KitchenOrderRepository;
+import shawarma.business.kitchen.persistence.KitchenOrderRepository.OrderRow;
 import shawarma.business.menu.persistence.MenuItemEntity;
 import shawarma.business.menu.persistence.MenuItemRepository;
 import shawarma.business.menu.persistence.ModifierRepository;
 import shawarma.business.place.persistence.PlaceRepository;
 import shawarma.shared.menu.ModifierType;
 import shawarma.shared.order.ModifierSnapshot;
-import shawarma.shared.order.OrderStatus;
 import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,8 +46,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest(showSql = false)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ImportAutoConfiguration(LiquibaseAutoConfiguration.class)
-@Import(PostgresTestConfiguration.class)
+@ImportAutoConfiguration({LiquibaseAutoConfiguration.class, JdbcClientAutoConfiguration.class,
+		JacksonAutoConfiguration.class})
+@Import({PostgresTestConfiguration.class, KitchenOrderRepository.class, KitchenOrderItemRepository.class})
 @ActiveProfiles("persistence-test")
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 class BusinessPersistenceTest {
@@ -59,7 +59,6 @@ class BusinessPersistenceTest {
 	private final ModifierRepository modifiers;
 	private final KitchenOrderRepository orders;
 	private final KitchenOrderItemRepository items;
-	private final EntityManager entityManager;
 	private final JdbcTemplate jdbc;
 	private final JdbcConnectionDetails connectionDetails;
 
@@ -116,64 +115,41 @@ class BusinessPersistenceTest {
 		insertOrder(order, "COMPLETED", "2026-01-15T06:00:00Z");
 		insertOrder(order, "CANCELLED", "2026-01-15T06:00:00Z");
 
-		assertThat(orders.findActiveByPlaceId(order.getPlaceId())).extracting(KitchenOrderEntity::getId)
-				.containsExactly(cooking, earlierReady, order.getId(), laterReady);
-		assertThat(orders.findByIdAndPlaceId(foreignOrder.getId(), order.getPlaceId())).isEmpty();
-		assertThat(items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of(order.getId(), foreignOrder.getId())))
-				.hasSize(1).allSatisfy(item -> assertThat(item.getOrderId()).isEqualTo(order.getId()));
-		assertThat(items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of())).isEmpty();
+		assertThat(orders.findActiveByPlaceId(order.placeId())).extracting(OrderRow::id)
+				.containsExactly(cooking, earlierReady, order.id(), laterReady);
+		assertThat(orders.findByIdAndPlaceId(foreignOrder.id(), order.placeId())).isEmpty();
+		assertThat(items.findAllByPlaceIdAndOrderIds(order.placeId(), List.of(order.id(), foreignOrder.id())))
+				.hasSize(1).allSatisfy(item -> assertThat(item.orderId()).isEqualTo(order.id()));
+		assertThat(items.findAllByPlaceIdAndOrderIds(order.placeId(), List.of())).isEmpty();
 	}
 
 	@Test
 	void readsExactJsonPricesAndKeepsSnapshotsWhenCatalogChanges() {
 		var order = seededOrder("dev_vuz");
-		var item = items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of(order.getId())).getFirst();
-		var snapshot = item.toSnapshot();
+		var snapshot = items.findAllByPlaceIdAndOrderIds(order.placeId(), List.of(order.id())).getFirst().snapshot();
 		assertThat(snapshot.modifiersSnapshot().getFirst().price()).isEqualTo(new BigDecimal("0.10"));
 		assertThat(snapshot.subtotal()).isEqualTo(new BigDecimal("500.20"));
+		assertThatThrownBy(() -> snapshot.modifiersSnapshot().clear()).isInstanceOf(UnsupportedOperationException.class);
 
 		jdbc.update("UPDATE menu_items SET name = ?, base_price = ? WHERE id = ?",
-				"Новое название", new BigDecimal("400.00"), item.getMenuItemId());
+				"Новое название", new BigDecimal("400.00"), snapshot.menuItemId());
 		jdbc.update("UPDATE modifiers SET name = ?, price = 1.00 WHERE menu_item_id = ? AND type = 'ADDON'",
-				"Новая добавка", item.getMenuItemId());
-		entityManager.clear();
-		assertThat(items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of(order.getId())).getFirst().toSnapshot())
+				"Новая добавка", snapshot.menuItemId());
+		assertThat(items.findAllByPlaceIdAndOrderIds(order.placeId(), List.of(order.id())).getFirst().snapshot())
 				.isEqualTo(snapshot);
 
 		var prices = List.of(new ModifierSnapshot(ModifierType.ADDON, "Малая цена", new BigDecimal("0.10")),
 				new ModifierSnapshot(ModifierType.ADDON, "Предельная цена", new BigDecimal("99999999.99")));
 		String json = JsonMapper.builder().build().writeValueAsString(prices);
-		jdbc.update("UPDATE order_items SET modifiers_snapshot = CAST(? AS jsonb) WHERE id = ?", json, item.getId());
-		entityManager.clear();
-		assertThat(items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of(order.getId())).getFirst().getModifiersSnapshot())
-				.isEqualTo(prices);
-		assertThat(jdbc.queryForObject("SELECT jsonb_typeof(modifiers_snapshot->0->'price') FROM order_items WHERE id = ?",
-				String.class, item.getId())).isEqualTo("number");
+		jdbc.update("UPDATE order_items SET modifiers_snapshot = CAST(? AS jsonb) WHERE order_id = ?", json, order.id());
+		assertThat(items.findAllByPlaceIdAndOrderIds(order.placeId(), List.of(order.id()))
+				.getFirst().snapshot().modifiersSnapshot()).isEqualTo(prices);
+		assertThat(jdbc.queryForObject("SELECT jsonb_typeof(modifiers_snapshot->0->'price') FROM order_items WHERE order_id = ?",
+				String.class, order.id())).isEqualTo("number");
 
 		var plainOrder = seededOrder("dev_hub");
-		assertThat(items.findAllByPlaceIdAndOrderIds(plainOrder.getPlaceId(), List.of(plainOrder.getId()))
-				.getFirst().toSnapshot().modifiersSnapshot()).isNull();
-	}
-
-	@Test
-	void kitchenEntitiesDoNotFlushChanges() {
-		var order = seededOrder("dev_vuz");
-		var item = items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of(order.getId())).getFirst();
-		var snapshot = item.toSnapshot();
-		assertThatThrownBy(() -> item.getModifiersSnapshot().clear()).isInstanceOf(UnsupportedOperationException.class);
-
-		ReflectionTestUtils.setField(order, "customerName", "Изменённое имя");
-		ReflectionTestUtils.setField(order, "status", OrderStatus.COMPLETED);
-		ReflectionTestUtils.setField(item, "dishName", "Изменённое блюдо");
-		ReflectionTestUtils.setField(item, "modifiersSnapshot", List.of());
-		entityManager.flush();
-		entityManager.clear();
-
-		var reloaded = orders.findByIdAndPlaceId(order.getId(), order.getPlaceId()).orElseThrow();
-		assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.ACCEPTED);
-		assertThat(reloaded.getCustomerName()).isEqualTo("Тестовый клиент");
-		assertThat(items.findAllByPlaceIdAndOrderIds(order.getPlaceId(), List.of(order.getId())).getFirst().toSnapshot())
-				.isEqualTo(snapshot);
+		assertThat(items.findAllByPlaceIdAndOrderIds(plainOrder.placeId(), List.of(plainOrder.id()))
+				.getFirst().snapshot().modifiersSnapshot()).isNull();
 	}
 
 	@Test
@@ -208,7 +184,7 @@ class BusinessPersistenceTest {
 		}
 	}
 
-	private KitchenOrderEntity seededOrder(String prefix) {
+	private OrderRow seededOrder(String prefix) {
 		Long placeId = employees.findByUsername(prefix + "_cook").orElseThrow().getPlaceId();
 		return orders.findActiveByPlaceId(placeId).getFirst();
 	}
@@ -218,18 +194,20 @@ class BusinessPersistenceTest {
 		return employees.findByUsername(other + "_cook").orElseThrow().getPlaceId();
 	}
 
-	private Long insertOrder(KitchenOrderEntity source, String status, String createdAt) {
+	private Long insertOrder(OrderRow source, String status, String createdAt) {
 		return jdbc.queryForObject("""
 				INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at,
 				                    cooking_started_at, ready_at, completed_at, cancelled_at, cancellation_reason)
-				VALUES (?, ?, ?, 250.00, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-				""", Long.class, source.getUserId(), source.getCustomerName(), source.getPlaceId(), status,
+				SELECT user_id, customer_name, place_id, 250.00, ?, ?, ?, ?, ?, ?, ? FROM orders WHERE id = ?
+				RETURNING id
+				""", Long.class, status,
 				OffsetDateTime.parse(createdAt),
 				List.of("COOKING", "READY", "COMPLETED").contains(status) ? OffsetDateTime.parse(createdAt) : null,
 				List.of("READY", "COMPLETED").contains(status) ? OffsetDateTime.parse(createdAt) : null,
 				status.equals("COMPLETED") ? OffsetDateTime.parse(createdAt) : null,
 				status.equals("CANCELLED") ? OffsetDateTime.parse(createdAt) : null,
-				status.equals("CANCELLED") ? "CLIENT_CANCELLED" : null);
+				status.equals("CANCELLED") ? "CLIENT_CANCELLED" : null,
+				source.id());
 	}
 
 	private void assertCounts(java.sql.Statement statement, int... counts) throws Exception {

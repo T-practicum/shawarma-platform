@@ -9,9 +9,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.kitchen.domain.OrderStatusRules;
-import shawarma.business.kitchen.persistence.KitchenOrderItemEntity;
 import shawarma.business.kitchen.persistence.KitchenOrderItemRepository;
-import shawarma.business.kitchen.persistence.KitchenOrderStatusRepository;
+import shawarma.business.kitchen.persistence.KitchenOrderItemRepository.OrderItemRow;
+import shawarma.business.kitchen.persistence.KitchenOrderRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.metrics.BusinessMetrics;
@@ -26,7 +26,7 @@ public class KitchenOrderStatusService {
 	public static final int MAX_CANCELLATION_COMMENT_LENGTH = 500;
 
 	private final PlaceAccessGuard access;
-	private final KitchenOrderStatusRepository updates;
+	private final KitchenOrderRepository orders;
 	private final KitchenOrderItemRepository items;
 	private final Clock clock;
 	private final BusinessMetrics metrics;
@@ -37,7 +37,7 @@ public class KitchenOrderStatusService {
 		validateRequest(target, reason, comment);
 
 		long placeId = access.currentPlaceId();
-		var current = updates.lock(orderId, placeId).orElseThrow(() -> checkAccessOrNotFound(orderId));
+		var current = orders.lock(orderId, placeId).orElseThrow(() -> checkAccessOrNotFound(orderId));
 
 		Instant now = clock.instant();
 		if (!OrderStatusRules.canTransition(current.status(), target)) {
@@ -49,8 +49,15 @@ public class KitchenOrderStatusService {
 					"Причина отмены не подходит статусу или сроку заказа");
 		}
 
-		saveNewStatus(orderId, placeId, current.status(), target, reason, comment, now);
-		KitchenOrderView view = loadOrderView(orderId, placeId);
+		var updated = target == OrderStatus.CANCELLED
+				? orders.cancel(orderId, placeId, current.status(), reason, comment, now)
+				: orders.transition(orderId, placeId, current.status(), target, now);
+		var order = updated.orElseThrow(() ->
+				new ApiException(ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED, "Статус заказа изменился"));
+		var snapshots = items.findAllByPlaceIdAndOrderIds(placeId, List.of(orderId)).stream()
+				.map(OrderItemRow::snapshot)
+				.toList();
+		KitchenOrderView view = KitchenOrderView.from(order, snapshots);
 		metrics.recordOrderStatusTransition(
 				placeId, target, reason, view.createdAt(), view.cookingStartedAt(), view.readyAt());
 		return view;
@@ -74,43 +81,7 @@ public class KitchenOrderStatusService {
 
 	private ApiException checkAccessOrNotFound(long orderId) {
 		// чужой заказ - выбросит 403, отсутствующий - вернёт 404
-		updates.findPlaceId(orderId).ifPresent(access::checkAccess);
+		orders.findPlaceId(orderId).ifPresent(access::checkAccess);
 		return new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден");
-	}
-
-	private void saveNewStatus(
-			long orderId, long placeId, OrderStatus currentStatus,
-			OrderStatus target, CancellationReason reason, String comment, Instant now) {
-
-		int updatedRows = target == OrderStatus.CANCELLED
-				? updates.cancel(orderId, placeId, currentStatus, reason, comment, now)
-				: updates.transition(orderId, placeId, currentStatus, target, now);
-
-		if (updatedRows != 1) {
-			throw new ApiException(ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED, "Статус заказа изменился");
-		}
-	}
-
-	private KitchenOrderView loadOrderView(long orderId, long placeId) {
-		var order = updates.reloadLockedOrder(orderId);
-		var snapshots = items.findAllByPlaceIdAndOrderIds(placeId, List.of(orderId)).stream()
-				.map(KitchenOrderItemEntity::toSnapshot)
-				.toList();
-
-		return new KitchenOrderView(
-				order.getId(),
-				order.getPlaceId(),
-				order.getCreatedAt(),
-				order.getCookingStartedAt(),
-				order.getReadyAt(),
-				order.getCompletedAt(),
-				order.getCancelledAt(),
-				order.getCancellationReason(),
-				order.getCancellationComment(),
-				order.getStatus(),
-				order.getOrderType(),
-				order.getCustomerName(),
-				order.getTotalAmount(),
-				snapshots);
 	}
 }

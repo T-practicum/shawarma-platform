@@ -38,8 +38,8 @@ public class MenuController {
 	@PostMapping
 	public ResponseEntity<MenuItemResponse> createItem(@PathVariable long placeId,
 			@Valid @RequestBody MenuItemCreateRequest request) {
-		var item = commands.createItem(placeId, request.getName(), request.getDescription(), request.getBasePrice(),
-				request.getCategory(), request.getCookingTime());
+		var item = commands.createItem(placeId, request.name(), request.description(), request.basePrice(),
+				request.category(), request.cookingTime());
 		return ResponseEntity.created(URI.create("/api/v1/business/places/" + placeId + "/menu/" + item.id()))
 				.body(MenuItemResponse.from(item));
 	}

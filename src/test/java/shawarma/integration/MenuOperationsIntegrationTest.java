@@ -182,7 +182,8 @@ class MenuOperationsIntegrationTest {
 	static Stream<Arguments> wrongItemJsonTypes() {
 		return Stream.of(Arguments.of("name", 123), Arguments.of("name", false), Arguments.of("description", 123),
 				Arguments.of("category", 1), Arguments.of("category", true), Arguments.of("base_price", "250.00"),
-				Arguments.of("base_price", true), Arguments.of("cooking_time", "10"));
+				Arguments.of("category", " SHAWARMA "), Arguments.of("category", "0"),
+				Arguments.of("base_price", true), Arguments.of("cooking_time", "10"), Arguments.of("cooking_time", 10.0));
 	}
 
 	@ParameterizedTest
@@ -204,7 +205,8 @@ class MenuOperationsIntegrationTest {
 
 	static Stream<Arguments> wrongModifierJsonTypes() {
 		return Stream.of(Arguments.of("name", 123), Arguments.of("name", false), Arguments.of("type", 0),
-				Arguments.of("type", true), Arguments.of("price", "30.00"), Arguments.of("price", false),
+				Arguments.of("type", true), Arguments.of("type", " ADDON "), Arguments.of("type", "0"),
+				Arguments.of("price", "30.00"), Arguments.of("price", false),
 				Arguments.of("is_available", "false"), Arguments.of("is_available", 0));
 	}
 

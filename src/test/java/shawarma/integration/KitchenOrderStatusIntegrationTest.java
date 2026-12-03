@@ -228,7 +228,7 @@ class KitchenOrderStatusIntegrationTest {
 	}
 
 	@Test
-	void coldResponseLoadsOrderOnceAndThenItsItems() throws Exception {
+	void statusResponseUsesNoHibernateStatements() throws Exception {
 		long id = insertOrder(own, OrderStatus.ACCEPTED);
 		var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
 		statistics.setStatisticsEnabled(true);
@@ -236,8 +236,7 @@ class KitchenOrderStatusIntegrationTest {
 		try {
 			update(id, "{\"status\":\"COOKING\"}").andExpect(status().isOk())
 					.andExpect(content().json(expectedOrder(id, OrderStatus.COOKING, NOW, null, null), JsonCompareMode.STRICT));
-			// JDBC-команды блокировки и записи не входят в статистику Hibernate.
-			assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
+			assertThat(statistics.getPrepareStatementCount()).isZero();
 		} finally {
 			statistics.setStatisticsEnabled(false);
 			statistics.clear();
@@ -316,38 +315,33 @@ class KitchenOrderStatusIntegrationTest {
 	}
 
 	@Test
-	void refreshesCachedOrderWithoutDetachingUnrelatedManagedEntity() {
+	void repeatedReadSeesTransitionAndUnrelatedManagedEntityStillFlushes() {
 		long id = insertOrder(own, OrderStatus.ACCEPTED);
 		authenticate(EmployeeRole.COOK, own);
 		new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-			var cached = orders.findByIdAndPlaceId(id, own).orElseThrow();
+			var previous = orders.findByIdAndPlaceId(id, own).orElseThrow();
 			var place = entityManager.find(PlaceEntity.class, own);
-			var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-			statistics.setStatisticsEnabled(true);
-			statistics.clear();
-			try {
-				var result = service.updateStatus(id, OrderStatus.COOKING, null, null);
-				assertThat(result.status()).isEqualTo(OrderStatus.COOKING);
-				assertThat(cached.getStatus()).isEqualTo(OrderStatus.COOKING);
-				assertThat(entityManager.contains(place)).isTrue();
-				assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
-			} finally {
-				statistics.setStatisticsEnabled(false);
-				statistics.clear();
-			}
+			var result = service.updateStatus(id, OrderStatus.COOKING, null, null);
+			assertThat(result.status()).isEqualTo(OrderStatus.COOKING);
+			assertThat(previous.status()).isEqualTo(OrderStatus.ACCEPTED);
+			assertThat(orders.findByIdAndPlaceId(id, own)).hasValueSatisfying(order -> {
+				assertThat(order.status()).isEqualTo(OrderStatus.COOKING);
+				assertThat(order.cookingStartedAt()).isEqualTo(NOW);
+			});
+			assertThat(entityManager.contains(place)).isTrue();
 			place.applyState(new PlaceState(PlaceStatus.PAUSED, NOW.plusSeconds(60), NOW));
 		});
 		assertThat(jdbc.queryForObject("SELECT status FROM places WHERE id = ?", String.class, own)).isEqualTo("PAUSED");
 	}
 
 	@Test
-	void validatesLockedDatabaseStateEvenWhenJpaCacheStillContainsAccepted() {
+	void validatesLockedDatabaseStateAfterAnEarlierReadInSameTransaction() {
 		long id = insertOrder(own, OrderStatus.ACCEPTED);
 		authenticate(EmployeeRole.COOK, own);
 		new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-			var cached = orders.findByIdAndPlaceId(id, own).orElseThrow();
+			assertThat(orders.findByIdAndPlaceId(id, own)).hasValueSatisfying(order ->
+					assertThat(order.status()).isEqualTo(OrderStatus.ACCEPTED));
 			jdbc.update("UPDATE orders SET status = 'COOKING', cooking_started_at = ? WHERE id = ?", Timestamp.from(NOW), id);
-			assertThat(cached.getStatus()).isEqualTo(OrderStatus.ACCEPTED);
 			assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.CANCELLED, CancellationReason.CLIENT_CANCELLED, null))
 					.isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode()).isEqualTo(ErrorCode.CANCELLATION_NOT_ALLOWED));
 			assertThat(time(id, "cancelled_at")).isNull();

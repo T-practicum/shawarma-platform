@@ -7,16 +7,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.test.util.ReflectionTestUtils;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import shawarma.business.auth.application.PlaceAccessGuard;
 import shawarma.business.kitchen.persistence.KitchenOrderItemRepository;
-import shawarma.business.kitchen.persistence.KitchenOrderStatusRepository;
-import shawarma.business.kitchen.persistence.KitchenOrderStatusRepository.LockedOrder;
+import shawarma.business.kitchen.persistence.KitchenOrderRepository;
+import shawarma.business.kitchen.persistence.KitchenOrderRepository.LockedOrder;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.metrics.BusinessMetrics;
@@ -25,11 +23,9 @@ import shawarma.shared.order.OrderStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -41,7 +37,7 @@ import static shawarma.support.BusinessTestFixtures.orderItem;
 class KitchenOrderStatusServiceTest {
 
 	private final PlaceAccessGuard access = mock(PlaceAccessGuard.class);
-	private final KitchenOrderStatusRepository updates = mock(KitchenOrderStatusRepository.class);
+	private final KitchenOrderRepository updates = mock(KitchenOrderRepository.class);
 	private final KitchenOrderItemRepository items = mock(KitchenOrderItemRepository.class);
 	private final Clock clock = mock(Clock.class);
 	private final BusinessMetrics metrics = new BusinessMetrics(new SimpleMeterRegistry());
@@ -67,25 +63,29 @@ class KitchenOrderStatusServiceTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"ACCEPTED,COOKING,cookingStartedAt", "COOKING,READY,readyAt", "READY,COMPLETED,completedAt"})
-	void successfulTransitionUsesServerTimeAndReturnsStoredSnapshots(OrderStatus current, OrderStatus target, String timeField) {
+	@MethodSource("validTransitions")
+	void successfulTransitionUsesServerTimeAndReturnsStoredSnapshots(OrderStatus current, OrderStatus target) {
 		lock(current);
-		when(updates.transition(10L, 1L, current, target, NOW)).thenReturn(1);
 		var saved = order(10, 1, target);
-		ReflectionTestUtils.setField(saved, timeField, NOW);
-		when(updates.reloadLockedOrder(10L)).thenReturn(saved);
+		when(updates.transition(10L, 1L, current, target, NOW)).thenReturn(Optional.of(saved));
 		var snapshot = orderItem(10);
 		when(items.findAllByPlaceIdAndOrderIds(1L, List.of(10L))).thenReturn(List.of(snapshot));
 
 		var result = service.updateStatus(10, target, null, null);
-		assertThat(result).isEqualTo(new KitchenOrderView(10, 1, saved.getCreatedAt(), saved.getCookingStartedAt(),
-				saved.getReadyAt(), saved.getCompletedAt(), null, null, null, target, saved.getOrderType(),
-				saved.getCustomerName(), saved.getTotalAmount(), List.of(snapshot.toSnapshot())));
+		assertThat(result).isEqualTo(new KitchenOrderView(10, 1, saved.createdAt(), saved.cookingStartedAt(),
+				saved.readyAt(), saved.completedAt(), null, null, null, target, saved.orderType(),
+				saved.customerName(), saved.totalAmount(), List.of(snapshot.snapshot())));
 		var sequence = inOrder(updates, clock);
 		sequence.verify(updates).lock(10L, 1L);
 		sequence.verify(clock).instant();
 		sequence.verify(updates).transition(10L, 1L, current, target, NOW);
-		sequence.verify(updates).reloadLockedOrder(10L);
+		sequence.verifyNoMoreInteractions();
+	}
+
+	static Stream<Arguments> validTransitions() {
+		return Stream.of(Arguments.of(OrderStatus.ACCEPTED, OrderStatus.COOKING),
+				Arguments.of(OrderStatus.COOKING, OrderStatus.READY),
+				Arguments.of(OrderStatus.READY, OrderStatus.COMPLETED));
 	}
 
 	@ParameterizedTest
@@ -93,12 +93,9 @@ class KitchenOrderStatusServiceTest {
 	void cancellationAcceptsFiveHundredUnicodeCodePointsWithoutChangingComment(String character) {
 		lock(OrderStatus.COOKING);
 		String comment = character.repeat(500);
-		when(updates.cancel(10L, 1L, OrderStatus.COOKING, CancellationReason.OUT_OF_STOCK, comment, NOW)).thenReturn(1);
-		var saved = order(10, 1, OrderStatus.CANCELLED);
-		ReflectionTestUtils.setField(saved, "cancelledAt", NOW);
-		ReflectionTestUtils.setField(saved, "cancellationReason", CancellationReason.OUT_OF_STOCK);
-		ReflectionTestUtils.setField(saved, "cancellationComment", comment);
-		when(updates.reloadLockedOrder(10L)).thenReturn(saved);
+		var saved = order(10, 1, OrderStatus.CANCELLED, CancellationReason.OUT_OF_STOCK, comment);
+		when(updates.cancel(10L, 1L, OrderStatus.COOKING, CancellationReason.OUT_OF_STOCK, comment, NOW))
+				.thenReturn(Optional.of(saved));
 		var result = service.updateStatus(10, OrderStatus.CANCELLED, CancellationReason.OUT_OF_STOCK, comment);
 		assertThat(result.cancelledAt()).isEqualTo(NOW);
 		assertThat(result.cancellationReason()).isEqualTo(CancellationReason.OUT_OF_STOCK);
@@ -109,8 +106,8 @@ class KitchenOrderStatusServiceTest {
 	void noShowUsesLockedReadyTimeAndTimeReadAfterLock() {
 		lock(OrderStatus.READY);
 		when(updates.lock(10L, 1L)).thenReturn(Optional.of(new LockedOrder(OrderStatus.READY, NOW.minusSeconds(1800))));
-		when(updates.cancel(10L, 1L, OrderStatus.READY, CancellationReason.CLIENT_NO_SHOW, null, NOW)).thenReturn(1);
-		when(updates.reloadLockedOrder(10L)).thenReturn(order(10, 1, OrderStatus.CANCELLED));
+		when(updates.cancel(10L, 1L, OrderStatus.READY, CancellationReason.CLIENT_NO_SHOW, null, NOW))
+				.thenReturn(Optional.of(order(10, 1, OrderStatus.CANCELLED, CancellationReason.CLIENT_NO_SHOW, null)));
 		service.updateStatus(10, OrderStatus.CANCELLED, CancellationReason.CLIENT_NO_SHOW, null);
 		var sequence = inOrder(updates, clock);
 		sequence.verify(updates).lock(10L, 1L);
@@ -142,9 +139,10 @@ class KitchenOrderStatusServiceTest {
 	void failedConditionalUpdateDoesNotReturnSuccessOrLoadResponse(boolean cancellation) {
 		lock(OrderStatus.ACCEPTED);
 		if (cancellation) {
-			when(updates.cancel(10L, 1L, OrderStatus.ACCEPTED, CancellationReason.OUT_OF_STOCK, null, NOW)).thenReturn(0);
+			when(updates.cancel(10L, 1L, OrderStatus.ACCEPTED, CancellationReason.OUT_OF_STOCK, null, NOW))
+					.thenReturn(Optional.empty());
 		} else {
-			when(updates.transition(10L, 1L, OrderStatus.ACCEPTED, OrderStatus.COOKING, NOW)).thenReturn(0);
+			when(updates.transition(10L, 1L, OrderStatus.ACCEPTED, OrderStatus.COOKING, NOW)).thenReturn(Optional.empty());
 		}
 		assertError(() -> service.updateStatus(10, cancellation ? OrderStatus.CANCELLED : OrderStatus.COOKING,
 				cancellation ? CancellationReason.OUT_OF_STOCK : null, null), ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED);
@@ -153,7 +151,8 @@ class KitchenOrderStatusServiceTest {
 		} else {
 			verify(updates).transition(10L, 1L, OrderStatus.ACCEPTED, OrderStatus.COOKING, NOW);
 		}
-		verify(updates, never()).reloadLockedOrder(anyLong());
+		verify(updates).lock(10L, 1L);
+		verifyNoMoreInteractions(updates);
 		verifyNoInteractions(items);
 	}
 
