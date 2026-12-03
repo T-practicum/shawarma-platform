@@ -40,7 +40,12 @@ public class StopListService {
 
     public record Change(long id, ItemType type, boolean available) {}
 
-    public record Result(long placeId, Instant updatedAt, List<Change> items) {}
+    public record Result(long placeId, Instant updatedAt, List<Change> items) {
+
+        public Result {
+            items = List.copyOf(items);
+        }
+    }
 
     private record Key(ItemType type, long id) {}
 
@@ -68,7 +73,7 @@ public class StopListService {
             }
             metrics.recordStopListChange(placeId, change.type().name(), change.available());
         }
-        return new Result(placeId, now, List.copyOf(changes));
+        return new Result(placeId, now, changes);
     }
 
     private List<Long> extractModifierIds(List<Change> changes) {

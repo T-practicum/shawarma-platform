@@ -13,4 +13,9 @@ public record PublicMenuItemView(
         MenuCategory category,
         boolean available,
         List<PublicModifierView> modifiers,
-        PhotoView photo) {}
+        PhotoView photo) {
+
+    public PublicMenuItemView {
+        modifiers = List.copyOf(modifiers);
+    }
+}

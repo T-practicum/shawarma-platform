@@ -228,33 +228,13 @@ class OrderCreationRollbackIntegrationTest {
                     EXECUTE FUNCTION %s()
                     """.formatted(triggerName, functionName)).update();
 
-            // Проверяем, что ошибка вызвана
-            // именно тестовым триггером.
-            boolean triggerErrorConfirmed;
-
-            try {
-                MvcResult result = mvc.perform(post(ORDERS)
-                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + customer.token())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"))
-                        .andReturn();
-
-                assertThat(result.getResponse().getStatus()).isEqualTo(500);
-
-                Throwable resolved = result.getResolvedException();
-
-                triggerErrorConfirmed = containsMessage(resolved, "TEST: order item insert failed");
-
-            } catch (Exception exception) {
-
-                triggerErrorConfirmed = containsMessage(exception, "TEST: order item insert failed");
-
-                if (!triggerErrorConfirmed) {
-                    throw exception;
-                }
-            }
-
-            assertThat(triggerErrorConfirmed)
+            MvcResult result = mvc.perform(post(ORDERS)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + customer.token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"))
+                    .andExpect(status().isInternalServerError())
+                    .andReturn();
+            assertThat(containsMessage(result.getResolvedException(), "TEST: order item insert failed"))
                     .as("Запрос должен упасть именно из-за тестового триггера")
                     .isTrue();
 

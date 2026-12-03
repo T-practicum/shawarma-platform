@@ -22,6 +22,10 @@ public record MenuItemResponse(
         List<MenuModifierResponse> modifiers,
         PhotoView photo) {
 
+    public MenuItemResponse {
+        modifiers = List.copyOf(modifiers);
+    }
+
     public static MenuItemResponse from(MenuItemView item) {
         return new MenuItemResponse(
                 item.id(),

@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
@@ -123,26 +124,26 @@ class CustomerOrderRepositoryIntegrationTest {
         String phone =
                 "+79" + java.util.concurrent.ThreadLocalRandom.current().nextLong(1_000_000_000L, 10_000_000_000L);
 
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
             INSERT INTO users (phone, password_hash, name)
             VALUES (?, 'test_hash', 'Тестовый пользователь')
             RETURNING id
-            """, Long.class, phone);
+            """, Long.class, phone));
     }
 
     private long insertPlace() {
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
             INSERT INTO places
             (name, address, status, opening_time, closing_time, created_at)
             VALUES
             ('Тестовая точка', 'Тестовый адрес',
              'CLOSED', '10:00', '22:00', ?)
             RETURNING id
-            """, Long.class, Timestamp.from(CREATED));
+            """, Long.class, Timestamp.from(CREATED)));
     }
 
     private long insertOrder(long userId, long placeId, OrderStatus status, Instant createdAt) {
-        return jdbc.queryForObject(
+        return requireNonNull(jdbc.queryForObject(
                 """
                 INSERT INTO orders
                 (user_id, customer_name, place_id, total_amount,
@@ -159,6 +160,6 @@ class CustomerOrderRepositoryIntegrationTest {
                 status.name(),
                 Timestamp.from(createdAt),
                 status == OrderStatus.CANCELLED ? Timestamp.from(createdAt.plusSeconds(60)) : null,
-                status == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null);
+                status == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null));
     }
 }

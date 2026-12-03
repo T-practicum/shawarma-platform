@@ -153,29 +153,31 @@ class KitchenOrderStatusServiceTest {
         verifyNoInteractions(items);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void failedConditionalUpdateDoesNotReturnSuccessOrLoadResponse(boolean cancellation) {
+    @Test
+    void failedConditionalTransitionDoesNotLoadResponse() {
         lock(OrderStatus.ACCEPTED);
-        if (cancellation) {
-            when(updates.cancel(10L, 1L, OrderStatus.ACCEPTED, CancellationReason.OUT_OF_STOCK, null, NOW))
-                    .thenReturn(Optional.empty());
-        } else {
-            when(updates.transition(10L, 1L, OrderStatus.ACCEPTED, OrderStatus.COOKING, NOW))
-                    .thenReturn(Optional.empty());
-        }
+        when(updates.transition(10L, 1L, OrderStatus.ACCEPTED, OrderStatus.COOKING, NOW))
+                .thenReturn(Optional.empty());
+
         assertError(
-                () -> service.updateStatus(
-                        10,
-                        cancellation ? OrderStatus.CANCELLED : OrderStatus.COOKING,
-                        cancellation ? CancellationReason.OUT_OF_STOCK : null,
-                        null),
+                () -> service.updateStatus(10, OrderStatus.COOKING, null, null),
                 ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED);
-        if (cancellation) {
-            verify(updates).cancel(10L, 1L, OrderStatus.ACCEPTED, CancellationReason.OUT_OF_STOCK, null, NOW);
-        } else {
-            verify(updates).transition(10L, 1L, OrderStatus.ACCEPTED, OrderStatus.COOKING, NOW);
-        }
+        verify(updates).transition(10L, 1L, OrderStatus.ACCEPTED, OrderStatus.COOKING, NOW);
+        verify(updates).lock(10L, 1L);
+        verifyNoMoreInteractions(updates);
+        verifyNoInteractions(items);
+    }
+
+    @Test
+    void failedConditionalCancellationDoesNotLoadResponse() {
+        lock(OrderStatus.ACCEPTED);
+        when(updates.cancel(10L, 1L, OrderStatus.ACCEPTED, CancellationReason.OUT_OF_STOCK, null, NOW))
+                .thenReturn(Optional.empty());
+
+        assertError(
+                () -> service.updateStatus(10, OrderStatus.CANCELLED, CancellationReason.OUT_OF_STOCK, null),
+                ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED);
+        verify(updates).cancel(10L, 1L, OrderStatus.ACCEPTED, CancellationReason.OUT_OF_STOCK, null, NOW);
         verify(updates).lock(10L, 1L);
         verifyNoMoreInteractions(updates);
         verifyNoInteractions(items);

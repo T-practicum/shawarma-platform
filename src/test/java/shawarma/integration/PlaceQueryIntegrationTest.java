@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -32,10 +33,11 @@ class PlaceQueryIntegrationTest {
 
     @Test
     void listAndDetailsArePublicAndIncludeClosedPlaces() throws Exception {
-        long id = jdbc.queryForObject("""
+        long id = requireNonNull(
+                jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
 				VALUES ('Закрытая точка', 'Адрес', 'CLOSED', '10:00', '22:00', ?) RETURNING id
-				""", Long.class, java.sql.Timestamp.from(Instant.parse("2026-11-08T07:00:00Z")));
+				""", Long.class, java.sql.Timestamp.from(Instant.parse("2026-11-08T07:00:00Z"))));
         mvc.perform(get("/api/v1/business/places"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == " + id + ")].name").value("Закрытая точка"));

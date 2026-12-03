@@ -42,6 +42,10 @@ import tools.jackson.databind.ObjectMapper;
 @Transactional
 class OrderQueryIntegrationTest {
 
+    private static final String SAME_COMPLETION_TIME = "2026-11-01T10:00:00Z";
+    private static final String COMPLETED_STATUS = "COMPLETED";
+    private static final String ACCEPTED_STATUS = "ACCEPTED";
+
     private static final String ORDERS = "/api/v1/orders";
 
     @Autowired
@@ -138,10 +142,10 @@ class OrderQueryIntegrationTest {
         Customer owner = createCustomer("+79000000122");
         Customer other = createCustomer("+79000000123");
         String sameTime = "2026-11-01T10:00:00.123456Z";
-        long older = createOrder(owner.id(), "COMPLETED", sameTime);
-        long completed = createOrder(owner.id(), "COMPLETED", sameTime);
+        long older = createOrder(owner.id(), COMPLETED_STATUS, sameTime);
+        long completed = createOrder(owner.id(), COMPLETED_STATUS, sameTime);
         long active = createOrder(owner.id(), "READY", "2026-11-01T11:00:00Z");
-        createOrder(other.id(), "COMPLETED", "2026-11-01T12:00:00Z");
+        createOrder(other.id(), COMPLETED_STATUS, "2026-11-01T12:00:00Z");
 
         getAsCustomer(ORDERS + "/latest", owner)
                 .andExpect(status().isOk())
@@ -185,7 +189,7 @@ class OrderQueryIntegrationTest {
                 .andExpect(jsonPath("$.code").value("ORDER_ALREADY_REVIEWED"));
         getAsCustomer(ORDERS + "/" + completed, owner)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.status").value(COMPLETED_STATUS))
                 .andExpect(jsonPath("$.review.rating").value(5));
         getAsCustomer(ORDERS + "/completed", owner)
                 .andExpect(status().isOk())
@@ -206,7 +210,7 @@ class OrderQueryIntegrationTest {
     void rejectsInvalidReviewRequestsAndChecksOrderOwnershipAndStatus() throws Exception {
         Customer owner = createCustomer("+79000000124");
         Customer other = createCustomer("+79000000125");
-        long completed = createOrder(owner.id(), "COMPLETED", "2026-11-01T10:00:00Z");
+        long completed = createOrder(owner.id(), COMPLETED_STATUS, SAME_COMPLETION_TIME);
         long ready = createOrder(owner.id(), "READY", "2026-11-01T11:00:00Z");
 
         for (String invalid : List.of(
@@ -248,7 +252,7 @@ class OrderQueryIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentSubmissionsSaveOnlyOneReview() throws Exception {
         Customer owner = createCustomer("+79000000126");
-        long orderId = createOrder(owner.id(), "COMPLETED", "2026-11-01T10:00:00Z");
+        long orderId = createOrder(owner.id(), COMPLETED_STATUS, SAME_COMPLETION_TIME);
         var start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
             var first = pool.submit(() -> {
@@ -283,13 +287,13 @@ class OrderQueryIntegrationTest {
     void activeOrdersContainOnlyActiveStatuses() throws Exception {
         Customer customer = createCustomer("+79000000111");
 
-        long accepted = createOrder(customer.id(), "ACCEPTED", "2026-11-01T10:00:00Z");
+        long accepted = createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
         long cooking = createOrder(customer.id(), "COOKING", "2026-11-01T11:00:00Z");
 
         long ready = createOrder(customer.id(), "READY", "2026-11-01T12:00:00Z");
 
-        createOrder(customer.id(), "COMPLETED", "2026-11-01T13:00:00Z");
+        createOrder(customer.id(), COMPLETED_STATUS, "2026-11-01T13:00:00Z");
 
         getAsCustomer(ORDERS + "/active", customer)
                 .andExpect(status().isOk())
@@ -299,7 +303,7 @@ class OrderQueryIntegrationTest {
                 .andExpect(jsonPath("$[1].order_id").value(cooking))
                 .andExpect(jsonPath("$[1].status").value("COOKING"))
                 .andExpect(jsonPath("$[2].order_id").value(accepted))
-                .andExpect(jsonPath("$[2].status").value("ACCEPTED"));
+                .andExpect(jsonPath("$[2].status").value(ACCEPTED_STATUS));
     }
 
     @Test
@@ -307,14 +311,14 @@ class OrderQueryIntegrationTest {
 
         Customer customer = createCustomer("+79000000112");
 
-        createOrder(customer.id(), "ACCEPTED", "2026-11-01T10:00:00Z");
+        createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        long latest = createOrder(customer.id(), "COMPLETED", "2026-11-01T12:00:00Z");
+        long latest = createOrder(customer.id(), COMPLETED_STATUS, "2026-11-01T12:00:00Z");
 
         getAsCustomer(ORDERS + "/latest", customer)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.order_id").value(latest))
-                .andExpect(jsonPath("$.status").value("COMPLETED"));
+                .andExpect(jsonPath("$.status").value(COMPLETED_STATUS));
     }
 
     @Test
@@ -331,7 +335,7 @@ class OrderQueryIntegrationTest {
         Customer owner = createCustomer("+79000000114");
         Customer other = createCustomer("+79000000115");
 
-        long orderId = createOrder(owner.id(), "ACCEPTED", "2026-11-01T10:00:00Z");
+        long orderId = createOrder(owner.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
         getAsCustomer(ORDERS + "/" + orderId, owner)
                 .andExpect(status().isOk())
@@ -347,11 +351,11 @@ class OrderQueryIntegrationTest {
 
         Customer customer = createCustomer("+79000000116");
 
-        long orderId = createOrder(customer.id(), "ACCEPTED", "2026-11-01T10:00:00Z");
+        long orderId = createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
         getAsCustomer(ORDERS + "/" + orderId, customer)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+                .andExpect(jsonPath("$.status").value(ACCEPTED_STATUS));
 
         int updated = jdbc.sql("""
                 UPDATE orders
@@ -417,7 +421,7 @@ class OrderQueryIntegrationTest {
         Customer first = createCustomer("+79000000117");
         Customer second = createCustomer("+79000000118");
 
-        long ownOrder = createOrder(first.id(), "ACCEPTED", "2026-11-01T10:00:00Z");
+        long ownOrder = createOrder(first.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
         createOrder(second.id(), "READY", "2026-11-01T11:00:00Z");
 
@@ -433,9 +437,9 @@ class OrderQueryIntegrationTest {
         Customer first = createCustomer("+79000000119");
         Customer second = createCustomer("+79000000120");
 
-        long ownOrder = createOrder(first.id(), "ACCEPTED", "2026-11-01T10:00:00Z");
+        long ownOrder = createOrder(first.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        createOrder(second.id(), "COMPLETED", "2026-11-01T12:00:00Z");
+        createOrder(second.id(), COMPLETED_STATUS, "2026-11-01T12:00:00Z");
 
         getAsCustomer(ORDERS + "/latest", first)
                 .andExpect(status().isOk())
@@ -447,9 +451,9 @@ class OrderQueryIntegrationTest {
 
         Customer customer = createCustomer("+79000000121");
 
-        long first = createOrder(customer.id(), "ACCEPTED", "2026-11-01T10:00:00Z");
+        long first = createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        long second = createOrder(customer.id(), "READY", "2026-11-01T10:00:00Z");
+        long second = createOrder(customer.id(), "READY", SAME_COMPLETION_TIME);
 
         getAsCustomer(ORDERS + "/active", customer)
                 .andExpect(status().isOk())

@@ -166,5 +166,15 @@ public class PhotoProcessor {
         return output.toByteArray();
     }
 
-    public record NormalizedPhoto(byte[] bytes, String contentType, int width, int height) {}
+    public record NormalizedPhoto(byte[] bytes, String contentType, int width, int height) {
+
+        public NormalizedPhoto {
+            bytes = bytes.clone();
+        }
+
+        @Override
+        public byte[] bytes() {
+            return bytes.clone();
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
@@ -95,12 +96,13 @@ class KitchenOrderQueryIntegrationTest {
                     .andExpect(jsonPath("$.items[0].modifiers_snapshot[*].name", contains("Соус", "Без лука")))
                     .andExpect(
                             jsonPath("$.items[0].modifiers_snapshot[0].price").value(0.10));
-            if (initial == OrderStatus.CANCELLED) {
-                response.andExpect(jsonPath("$.cancelled_at")
-                                .value(CREATED.plusSeconds(180).toString()))
-                        .andExpect(jsonPath("$.cancellation_reason").value("OUT_OF_STOCK"))
-                        .andExpect(jsonPath("$.cancellation_comment").value("Закончился соус"));
-            }
+            boolean cancelled = initial == OrderStatus.CANCELLED;
+            String cancelledAt = cancelled ? CREATED.plusSeconds(180).toString() : null;
+            String reason = cancelled ? "OUT_OF_STOCK" : null;
+            String comment = cancelled ? "Закончился соус" : null;
+            response.andExpect(jsonPath("$.cancelled_at").value(cancelledAt))
+                    .andExpect(jsonPath("$.cancellation_reason").value(reason))
+                    .andExpect(jsonPath("$.cancellation_comment").value(comment));
         }
     }
 
@@ -342,19 +344,20 @@ class KitchenOrderQueryIntegrationTest {
     }
 
     private long insertPlace() {
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
 				VALUES ('Тест очереди', 'Тестовый адрес', 'CLOSED', '10:00', '22:00', ?) RETURNING id
-				""", Long.class, Timestamp.from(CREATED));
+				""", Long.class, Timestamp.from(CREATED)));
     }
 
     private long insertOrder(long placeId, OrderStatus initial, Instant created, String modifiers) {
-        long user = jdbc.queryForObject("SELECT id FROM users WHERE phone = '+79000000001'", Long.class);
+        long user =
+                requireNonNull(jdbc.queryForObject("SELECT id FROM users WHERE phone = '+79000000001'", Long.class));
         BigDecimal amount = new BigDecimal(modifiers == null || "[]".equals(modifiers) ? "500.00" : "500.20");
         boolean cooking =
                 initial == OrderStatus.COOKING || initial == OrderStatus.READY || initial == OrderStatus.COMPLETED;
         boolean ready = initial == OrderStatus.READY || initial == OrderStatus.COMPLETED;
-        long id = jdbc.queryForObject(
+        long id = requireNonNull(jdbc.queryForObject(
                 """
 				INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, order_type, created_at,
 				                    cooking_started_at, ready_at, completed_at, cancelled_at, cancellation_reason)
@@ -370,7 +373,7 @@ class KitchenOrderQueryIntegrationTest {
                 ready ? Timestamp.from(created.plusSeconds(120)) : null,
                 initial == OrderStatus.COMPLETED ? Timestamp.from(created.plusSeconds(180)) : null,
                 initial == OrderStatus.CANCELLED ? Timestamp.from(created.plusSeconds(180)) : null,
-                initial == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null);
+                initial == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null));
         jdbc.update("""
 				INSERT INTO order_items (order_id, menu_item_id, dish_name, base_price, quantity, subtotal, modifiers_snapshot)
 				VALUES (?, NULL, 'Снимок шаурмы', 250.00, 2, ?, CAST(? AS jsonb))

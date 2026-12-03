@@ -48,10 +48,6 @@ public class CustomerOrderItemEntity {
     @Column(name = "modifiers_snapshot", columnDefinition = "jsonb")
     private List<ModifierSnapshot> modifiersSnapshot;
 
-    public List<ModifierSnapshot> getModifiersSnapshot() {
-        return modifiersSnapshot == null ? null : List.copyOf(modifiersSnapshot);
-    }
-
     public OrderItemSnapshot toSnapshot() {
         return new OrderItemSnapshot(menuItemId, dishName, basePrice, quantity, subtotal, modifiersSnapshot);
     }

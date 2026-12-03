@@ -62,7 +62,7 @@ public class CatalogService {
                     item.basePrice(),
                     item.category(),
                     item.available(),
-                    List.copyOf(itemModifiers),
+                    itemModifiers,
                     item.photo()));
         }
 

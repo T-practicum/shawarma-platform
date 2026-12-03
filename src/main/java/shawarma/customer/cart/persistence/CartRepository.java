@@ -18,6 +18,8 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class CartRepository {
 
+    private static final String CART_ID_PARAM = "cartId";
+
     private final JdbcClient jdbc;
     private final ObjectMapper json;
 
@@ -49,7 +51,7 @@ public class CartRepository {
                 WHERE cart_id = :cartId
                 ORDER BY id
                 """)
-                .param("cartId", cartId)
+                .param(CART_ID_PARAM, cartId)
                 .query((result, rowNumber) -> new ItemRow(
                         result.getLong("id"),
                         result.getLong("menu_item_id"),
@@ -87,7 +89,7 @@ public class CartRepository {
                     CAST(:modifiers AS jsonb)
                 )
                 """)
-                .param("cartId", cartId)
+                .param(CART_ID_PARAM, cartId)
                 .param("menuItemId", menuItemId)
                 .param("quantity", quantity)
                 .param("modifiers", json.writeValueAsString(modifiers))
@@ -100,7 +102,7 @@ public class CartRepository {
                 SET quantity = :quantity
                 WHERE cart_id = :cartId AND id = :itemId
                 """)
-                .param("cartId", cartId)
+                .param(CART_ID_PARAM, cartId)
                 .param("itemId", itemId)
                 .param("quantity", quantity)
                 .update();
@@ -110,7 +112,7 @@ public class CartRepository {
         jdbc.sql("""
                 DELETE FROM cart_items
                 WHERE cart_id = :cartId AND id = :itemId
-                """).param("cartId", cartId).param("itemId", itemId).update();
+                """).param(CART_ID_PARAM, cartId).param("itemId", itemId).update();
     }
 
     public void touch(long cartId, Instant now) {
@@ -118,7 +120,7 @@ public class CartRepository {
                 UPDATE carts
                 SET updated_at = :now
                 WHERE id = :cartId
-                """).param("cartId", cartId).param("now", utc(now)).update();
+                """).param(CART_ID_PARAM, cartId).param("now", utc(now)).update();
     }
 
     public void deleteCart(long userId) {
@@ -144,7 +146,12 @@ public class CartRepository {
 
     public record CartRow(long id, long userId, long placeId, Instant updatedAt) {}
 
-    public record ItemRow(long id, long menuItemId, int quantity, List<SavedModifier> modifiers) {}
+    public record ItemRow(long id, long menuItemId, int quantity, List<SavedModifier> modifiers) {
+
+        public ItemRow {
+            modifiers = List.copyOf(modifiers);
+        }
+    }
 
     public record SavedModifier(
             @JsonProperty("modifier_id") long modifierId, ModifierType type, String name, BigDecimal price) {}

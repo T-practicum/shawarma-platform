@@ -50,12 +50,4 @@ public class StopListItem {
     public Change toChange() {
         return new Change(id, type, available);
     }
-
-    public static StopListItem from(Change change) {
-        var item = new StopListItem();
-        item.id = change.id();
-        item.type = change.type();
-        item.available = change.available();
-        return item;
-    }
 }

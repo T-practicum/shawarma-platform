@@ -39,10 +39,16 @@ public class CartCatalogService {
                     new Modifier(row.id(), row.menuItemId(), row.name(), row.price(), row.type(), row.available()));
         }
 
-        return new Snapshot(placeId, Map.copyOf(dishes), Map.copyOf(modifiers));
+        return new Snapshot(placeId, dishes, modifiers);
     }
 
-    public record Snapshot(long placeId, Map<Long, Dish> dishes, Map<Long, Modifier> modifiers) {}
+    public record Snapshot(long placeId, Map<Long, Dish> dishes, Map<Long, Modifier> modifiers) {
+
+        public Snapshot {
+            dishes = Map.copyOf(dishes);
+            modifiers = Map.copyOf(modifiers);
+        }
+    }
 
     public record Dish(long id, String name, BigDecimal price, boolean available, boolean archived) {}
 

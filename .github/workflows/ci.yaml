@@ -92,14 +92,6 @@ jobs:
       - name: Run Java tests, Liquibase migrations and static analysis
         run: ./gradlew --no-daemon --continue check
 
-      - name: Check Java formatting (advisory)
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        run: |
-          mkdir -p build/reports/spotless
-          ./gradlew --no-daemon spotlessCheck 2>&1 | tee build/reports/spotless/check.log
-
       # =========== Этап 2: runtime-образ и отказоустойчивость ===========
       # Проверяем собранный Docker-образ приложения, схему БД, health и восстановление после сбоя БД.
       - name: Verify runtime image, schema & DB recovery
@@ -116,7 +108,6 @@ jobs:
             build/reports/tests/test/
             build/reports/pmd/
             build/reports/spotbugs/
-            build/reports/spotless/
             build/ci/
           if-no-files-found: warn
           retention-days: 7

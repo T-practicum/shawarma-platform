@@ -39,7 +39,7 @@ public class PhotoCleanupService {
                 storage.delete(candidate.objectKey());
             } catch (ApiException exception) {
                 photos.deferDeletion(candidate.id(), clock.instant());
-                log.warn("Удаление фото {} отложено", candidate.id());
+                log.atWarn().addArgument(candidate::id).log("Удаление фото {} отложено");
                 continue;
             }
             photos.removeDeleted(candidate.id());

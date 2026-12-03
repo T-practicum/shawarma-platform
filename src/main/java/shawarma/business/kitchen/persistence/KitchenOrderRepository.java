@@ -21,6 +21,8 @@ import shawarma.shared.order.OrderType;
 @RequiredArgsConstructor
 public class KitchenOrderRepository {
 
+    private static final String PLACE_ID_PARAM = "placeId";
+
     private static final String ORDER_COLUMNS = """
 			id, place_id, created_at, cooking_started_at, ready_at, completed_at, cancelled_at,
 			cancellation_reason, cancellation_comment, status, order_type, customer_name, total_amount
@@ -52,7 +54,7 @@ public class KitchenOrderRepository {
 				WHERE place_id = :placeId AND status IN ('ACCEPTED', 'COOKING', 'READY')
 				ORDER BY created_at, id
 				""")
-                .param("placeId", placeId)
+                .param(PLACE_ID_PARAM, placeId)
                 .query(ORDER_ROW_MAPPER)
                 .list();
     }
@@ -63,7 +65,7 @@ public class KitchenOrderRepository {
 				WHERE place_id = :placeId AND status = :status
 				ORDER BY created_at, id
 				""")
-                .param("placeId", placeId)
+                .param(PLACE_ID_PARAM, placeId)
                 .param("status", status.name())
                 .query(ORDER_ROW_MAPPER)
                 .list();
@@ -72,7 +74,7 @@ public class KitchenOrderRepository {
     public Optional<OrderRow> findByIdAndPlaceId(long id, long placeId) {
         return jdbc.sql("SELECT " + ORDER_COLUMNS + "FROM orders WHERE id = :id AND place_id = :placeId")
                 .param("id", id)
-                .param("placeId", placeId)
+                .param(PLACE_ID_PARAM, placeId)
                 .query(ORDER_ROW_MAPPER)
                 .optional();
     }
@@ -90,7 +92,7 @@ public class KitchenOrderRepository {
 				WHERE id = :id AND place_id = :placeId FOR UPDATE
 				""")
                 .param("id", orderId)
-                .param("placeId", placeId)
+                .param(PLACE_ID_PARAM, placeId)
                 .query((row, number) ->
                         new LockedOrder(OrderStatus.valueOf(row.getString("status")), instant(row, "ready_at")))
                 .optional();
@@ -107,7 +109,7 @@ public class KitchenOrderRepository {
 				RETURNING
 				""" + ORDER_COLUMNS)
                 .param("id", orderId)
-                .param("placeId", placeId)
+                .param(PLACE_ID_PARAM, placeId)
                 .param("current", current.name())
                 .param("target", target.name())
                 .param("now", now.atOffset(ZoneOffset.UTC))
@@ -124,7 +126,7 @@ public class KitchenOrderRepository {
 				RETURNING
 				""" + ORDER_COLUMNS)
                 .param("id", orderId)
-                .param("placeId", placeId)
+                .param(PLACE_ID_PARAM, placeId)
                 .param("current", current.name())
                 .param("reason", reason.name())
                 .param("comment", comment, Types.VARCHAR)

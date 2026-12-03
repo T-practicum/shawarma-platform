@@ -16,8 +16,14 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class PhotoRepository {
 
-    private static final String UNREFERENCED = """
-            NOT EXISTS (SELECT 1 FROM places WHERE id = asset.place_id AND photo_id = asset.id)
+    private static final int EXPECTED_TARGET_ROWS = 1;
+
+    private static final String PLACE_ID_PARAM = "placeId";
+    private static final String ITEM_ID_PARAM = "itemId";
+    private static final String NOW_PARAM = "now";
+
+    private static final String AND_UNREFERENCED = """
+            AND NOT EXISTS (SELECT 1 FROM places WHERE id = asset.place_id AND photo_id = asset.id)
             AND NOT EXISTS (SELECT 1 FROM menu_items WHERE id = asset.menu_item_id AND photo_id = asset.id)
             """;
 
@@ -26,14 +32,14 @@ public class PhotoRepository {
     public boolean targetExists(long placeId, Long itemId) {
         if (itemId == null) {
             return jdbc.sql("SELECT id FROM places WHERE id = :placeId")
-                    .param("placeId", placeId)
+                    .param(PLACE_ID_PARAM, placeId)
                     .query(Long.class)
                     .optional()
                     .isPresent();
         }
         return jdbc.sql("SELECT id FROM menu_items WHERE place_id = :placeId AND id = :itemId")
-                .param("placeId", placeId)
-                .param("itemId", itemId)
+                .param(PLACE_ID_PARAM, placeId)
+                .param(ITEM_ID_PARAM, itemId)
                 .query(Long.class)
                 .optional()
                 .isPresent();
@@ -43,13 +49,13 @@ public class PhotoRepository {
     public Optional<Target> lockTarget(long placeId, Long itemId) {
         if (itemId == null) {
             return jdbc.sql("SELECT photo_id FROM places WHERE id = :placeId FOR NO KEY UPDATE")
-                    .param("placeId", placeId)
+                    .param(PLACE_ID_PARAM, placeId)
                     .query((row, index) -> new Target(row.getObject("photo_id", UUID.class)))
                     .optional();
         }
         return jdbc.sql("SELECT photo_id FROM menu_items WHERE place_id = :placeId AND id = :itemId FOR NO KEY UPDATE")
-                .param("placeId", placeId)
-                .param("itemId", itemId)
+                .param(PLACE_ID_PARAM, placeId)
+                .param(ITEM_ID_PARAM, itemId)
                 .query((row, index) -> new Target(row.getObject("photo_id", UUID.class)))
                 .optional();
     }
@@ -73,15 +79,15 @@ public class PhotoRepository {
                         :size, :width, :height, 'PENDING', :now, :now)
                 """)
                 .param("id", photoId)
-                .param("placeId", placeId)
-                .param("itemId", itemId, Types.BIGINT)
+                .param(PLACE_ID_PARAM, placeId)
+                .param(ITEM_ID_PARAM, itemId, Types.BIGINT)
                 .param("employeeId", employeeId)
                 .param("objectKey", objectKey)
                 .param("mediaType", mediaType)
                 .param("size", size)
                 .param("width", width)
                 .param("height", height)
-                .param("now", now.atOffset(ZoneOffset.UTC))
+                .param(NOW_PARAM, now.atOffset(ZoneOffset.UTC))
                 .update();
     }
 
@@ -93,9 +99,9 @@ public class PhotoRepository {
                   AND status = 'PENDING'
                 """)
                         .param("id", photoId)
-                        .param("placeId", placeId)
-                        .param("itemId", itemId, Types.BIGINT)
-                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .param(PLACE_ID_PARAM, placeId)
+                        .param(ITEM_ID_PARAM, itemId, Types.BIGINT)
+                        .param(NOW_PARAM, now.atOffset(ZoneOffset.UTC))
                         .update()
                 == 1;
     }
@@ -105,17 +111,17 @@ public class PhotoRepository {
         int updated;
         if (itemId == null) {
             updated = jdbc.sql("UPDATE places SET photo_id = :photoId WHERE id = :placeId")
-                    .param("placeId", placeId)
+                    .param(PLACE_ID_PARAM, placeId)
                     .param("photoId", photoId, Types.OTHER)
                     .update();
         } else {
             updated = jdbc.sql("UPDATE menu_items SET photo_id = :photoId WHERE place_id = :placeId AND id = :itemId")
-                    .param("placeId", placeId)
-                    .param("itemId", itemId)
+                    .param(PLACE_ID_PARAM, placeId)
+                    .param(ITEM_ID_PARAM, itemId)
                     .param("photoId", photoId, Types.OTHER)
                     .update();
         }
-        if (updated != 1) {
+        if (updated != EXPECTED_TARGET_ROWS) {
             throw new IllegalStateException("Карточка для фотографии не найдена");
         }
     }
@@ -125,10 +131,9 @@ public class PhotoRepository {
         return jdbc.sql("""
                 UPDATE media_assets asset SET status = 'DELETE_PENDING', updated_at = :now
                 WHERE id = :id AND status IN ('PENDING', 'READY')
-                  AND (%s)
-                """.formatted(UNREFERENCED))
+                """ + AND_UNREFERENCED)
                         .param("id", photoId)
-                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .param(NOW_PARAM, now.atOffset(ZoneOffset.UTC))
                         .update()
                 == 1;
     }
@@ -138,14 +143,14 @@ public class PhotoRepository {
                 WITH expired AS (
                     SELECT asset.id FROM media_assets asset
                     WHERE status = 'PENDING' AND updated_at <= :cutoff
-                      AND (%s)
+                """ + AND_UNREFERENCED + """
                     ORDER BY updated_at, id LIMIT :limit FOR NO KEY UPDATE OF asset SKIP LOCKED
                 )
                 UPDATE media_assets asset SET status = 'DELETE_PENDING', updated_at = :now
                 FROM expired WHERE asset.id = expired.id
-                """.formatted(UNREFERENCED))
+                """)
                 .param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
-                .param("now", now.atOffset(ZoneOffset.UTC))
+                .param(NOW_PARAM, now.atOffset(ZoneOffset.UTC))
                 .param("limit", limit)
                 .update();
     }
@@ -153,9 +158,10 @@ public class PhotoRepository {
     public List<DeletionCandidate> findDeletions(Instant cutoff, int limit) {
         return jdbc.sql("""
                 SELECT id, object_key FROM media_assets asset
-                WHERE status = 'DELETE_PENDING' AND updated_at <= :cutoff AND (%s)
+                WHERE status = 'DELETE_PENDING' AND updated_at <= :cutoff
+                """ + AND_UNREFERENCED + """
                 ORDER BY updated_at, id LIMIT :limit
-                """.formatted(UNREFERENCED))
+                """)
                 .param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
                 .param("limit", limit)
                 .query((row, index) ->
@@ -167,13 +173,16 @@ public class PhotoRepository {
         jdbc.sql("""
                 UPDATE media_assets SET updated_at = :now
                 WHERE id = :id AND status = 'DELETE_PENDING' AND updated_at < :now
-                """).param("id", id).param("now", now.atOffset(ZoneOffset.UTC)).update();
+                """)
+                .param("id", id)
+                .param(NOW_PARAM, now.atOffset(ZoneOffset.UTC))
+                .update();
     }
 
     public void removeDeleted(UUID id) {
         jdbc.sql("""
-                DELETE FROM media_assets asset WHERE id = :id AND status = 'DELETE_PENDING' AND (%s)
-                """.formatted(UNREFERENCED)).param("id", id).update();
+                DELETE FROM media_assets asset WHERE id = :id AND status = 'DELETE_PENDING'
+                """ + AND_UNREFERENCED).param("id", id).update();
     }
 
     public record Target(UUID photoId) {}

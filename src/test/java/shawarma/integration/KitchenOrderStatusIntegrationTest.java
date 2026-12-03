@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -73,6 +74,8 @@ import shawarma.support.PostgresTestConfiguration;
 @Import({PostgresTestConfiguration.class, KitchenOrderStatusIntegrationTest.ClockConfiguration.class})
 class KitchenOrderStatusIntegrationTest {
 
+    private static final String START_COOKING_REQUEST = "{\"status\":\"COOKING\"}";
+
     private static final Instant NOW = Instant.parse("2026-11-08T12:00:00Z");
     private static final Instant CREATED = NOW.minusSeconds(3600);
 
@@ -117,7 +120,7 @@ class KitchenOrderStatusIntegrationTest {
         clock.set(NOW);
         own = insertPlace();
         foreign = insertPlace();
-        user = jdbc.queryForObject("SELECT id FROM users WHERE phone = '+79000000001'", Long.class);
+        user = requireNonNull(jdbc.queryForObject("SELECT id FROM users WHERE phone = '+79000000001'", Long.class));
     }
 
     @AfterEach
@@ -137,7 +140,7 @@ class KitchenOrderStatusIntegrationTest {
         String itemsBefore = itemsSnapshot(id);
         Instant cooking = NOW.plusNanos(123456000);
         clock.set(NOW.plusNanos(123456789));
-        update(id, "{\"status\":\"COOKING\"}")
+        update(id, START_COOKING_REQUEST)
                 .andExpect(status().isOk())
                 .andExpect(content()
                         .json(expectedOrder(id, OrderStatus.COOKING, cooking, null, null), JsonCompareMode.STRICT));
@@ -313,7 +316,7 @@ class KitchenOrderStatusIntegrationTest {
         statistics.setStatisticsEnabled(true);
         statistics.clear();
         try {
-            update(id, "{\"status\":\"COOKING\"}")
+            update(id, START_COOKING_REQUEST)
                     .andExpect(status().isOk())
                     .andExpect(content()
                             .json(expectedOrder(id, OrderStatus.COOKING, NOW, null, null), JsonCompareMode.STRICT));
@@ -325,26 +328,31 @@ class KitchenOrderStatusIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"a,500,true", "a,501,false", "😀,500,true", "😀,501,false"})
-    void cancellationCommentLimitCountsUnicodeCodePoints(String character, int length, boolean allowed)
-            throws Exception {
+    @ValueSource(strings = {"a", "😀"})
+    void cancellationAcceptsFiveHundredUnicodeCodePoints(String character) throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        String comment = character.repeat(500);
+        update(id, cancellationWithComment(comment))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellation_comment").value(comment));
+        assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id))
+                .isEqualTo(comment);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "😀"})
+    void cancellationRejectsMoreThanFiveHundredUnicodeCodePoints(String character) throws Exception {
         long id = insertOrder(own, OrderStatus.ACCEPTED);
         String before = orderSnapshot(id);
-        String comment = character.repeat(length);
-        String body = "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":\""
+        update(id, cancellationWithComment(character.repeat(501)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+    }
+
+    private static String cancellationWithComment(String comment) {
+        return "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":\""
                 + comment + "\"}";
-        if (allowed) {
-            update(id, body)
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.cancellation_comment").value(comment));
-            assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id))
-                    .isEqualTo(comment);
-        } else {
-            update(id, body)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-            assertThat(orderSnapshot(id)).isEqualTo(before);
-        }
     }
 
     @ParameterizedTest
@@ -369,11 +377,11 @@ class KitchenOrderStatusIntegrationTest {
         long id = insertOrder(own, OrderStatus.ACCEPTED);
         long other = insertOrder(foreign, OrderStatus.ACCEPTED);
         String foreignBefore = orderSnapshot(other);
-        mvc.perform(employeeRequest(id, "{\"status\":\"COOKING\"}", role)).andExpect(status().isOk());
-        mvc.perform(employeeRequest(other, "{\"status\":\"COOKING\"}", role))
+        mvc.perform(employeeRequest(id, START_COOKING_REQUEST, role)).andExpect(status().isOk());
+        mvc.perform(employeeRequest(other, START_COOKING_REQUEST, role))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-        mvc.perform(employeeRequest(Long.MAX_VALUE, "{\"status\":\"COOKING\"}", role))
+        mvc.perform(employeeRequest(Long.MAX_VALUE, START_COOKING_REQUEST, role))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
         assertThat(orderSnapshot(other)).isEqualTo(foreignBefore);
@@ -383,11 +391,11 @@ class KitchenOrderStatusIntegrationTest {
     void endpointRequiresEmployeeJwtAndServiceAlsoChecksAccess() throws Exception {
         long id = insertOrder(own, OrderStatus.ACCEPTED);
         String before = orderSnapshot(id);
-        mvc.perform(request(id, "{\"status\":\"COOKING\"}")).andExpect(status().isUnauthorized());
-        mvc.perform(request(id, "{\"status\":\"COOKING\"}").header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
+        mvc.perform(request(id, START_COOKING_REQUEST)).andExpect(status().isUnauthorized());
+        mvc.perform(request(id, START_COOKING_REQUEST).header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
                 .andExpect(status().isUnauthorized());
         String customer = tokens.issue("customer", Map.of("role", "ROLE_CUSTOMER", "user_id", user, "name", "Клиент"));
-        mvc.perform(request(id, "{\"status\":\"COOKING\"}").header(HttpHeaders.AUTHORIZATION, "Bearer " + customer))
+        mvc.perform(request(id, START_COOKING_REQUEST).header(HttpHeaders.AUTHORIZATION, "Bearer " + customer))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.COOKING, null, null))
@@ -462,8 +470,8 @@ class KitchenOrderStatusIntegrationTest {
         try (var executor = Executors.newFixedThreadPool(2);
                 var connection = dataSource.getConnection()) {
             lock(connection, id);
-            var firstRequest = employeeRequest(id, "{\"status\":\"COOKING\"}", EmployeeRole.COOK);
-            var secondRequest = employeeRequest(id, "{\"status\":\"COOKING\"}", EmployeeRole.MANAGER);
+            var firstRequest = employeeRequest(id, START_COOKING_REQUEST, EmployeeRole.COOK);
+            var secondRequest = employeeRequest(id, START_COOKING_REQUEST, EmployeeRole.MANAGER);
             var first = executor.submit(
                     () -> mvc.perform(firstRequest).andReturn().getResponse().getStatus());
             var second = executor.submit(
@@ -518,10 +526,10 @@ class KitchenOrderStatusIntegrationTest {
     }
 
     private long insertPlace() {
-        long id = jdbc.queryForObject("""
+        long id = requireNonNull(jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
 				VALUES ('Тест статуса заказа', 'Тестовый адрес', 'CLOSED', '10:00', '22:00', ?) RETURNING id
-				""", Long.class, Timestamp.from(CREATED));
+				""", Long.class, Timestamp.from(CREATED)));
         createdPlaces.add(id);
         return id;
     }
@@ -533,7 +541,7 @@ class KitchenOrderStatusIntegrationTest {
                 || initial == OrderStatus.CANCELLED;
         boolean ready =
                 initial == OrderStatus.READY || initial == OrderStatus.COMPLETED || initial == OrderStatus.CANCELLED;
-        long id = jdbc.queryForObject(
+        long id = requireNonNull(jdbc.queryForObject(
                 """
 				INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, order_type, created_at,
 				                    cooking_started_at, ready_at, completed_at, cancelled_at, cancellation_reason)
@@ -548,7 +556,7 @@ class KitchenOrderStatusIntegrationTest {
                 ready ? Timestamp.from(NOW.minusSeconds(600)) : null,
                 initial == OrderStatus.COMPLETED ? Timestamp.from(NOW.minusSeconds(60)) : null,
                 initial == OrderStatus.CANCELLED ? Timestamp.from(NOW.minusSeconds(60)) : null,
-                initial == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null);
+                initial == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null));
         createdOrders.add(id);
         jdbc.update("""
 				INSERT INTO order_items (order_id, menu_item_id, dish_name, base_price, quantity, subtotal, modifiers_snapshot)
@@ -634,10 +642,10 @@ class KitchenOrderStatusIntegrationTest {
     private void awaitBlocked(int count) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
         while (System.nanoTime() < deadline) {
-            int blocked = jdbc.queryForObject(
+            int blocked = requireNonNull(jdbc.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
                             + "AND wait_event_type = 'Lock' AND query ILIKE '%orders%' AND query ILIKE '%FOR UPDATE%'",
-                    Integer.class);
+                    Integer.class));
             if (blocked >= count) {
                 return;
             }

@@ -46,6 +46,7 @@ public class PhotoObjectStorage {
         }
     }
 
+    @SuppressWarnings("PMD.PreserveStackTrace") // В журнале оставляем операцию и тип сбоя SDK.
     public void put(String objectKey, byte[] bytes, String contentType) {
         requireConfigured();
         try {
@@ -53,13 +54,14 @@ public class PhotoObjectStorage {
                     request -> request.bucket(bucket).key(objectKey).contentType(contentType),
                     RequestBody.fromBytes(bytes));
         } catch (SdkException exception) {
-            log.warn(
-                    "Запись фото в S3 завершилась ошибкой ({})",
-                    exception.getClass().getSimpleName());
+            log.atWarn()
+                    .addArgument(() -> exception.getClass().getSimpleName())
+                    .log("Запись фото в S3 завершилась ошибкой ({})");
             throw unavailable();
         }
     }
 
+    @SuppressWarnings("PMD.PreserveStackTrace") // Подробности SDK могут содержать данные запроса.
     public InputStream open(String objectKey) {
         requireConfigured();
         try {
@@ -68,13 +70,14 @@ public class PhotoObjectStorage {
             log.warn("Файл опубликованного фото отсутствует в S3: {}", objectKey);
             throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Фото не найдено", exception);
         } catch (SdkException exception) {
-            log.warn(
-                    "Чтение фото из S3 завершилось ошибкой ({})",
-                    exception.getClass().getSimpleName());
+            log.atWarn()
+                    .addArgument(() -> exception.getClass().getSimpleName())
+                    .log("Чтение фото из S3 завершилось ошибкой ({})");
             throw unavailable();
         }
     }
 
+    @SuppressWarnings("PMD.PreserveStackTrace") // Подробности SDK могут содержать данные запроса.
     public void delete(String objectKey) {
         requireConfigured();
         try {
@@ -82,9 +85,9 @@ public class PhotoObjectStorage {
         } catch (NoSuchKeyException ignored) {
             // Объект мог быть удалён при предыдущей попытке.
         } catch (SdkException exception) {
-            log.warn(
-                    "Удаление фото из S3 завершилось ошибкой ({})",
-                    exception.getClass().getSimpleName());
+            log.atWarn()
+                    .addArgument(() -> exception.getClass().getSimpleName())
+                    .log("Удаление фото из S3 завершилось ошибкой ({})");
             throw unavailable();
         }
     }

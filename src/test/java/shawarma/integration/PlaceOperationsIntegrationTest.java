@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -91,8 +92,10 @@ class PlaceOperationsIntegrationTest {
     @BeforeEach
     void resetPlaces() {
         clock.set(NOW);
-        own = jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class);
-        foreign = jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_hub_manager'", Long.class);
+        own = requireNonNull(
+                jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class));
+        foreign = requireNonNull(
+                jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_hub_manager'", Long.class));
         jdbc.update("UPDATE places SET status = 'OPEN', paused_until = NULL, pause_started_at = NULL, "
                 + "opening_time = '10:00', closing_time = '22:00'");
     }
@@ -359,10 +362,10 @@ class PlaceOperationsIntegrationTest {
     private void awaitBlocked(int count) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            int blocked = jdbc.queryForObject(
+            int blocked = requireNonNull(jdbc.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity "
                             + "WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%places%'",
-                    Integer.class);
+                    Integer.class));
             if (blocked >= count) {
                 return;
             }

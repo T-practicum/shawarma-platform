@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
@@ -54,6 +55,8 @@ import shawarma.support.PostgresTestConfiguration;
 @Transactional
 class MenuQueryIntegrationTest {
 
+    private static final String ADDON_TYPE = "ADDON";
+
     @Autowired
     private MockMvc mvc;
 
@@ -78,27 +81,27 @@ class MenuQueryIntegrationTest {
     @Test
     void returnsFullMenuWithModifiersOfEachDishEvenWhenPlaceIsClosed() throws Exception {
         long own = insertPlace();
-        long shawarma = jdbc.queryForObject("""
+        long shawarma = requireNonNull(jdbc.queryForObject("""
 				INSERT INTO menu_items (place_id, name, description, base_price, category, is_available, is_archived, cooking_time)
 				VALUES (?, 'Шаурма классическая', 'Курица и овощи', 250.00, 'SHAWARMA', true, false, 10) RETURNING id
-				""", Long.class, own);
-        long drink = jdbc.queryForObject("""
+				""", Long.class, own));
+        long drink = requireNonNull(jdbc.queryForObject("""
 				INSERT INTO menu_items (place_id, name, description, base_price, category, is_available, is_archived, cooking_time)
 				VALUES (?, 'Морс', 'Ягодный напиток', 80.00, 'DRINKS', false, false, 1) RETURNING id
-				""", Long.class, own);
-        long archived = jdbc.queryForObject("""
+				""", Long.class, own));
+        long archived = requireNonNull(jdbc.queryForObject("""
 				INSERT INTO menu_items (place_id, name, description, base_price, category, is_available, is_archived, cooking_time)
 				VALUES (?, 'Старая закуска', NULL, 99999999.99, 'SNACKS', true, true, 5) RETURNING id
-				""", Long.class, own);
-        long sauce = insertModifier(shawarma, "Соус", "0.10", "ADDON", true);
+				""", Long.class, own));
+        long sauce = insertModifier(shawarma, "Соус", "0.10", ADDON_TYPE, true);
         long exclusion = insertModifier(shawarma, "Без лука", "0.00", "EXCLUSION", true);
-        long cheese = insertModifier(shawarma, "Сыр", "30.00", "ADDON", false);
-        long archivedModifier = insertModifier(archived, "Соус к закуске", "1.25", "ADDON", true);
-        long foreignDish = jdbc.queryForObject("""
+        long cheese = insertModifier(shawarma, "Сыр", "30.00", ADDON_TYPE, false);
+        long archivedModifier = insertModifier(archived, "Соус к закуске", "1.25", ADDON_TYPE, true);
+        long foreignDish = requireNonNull(jdbc.queryForObject("""
 				INSERT INTO menu_items (place_id, name, base_price, category, cooking_time)
 				VALUES (?, 'Чужое блюдо', 100.00, 'SNACKS', 1) RETURNING id
-				""", Long.class, insertPlace());
-        insertModifier(foreignDish, "Чужой соус", "10.00", "ADDON", true);
+				""", Long.class, insertPlace()));
+        insertModifier(foreignDish, "Чужой соус", "10.00", ADDON_TYPE, true);
 
         String expected =
                 """
@@ -148,11 +151,11 @@ class MenuQueryIntegrationTest {
         long unavailable = insertDish(own, "Морс", false, false);
         long archived = insertDish(own, "Архивное блюдо", false, true);
         long foreign = insertDish(insertPlace(), "Чужое блюдо", true, false);
-        long sauce = insertModifier(available, "Соус", "10.00", "ADDON", true);
-        long cheese = insertModifier(available, "Сыр", "30.00", "ADDON", false);
+        long sauce = insertModifier(available, "Соус", "10.00", ADDON_TYPE, true);
+        long cheese = insertModifier(available, "Сыр", "30.00", ADDON_TYPE, false);
         long exclusion = insertModifier(unavailable, "Без сахара", "0.00", "EXCLUSION", true);
-        insertModifier(archived, "Архивный соус", "10.00", "ADDON", false);
-        insertModifier(foreign, "Чужой соус", "10.00", "ADDON", true);
+        insertModifier(archived, "Архивный соус", "10.00", ADDON_TYPE, false);
+        insertModifier(foreign, "Чужой соус", "10.00", ADDON_TYPE, true);
 
         mvc.perform(stopListRequest(own, own, role))
                 .andExpect(status().isOk())
@@ -176,7 +179,7 @@ class MenuQueryIntegrationTest {
         long own = insertPlace();
         try {
             long item = insertDish(own, "Шаурма", true, false);
-            long modifier = insertModifier(item, "Соус", "10.00", "ADDON", true);
+            long modifier = insertModifier(item, "Соус", "10.00", ADDON_TYPE, true);
             var writer = new TransactionTemplate(transactionManager);
             writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             var query = mockingDetails(modifiers).getMockCreationSettings().getDefaultAnswer();
@@ -219,7 +222,7 @@ class MenuQueryIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]", JsonCompareMode.STRICT));
         long archived = insertDish(own, "Архивное блюдо", true, true);
-        insertModifier(archived, "Соус", "10.00", "ADDON", true);
+        insertModifier(archived, "Соус", "10.00", ADDON_TYPE, true);
         mvc.perform(stopListRequest(own, own, EmployeeRole.COOK))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]", JsonCompareMode.STRICT));
@@ -283,17 +286,17 @@ class MenuQueryIntegrationTest {
     }
 
     private long insertPlace() {
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time)
 				VALUES ('Тестовая точка', 'Тестовый адрес', 'CLOSED', '10:00', '22:00') RETURNING id
-				""", Long.class);
+				""", Long.class));
     }
 
     private long insertDish(long placeId, String name, boolean available, boolean archived) {
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
 				INSERT INTO menu_items (place_id, name, base_price, category, is_available, is_archived, cooking_time)
 				VALUES (?, ?, 100.00, 'SNACKS', ?, ?, 1) RETURNING id
-				""", Long.class, placeId, name, available, archived);
+				""", Long.class, placeId, name, available, archived));
     }
 
     private MockHttpServletRequestBuilder stopListRequest(long requestedPlace, long employeePlace, EmployeeRole role) {
@@ -305,10 +308,11 @@ class MenuQueryIntegrationTest {
     }
 
     private long insertModifier(long itemId, String name, String price, String type, boolean available) {
-        return jdbc.queryForObject("""
+        return requireNonNull(
+                jdbc.queryForObject("""
 				INSERT INTO modifiers (menu_item_id, name, price, type, is_available)
 				VALUES (?, ?, ?, ?, ?) RETURNING id
-				""", Long.class, itemId, name, new BigDecimal(price), type, available);
+				""", Long.class, itemId, name, new BigDecimal(price), type, available));
     }
 
     private MockHttpServletRequestBuilder menuRequest(long requestedPlace, long managerPlace) {

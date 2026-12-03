@@ -1,5 +1,6 @@
 package shawarma.common.security;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -47,7 +48,7 @@ class JwtConfigurationTest {
     @Test
     void passwordsUseArgon2idWithExplicitParametersAndRandomSalt() {
         var encoder = new JwtConfiguration().passwordEncoder();
-        String hash = encoder.encode("shawarma-dev");
+        String hash = requireNonNull(encoder.encode("shawarma-dev"));
         assertThat(hash).startsWith("$argon2id$v=19$m=12288,t=3,p=1$");
         String[] parts = hash.split("\\$");
         assertThat(java.util.Base64.getDecoder().decode(parts[4])).hasSize(16);

@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -61,6 +62,8 @@ import tools.jackson.databind.ObjectMapper;
 @Import({PostgresTestConfiguration.class, PlaceScheduleOperationsIntegrationTest.TimeConfig.class})
 class PlaceScheduleOperationsIntegrationTest {
 
+    private static final String OPEN_STATUS = "OPEN";
+
     private static final String SCHEDULE_OPERATION = "schedule";
 
     private static final Instant NOW = at("12:00:00");
@@ -101,8 +104,10 @@ class PlaceScheduleOperationsIntegrationTest {
     @BeforeEach
     void resetPlaces() {
         clock.set(NOW);
-        own = jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class);
-        foreign = jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_hub_manager'", Long.class);
+        own = requireNonNull(
+                jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class));
+        foreign = requireNonNull(
+                jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_hub_manager'", Long.class));
         jdbc.update("UPDATE places SET status = 'OPEN', paused_until = NULL, pause_started_at = NULL, "
                 + "opening_time = '10:00', closing_time = '22:00'");
     }
@@ -117,7 +122,7 @@ class PlaceScheduleOperationsIntegrationTest {
                 .andExpect(jsonPath("$.place_id").value(own))
                 .andExpect(jsonPath("$.name")
                         .value(jdbc.queryForObject("SELECT name FROM places WHERE id = ?", String.class, own)))
-                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.status").value(OPEN_STATUS))
                 .andExpect(jsonPath("$.opening_time").value("10:00"))
                 .andExpect(jsonPath("$.closing_time").value("22:00"))
                 .andReturn()
@@ -127,7 +132,7 @@ class PlaceScheduleOperationsIntegrationTest {
         assertThat(body.get("photo").isNull()).isTrue();
         assertThat(body.has("paused_until")).isTrue();
         assertThat(body.get("paused_until").isNull()).isTrue();
-        assertPauseCleared("OPEN");
+        assertPauseCleared(OPEN_STATUS);
         assertThat(snapshot("orders")).isEqualTo(orders);
         assertThat(snapshot("order_items")).isEqualTo(items);
     }
@@ -148,7 +153,7 @@ class PlaceScheduleOperationsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.opening_time").value("11:00"))
                 .andExpect(jsonPath("$.closing_time").value("23:00"))
-                .andExpect(jsonPath("$.status").value("OPEN"));
+                .andExpect(jsonPath("$.status").value(OPEN_STATUS));
         assertThat(jdbc.queryForObject("SELECT opening_time::text FROM places WHERE id = ?", String.class, foreign))
                 .isEqualTo("10:00:00");
         assertThat(jdbc.queryForObject("SELECT closing_time::text FROM places WHERE id = ?", String.class, foreign))
@@ -158,25 +163,31 @@ class PlaceScheduleOperationsIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"12:15,PAUSED", "12:14,CLOSING_SOON", "11:59,CLOSED", "23:00,PAUSED"})
-    void newAcceptanceIntervalDeterminesWhetherActivePauseSurvives(String closing, String expected) throws Exception {
+    @ValueSource(strings = {"12:15", "23:00"})
+    void pauseSurvivesWhenNewScheduleStillAcceptsOrders(String closing) throws Exception {
         setPause(NOW.minusSeconds(60), NOW.plusSeconds(3600));
         var response = mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"closing_time\":\"" + closing + "\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value(expected))
+                .andExpect(jsonPath("$.status").value(PlaceStatus.PAUSED.name()))
                 .andReturn()
                 .getResponse();
-        if (PlaceStatus.PAUSED.name().equals(expected)) {
-            assertThat(Instant.parse(json.readTree(response.getContentAsString())
-                            .get("paused_until")
-                            .asString()))
-                    .isEqualTo(NOW.plusSeconds(3600));
-            assertThat(jdbc.queryForObject("SELECT pause_started_at FROM places WHERE id = ?", Timestamp.class, own)
-                            .toInstant())
-                    .isEqualTo(NOW.minusSeconds(60));
-        } else {
-            assertPauseCleared(expected);
-        }
+        assertThat(Instant.parse(json.readTree(response.getContentAsString())
+                        .get("paused_until")
+                        .asString()))
+                .isEqualTo(NOW.plusSeconds(3600));
+        assertThat(jdbc.queryForObject("SELECT pause_started_at FROM places WHERE id = ?", Timestamp.class, own)
+                        .toInstant())
+                .isEqualTo(NOW.minusSeconds(60));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"12:14,CLOSING_SOON", "11:59,CLOSED"})
+    void pauseClearsWhenNewScheduleStopsAcceptingOrders(String closing, String expected) throws Exception {
+        setPause(NOW.minusSeconds(60), NOW.plusSeconds(3600));
+        mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"closing_time\":\"" + closing + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(expected));
+        assertPauseCleared(expected);
     }
 
     @Test
@@ -185,14 +196,14 @@ class PlaceScheduleOperationsIntegrationTest {
         clock.set(at("21:45:00.000001"));
         mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"closing_time\":\"23:00\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("OPEN"));
-        assertPauseCleared("OPEN");
+                .andExpect(jsonPath("$.status").value(OPEN_STATUS));
+        assertPauseCleared(OPEN_STATUS);
         setPause(NOW, null);
         clock.set(NOW.plusSeconds(86400));
         mvc.perform(manager(SCHEDULE_OPERATION, own).content("{\"opening_time\":\"09:00\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("OPEN"));
-        assertPauseCleared("OPEN");
+                .andExpect(jsonPath("$.status").value(OPEN_STATUS));
+        assertPauseCleared(OPEN_STATUS);
     }
 
     @ParameterizedTest
@@ -316,13 +327,12 @@ class PlaceScheduleOperationsIntegrationTest {
                     ? transactions.status(own)
                     : transactions.updateSchedule(own, new ScheduleUpdate(null, java.time.LocalTime.of(23, 0)));
             entityManager.flush();
-            assertThat(view.status().name()).isEqualTo("OPEN");
-            assertPauseCleared("OPEN");
-            if (SCHEDULE_OPERATION.equals(operation)) {
-                assertThat(jdbc.queryForObject("SELECT closing_time FROM places WHERE id = ?", java.sql.Time.class, own)
-                                .toLocalTime())
-                        .isEqualTo(java.time.LocalTime.of(23, 0));
-            }
+            assertThat(view.status().name()).isEqualTo(OPEN_STATUS);
+            assertPauseCleared(OPEN_STATUS);
+            var expectedClosingTime = java.time.LocalTime.of(SCHEDULE_OPERATION.equals(operation) ? 23 : 22, 0);
+            assertThat(jdbc.queryForObject("SELECT closing_time FROM places WHERE id = ?", java.sql.Time.class, own)
+                            .toLocalTime())
+                    .isEqualTo(expectedClosingTime);
             transaction.setRollbackOnly();
         });
         assertThat(snapshot("places")).isEqualTo(before);
@@ -346,8 +356,8 @@ class PlaceScheduleOperationsIntegrationTest {
             assertThat(json.readTree(response.getContentAsString())
                             .get("status")
                             .asString())
-                    .isEqualTo("OPEN");
-            assertPauseCleared("OPEN");
+                    .isEqualTo(OPEN_STATUS);
+            assertPauseCleared(OPEN_STATUS);
         }
     }
 
@@ -405,10 +415,10 @@ class PlaceScheduleOperationsIntegrationTest {
     private void awaitBlocked(int count) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            int blocked = jdbc.queryForObject(
+            int blocked = requireNonNull(jdbc.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity "
                             + "WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%places%'",
-                    Integer.class);
+                    Integer.class));
             if (blocked >= count) {
                 return;
             }

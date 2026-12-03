@@ -11,6 +11,10 @@ import shawarma.customer.order.application.OrderQueryService.CompletedOrders;
 public record CompletedOrdersResponse(
         List<Item> items, @JsonProperty("next_cursor") String nextCursor) {
 
+    public CompletedOrdersResponse {
+        items = List.copyOf(items);
+    }
+
     public static CompletedOrdersResponse from(CompletedOrders page) {
         return new CompletedOrdersResponse(
                 page.items().stream()

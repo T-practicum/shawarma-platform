@@ -257,13 +257,12 @@ public class CartService {
                     item.menuItemId(),
                     dish == null ? "Блюдо недоступно" : dish.name(),
                     item.quantity(),
-                    List.copyOf(modifiers),
+                    modifiers,
                     available,
                     subtotal));
         }
 
-        return new CartView(
-                cart.id(), cart.placeId(), List.copyOf(result), allAvailable ? total : null, cart.updatedAt());
+        return new CartView(cart.id(), cart.placeId(), result, allAvailable ? total : null, cart.updatedAt());
     }
 
     private void validateQuantity(int quantity) {

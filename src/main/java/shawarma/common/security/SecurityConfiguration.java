@@ -18,6 +18,9 @@ import shawarma.shared.media.PhotoView;
 @EnableMethodSecurity
 public class SecurityConfiguration {
 
+    private static final String MANAGER_ROLE = "MANAGER";
+    private static final String CUSTOMER_AUTHORITY = "ROLE_CUSTOMER";
+
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http, SecurityErrorHandler errors, List<JwtPrincipalConverter> converters) throws Exception {
@@ -77,11 +80,11 @@ public class SecurityConfiguration {
                                 "/api/v1/kitchen/orders",
                                 "/api/v1/kitchen/orders/{orderId}",
                                 "/api/v1/business/places/{placeId}/stop-list")
-                        .hasAnyRole("COOK", "MANAGER")
+                        .hasAnyRole("COOK", MANAGER_ROLE)
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/kitchen/orders/{orderId}/status")
-                        .hasAnyRole("COOK", "MANAGER")
+                        .hasAnyRole("COOK", MANAGER_ROLE)
                         .requestMatchers(HttpMethod.POST, "/api/v1/business/places/{placeId}/stop-list")
-                        .hasAnyRole("COOK", "MANAGER")
+                        .hasAnyRole("COOK", MANAGER_ROLE)
 
                         // управление точкой, меню и персоналом - только менеджер
                         .requestMatchers(
@@ -92,33 +95,33 @@ public class SecurityConfiguration {
                                 "/api/v1/business/places/{placeId}/resume",
                                 "/api/v1/business/places/{placeId}/menu",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}/modifiers")
-                        .hasRole("MANAGER")
+                        .hasRole(MANAGER_ROLE)
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/business/places/{placeId}/status",
                                 "/api/v1/business/places/{placeId}/employees",
                                 "/api/v1/business/places/{placeId}/reviews",
                                 "/api/v1/business/places/{placeId}/menu")
-                        .hasRole("MANAGER")
+                        .hasRole(MANAGER_ROLE)
                         .requestMatchers(
                                 HttpMethod.PATCH,
                                 "/api/v1/business/places/{placeId}/schedule",
                                 "/api/v1/business/places/{placeId}/employees/{employeeId}",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}")
-                        .hasRole("MANAGER")
+                        .hasRole(MANAGER_ROLE)
                         .requestMatchers(
                                 HttpMethod.DELETE,
                                 "/api/v1/business/places/{placeId}/promo-codes/{promoId}",
                                 "/api/v1/business/places/{placeId}/photo",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}/photo",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}")
-                        .hasRole("MANAGER")
+                        .hasRole(MANAGER_ROLE)
                         .requestMatchers(
                                 HttpMethod.PUT,
                                 "/api/v1/business/places/{placeId}/photo",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}/photo")
-                        .hasRole("MANAGER")
+                        .hasRole(MANAGER_ROLE)
 
                         // корзина, заказы, отзывы и избранное - покупатель
                         .requestMatchers(
@@ -130,24 +133,24 @@ public class SecurityConfiguration {
                                 "/api/v1/orders/completed",
                                 "/api/v1/orders/latest",
                                 "/api/v1/orders/{orderId}")
-                        .hasAuthority("ROLE_CUSTOMER")
+                        .hasAuthority(CUSTOMER_AUTHORITY)
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/cart/items",
                                 "/api/v1/cart/promo-code/preview",
                                 "/api/v1/orders",
                                 "/api/v1/orders/{orderId}/review")
-                        .hasAuthority("ROLE_CUSTOMER")
+                        .hasAuthority(CUSTOMER_AUTHORITY)
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/cart/items/{itemId}")
-                        .hasAuthority("ROLE_CUSTOMER")
+                        .hasAuthority(CUSTOMER_AUTHORITY)
                         .requestMatchers(HttpMethod.PUT, "/api/v1/favorites/{placeId}")
-                        .hasAuthority("ROLE_CUSTOMER")
+                        .hasAuthority(CUSTOMER_AUTHORITY)
                         .requestMatchers(
                                 HttpMethod.DELETE,
                                 "/api/v1/cart",
                                 "/api/v1/cart/items/{itemId}",
                                 "/api/v1/favorites/{placeId}")
-                        .hasAuthority("ROLE_CUSTOMER")
+                        .hasAuthority(CUSTOMER_AUTHORITY)
 
                         // всё остальное запрещено
                         .anyRequest()

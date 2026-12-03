@@ -1,4 +1,76 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <FindBugsFilter>
-    <!-- Добавляйте точечные исключения после разбора подтверждённых ложных срабатываний. -->
+    <!-- Эти record копируют список в конструкторе и отдают неизменяемую структуру. -->
+    <Match>
+        <Class name="shawarma.business.kitchen.api.dto.KitchenOrderResponse$ItemResponse"/>
+        <Method name="modifiersSnapshot"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.business.menu.api.dto.StopListRequest"/>
+        <Method name="items"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.customer.cart.api.dto.AddCartItemRequest"/>
+        <Method name="selectedModifiers"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.customer.order.api.dto.CustomerOrderResponse$ItemResponse"/>
+        <Method name="modifiersSnapshot"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.shared.order.OrderItemSnapshot"/>
+        <Method name="modifiersSnapshot"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+
+    <!-- SQL и JSON тестов используют переносы LF в текстовых блоках на всех платформах. -->
+    <Match>
+        <Class name="shawarma.customer.order.application.OrderCreationRollbackIntegrationTest"/>
+        <Method name="failedItemSavingRollsBackEntireOrder"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.CustomerPlaceReviewIntegrationTest"/>
+        <Method name="listsReviewsFromOtherCustomersWithoutExposingOrderOrAuthorData"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.CustomerPlaceReviewIntegrationTest"/>
+        <Method name="pagesByReviewIdWhenTimestampsMatch"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.FavoriteIntegrationTest"/>
+        <Method name="returnsCurrentPlaceCardsInSaveOrderWithoutDuplicates"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.KitchenOrderStatusIntegrationTest"/>
+        <Method name="expectedOrder"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.MenuQueryIntegrationTest"/>
+        <Method name="returnsFullMenuWithModifiersOfEachDishEvenWhenPlaceIsClosed"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.PlaceQueryIntegrationTest"/>
+        <Method name="listAndDetailsArePublicAndIncludeClosedPlaces"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.PlaceReviewIntegrationTest"/>
+        <Method name="pagesByReviewDateAndReviewIdEvenWhenANewReviewArrives"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+    <Match>
+        <Class name="shawarma.integration.PlaceReviewIntegrationTest"/>
+        <Method name="readsOnlyReviewsForOrdersOfTheRequestedPoint"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
 </FindBugsFilter>

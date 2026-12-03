@@ -22,6 +22,8 @@ import shawarma.common.error.ErrorCode;
 @RequestMapping("/api/v1/business/places/{placeId}")
 public class PhotoManagementController {
 
+    private static final int REQUIRED_FILE_PARTS = 1;
+
     private final PhotoManagementService photos;
 
     @PutMapping(path = "/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -49,7 +51,7 @@ public class PhotoManagementController {
     }
 
     private static MultipartFile singleFile(List<MultipartFile> files) {
-        if (files.size() != 1) {
+        if (files.size() != REQUIRED_FILE_PARTS) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Загрузите одно фото");
         }
         return files.getFirst();

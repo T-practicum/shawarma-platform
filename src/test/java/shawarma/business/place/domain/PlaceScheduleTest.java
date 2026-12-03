@@ -16,6 +16,8 @@ import shawarma.shared.place.PlaceStatus;
 
 class PlaceScheduleTest {
 
+    private static final String NOON = "12:00:00";
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Yekaterinburg");
     private final PlaceSchedule schedule = new PlaceSchedule(LocalTime.of(10, 0), LocalTime.of(22, 0));
 
@@ -54,7 +56,7 @@ class PlaceScheduleTest {
 
     @Test
     void timedPauseEndsExactlyAtItsDeadline() {
-        var paused = new PlaceState(PlaceStatus.PAUSED, at("12:20:00"), at("12:00:00"));
+        var paused = new PlaceState(PlaceStatus.PAUSED, at("12:20:00"), at(NOON));
         assertThat(schedule.refresh(paused, at("12:19:59.999999"), ZONE)).isEqualTo(paused);
         assertThat(schedule.refresh(paused, at("12:20:00"), ZONE)).isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
     }
@@ -62,8 +64,8 @@ class PlaceScheduleTest {
     @Test
     void scheduleEndsBothTimedAndIndefinitePauses() {
         for (var paused : new PlaceState[] {
-            new PlaceState(PlaceStatus.PAUSED, null, at("12:00:00")),
-            new PlaceState(PlaceStatus.PAUSED, at("23:00:00"), at("12:00:00"))
+            new PlaceState(PlaceStatus.PAUSED, null, at(NOON)),
+            new PlaceState(PlaceStatus.PAUSED, at("23:00:00"), at(NOON))
         }) {
             assertThat(schedule.refresh(paused, at("21:45:00"), ZONE)).isEqualTo(paused);
             assertThat(schedule.refresh(paused, at("21:45:00.000001"), ZONE))
@@ -76,15 +78,11 @@ class PlaceScheduleTest {
     @Test
     void pauseDoesNotSurviveMissedClosingOrUnknownStartDate() {
         for (var paused : new PlaceState[] {
-            new PlaceState(PlaceStatus.PAUSED, null, at("12:00:00").minusSeconds(86400)),
-            new PlaceState(
-                    PlaceStatus.PAUSED,
-                    at("12:00:00").plusSeconds(86400),
-                    at("12:00:00").minusSeconds(86400)),
+            new PlaceState(PlaceStatus.PAUSED, null, at(NOON).minusSeconds(86400)),
+            new PlaceState(PlaceStatus.PAUSED, at(NOON).plusSeconds(86400), at(NOON).minusSeconds(86400)),
             new PlaceState(PlaceStatus.PAUSED, null, null)
         }) {
-            assertThat(schedule.refresh(paused, at("12:00:00"), ZONE))
-                    .isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
+            assertThat(schedule.refresh(paused, at(NOON), ZONE)).isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
         }
     }
 
@@ -102,7 +100,7 @@ class PlaceScheduleTest {
 
     @Test
     void clearsPauseMetadataOutsidePausedStatus() {
-        var stale = new PlaceState(PlaceStatus.CLOSED, at("13:00:00"), at("12:00:00"));
-        assertThat(schedule.refresh(stale, at("12:00:00"), ZONE)).isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
+        var stale = new PlaceState(PlaceStatus.CLOSED, at("13:00:00"), at(NOON));
+        assertThat(schedule.refresh(stale, at(NOON), ZONE)).isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
     }
 }

@@ -17,8 +17,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import shawarma.customer.auth.security.CustomerPrincipal;
-import shawarma.customer.cart.api.dto.CartRequests;
+import shawarma.customer.cart.api.dto.AddCartItemRequest;
 import shawarma.customer.cart.api.dto.CartResponse;
+import shawarma.customer.cart.api.dto.UpdateCartItemRequest;
 import shawarma.customer.cart.application.CartService;
 
 @RestController
@@ -36,7 +37,7 @@ public class CartController {
 
     @PostMapping("/items")
     public ResponseEntity<CartResponse> add(
-            @AuthenticationPrincipal CustomerPrincipal customer, @Valid @RequestBody CartRequests.Add request) {
+            @AuthenticationPrincipal CustomerPrincipal customer, @Valid @RequestBody AddCartItemRequest request) {
 
         List<Long> modifierIds = new ArrayList<>();
 
@@ -55,7 +56,7 @@ public class CartController {
     public CartResponse update(
             @AuthenticationPrincipal CustomerPrincipal customer,
             @PathVariable long itemId,
-            @Valid @RequestBody CartRequests.Update request) {
+            @Valid @RequestBody UpdateCartItemRequest request) {
 
         return CartResponse.from(carts.update(customer.userId(), itemId, request.quantity()));
     }

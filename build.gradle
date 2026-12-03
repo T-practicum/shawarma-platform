@@ -21,7 +21,7 @@ repositories {
 }
 
 spotless {
-	enforceCheck = false
+	enforceCheck = true
 	lineEndings = com.diffplug.spotless.LineEnding.UNIX
 
 	java {
@@ -36,9 +36,9 @@ spotless {
 pmd {
 	toolVersion = '7.30.0'
 	ruleSets = []
-	ruleSetFiles = files('config/pmd/ruleset.xml')
+	ruleSetFiles = files('config/pmd/ruleset.xml', 'config/pmd/main.xml')
 	consoleOutput = true
-	ignoreFailures = true
+	ignoreFailures = false
 }
 
 def pmdJrt = javaToolchains.launcherFor(java.toolchain).map {
@@ -48,7 +48,7 @@ def pmdJrt = javaToolchains.launcherFor(java.toolchain).map {
 spotbugs {
 	toolVersion = '4.10.5'
 	excludeFilter = layout.projectDirectory.file('config/spotbugs/exclude.xml')
-	ignoreFailures = true
+	ignoreFailures = false
 }
 
 dependencies {
@@ -96,6 +96,10 @@ tasks.withType(Pmd).configureEach {
 		html.required = true
 		xml.required = true
 	}
+}
+
+tasks.named('pmdTest', Pmd) {
+	ruleSetFiles = files('config/pmd/ruleset.xml', 'config/pmd/test.xml')
 }
 
 tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {

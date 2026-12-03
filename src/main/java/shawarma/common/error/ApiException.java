@@ -5,7 +5,7 @@ import java.util.Objects;
 import lombok.Getter;
 
 /** Ожидаемая ошибка сценария с сообщением для пользователя. */
-public class ApiException extends RuntimeException {
+public final class ApiException extends RuntimeException {
 
     @Serial
     private static final long serialVersionUID = 1L;

@@ -211,6 +211,7 @@ class OrderCreationConcurrencyIntegrationTest {
         } finally {
             start.countDown();
             executor.shutdownNow();
+            awaitTermination(executor);
         }
     }
 
@@ -227,8 +228,6 @@ class OrderCreationConcurrencyIntegrationTest {
 
         assertThat(countCartItems(customer.id())).isEqualTo(1);
 
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-
         CountDownLatch stopListUpdated = new CountDownLatch(1);
         CountDownLatch allowCommit = new CountDownLatch(1);
 
@@ -242,12 +241,11 @@ class OrderCreationConcurrencyIntegrationTest {
             WHERE id = :id
             """).param("id", menuItemId).query(Boolean.class).single();
 
-        Future<?> stopListFuture = null;
-
+        ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
 
             // Поток 1: отключает блюдо, но не фиксирует транзакцию.
-            stopListFuture = executor.submit(() -> {
+            Future<?> stopListFuture = executor.submit(() -> {
                 transaction.executeWithoutResult(status -> {
                     jdbc.sql("""
                         UPDATE menu_items
@@ -310,17 +308,8 @@ class OrderCreationConcurrencyIntegrationTest {
 
             allowCommit.countDown();
 
-            // Дожидаемся завершения транзакции,
-            // прежде чем восстанавливать данные.
-            try {
-                if (stopListFuture != null) {
-                    stopListFuture.get(15, TimeUnit.SECONDS);
-                }
-            } catch (Exception ignored) {
-                // Основная ошибка теста не должна потеряться.
-            }
-
             executor.shutdownNow();
+            awaitTermination(executor);
 
             // Возвращаем блюду исходную доступность.
             jdbc.sql("""
@@ -332,5 +321,11 @@ class OrderCreationConcurrencyIntegrationTest {
                     .param("id", menuItemId)
                     .update();
         }
+    }
+
+    private static void awaitTermination(ExecutorService executor) throws InterruptedException {
+        assertThat(executor.awaitTermination(15, TimeUnit.SECONDS))
+                .as("Потоки оформления заказа должны завершиться до очистки")
+                .isTrue();
     }
 }

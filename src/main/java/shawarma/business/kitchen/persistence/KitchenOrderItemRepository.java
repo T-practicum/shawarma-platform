@@ -40,6 +40,7 @@ public class KitchenOrderItemRepository {
                 .list();
     }
 
+    @SuppressWarnings("PMD.ReturnEmptyCollectionRatherThanNull") // Снимок по контракту различает null и [].
     private List<ModifierSnapshot> readModifiers(String value) {
         if (value == null) {
             return null;

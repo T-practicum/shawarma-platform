@@ -19,6 +19,17 @@ import shawarma.common.error.ErrorCode;
 
 class PhotoProcessorTest {
 
+    @Test
+    void normalizedPhotoKeepsAnIndependentCopyOfBytes() {
+        byte[] source = {1, 2};
+        var photo = new PhotoProcessor.NormalizedPhoto(source, "image/jpeg", 1, 1);
+
+        source[0] = 3;
+        photo.bytes()[1] = 4;
+
+        assertThat(photo.bytes()).containsExactly(new byte[] {1, 2});
+    }
+
     private final PhotoProcessor processor = new PhotoProcessor();
 
     @Test

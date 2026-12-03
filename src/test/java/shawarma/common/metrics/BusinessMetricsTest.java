@@ -16,6 +16,8 @@ import shawarma.shared.order.OrderStatus;
 
 class BusinessMetricsTest {
 
+    private static final String PLACE_ID_TAG = "place_id";
+
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final BusinessMetrics metrics = new BusinessMetrics(registry);
 
@@ -32,11 +34,12 @@ class BusinessMetricsTest {
         metrics.recordOrderRejected(ErrorCode.ITEM_UNAVAILABLE);
 
         assertThat(registry.get("shawarma.orders.created")
-                        .tag("place_id", "1")
+                        .tag(PLACE_ID_TAG, "1")
                         .counter()
                         .count())
                 .isEqualTo(1.0);
-        var amount = registry.get("shawarma.order.amount").tag("place_id", "1").summary();
+        var amount =
+                registry.get("shawarma.order.amount").tag(PLACE_ID_TAG, "1").summary();
         assertThat(amount.count()).isEqualTo(1L);
         assertThat(amount.totalAmount()).isEqualTo(450.50);
         assertThat(registry.get("shawarma.orders.rejected")
@@ -58,27 +61,27 @@ class BusinessMetricsTest {
                 2L, OrderStatus.CANCELLED, CancellationReason.OUT_OF_STOCK, created, cooking, ready);
 
         assertThat(registry.get("shawarma.orders.status.transitions")
-                        .tags("place_id", "2", "status", "COOKING")
+                        .tags(PLACE_ID_TAG, "2", "status", "COOKING")
                         .counter()
                         .count())
                 .isEqualTo(1.0);
         assertThat(registry.get("shawarma.orders.status.transitions")
-                        .tags("place_id", "2", "status", "READY")
+                        .tags(PLACE_ID_TAG, "2", "status", "READY")
                         .counter()
                         .count())
                 .isEqualTo(1.0);
         assertThat(registry.get("shawarma.orders.cancelled")
-                        .tags("place_id", "2", "reason", "OUT_OF_STOCK")
+                        .tags(PLACE_ID_TAG, "2", "reason", "OUT_OF_STOCK")
                         .counter()
                         .count())
                 .isEqualTo(1.0);
         assertThat(registry.get("shawarma.orders.queue.wait")
-                        .tag("place_id", "2")
+                        .tag(PLACE_ID_TAG, "2")
                         .timer()
                         .totalTime(TimeUnit.SECONDS))
                 .isEqualTo(90.0);
         assertThat(registry.get("shawarma.orders.cooking.duration")
-                        .tag("place_id", "2")
+                        .tag(PLACE_ID_TAG, "2")
                         .timer()
                         .totalTime(TimeUnit.SECONDS))
                 .isEqualTo(420.0);
@@ -95,17 +98,17 @@ class BusinessMetricsTest {
         metrics.recordEmployeeLogin(false);
 
         assertThat(registry.get("shawarma.place.pause.events")
-                        .tags("place_id", "1", "action", "pause")
+                        .tags(PLACE_ID_TAG, "1", "action", "pause")
                         .counter()
                         .count())
                 .isEqualTo(1.0);
         assertThat(registry.get("shawarma.place.pause.events")
-                        .tags("place_id", "1", "action", "resume")
+                        .tags(PLACE_ID_TAG, "1", "action", "resume")
                         .counter()
                         .count())
                 .isEqualTo(1.0);
         assertThat(registry.get("shawarma.stoplist.changes")
-                        .tags("place_id", "1", "item_type", "MENU_ITEM", "action", "disabled")
+                        .tags(PLACE_ID_TAG, "1", "item_type", "MENU_ITEM", "action", "disabled")
                         .counter()
                         .count())
                 .isEqualTo(2.0);
@@ -145,7 +148,7 @@ class BusinessMetricsTest {
             synchronization.afterCommit();
         }
         assertThat(registry.get("shawarma.orders.created")
-                        .tag("place_id", "1")
+                        .tag(PLACE_ID_TAG, "1")
                         .counter()
                         .count())
                 .isEqualTo(1.0);

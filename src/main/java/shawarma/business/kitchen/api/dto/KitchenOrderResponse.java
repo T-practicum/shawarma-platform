@@ -30,6 +30,10 @@ public record KitchenOrderResponse(
         @JsonProperty("total_amount") BigDecimal totalAmount,
         List<ItemResponse> items) {
 
+    public KitchenOrderResponse {
+        items = List.copyOf(items);
+    }
+
     public static KitchenOrderResponse from(KitchenOrderView order) {
         return new KitchenOrderResponse(
                 order.orderId(),
@@ -56,6 +60,12 @@ public record KitchenOrderResponse(
             int quantity,
             BigDecimal subtotal,
             @JsonProperty("modifiers_snapshot") List<ModifierResponse> modifiersSnapshot) {
+
+        public ItemResponse {
+            if (modifiersSnapshot != null) {
+                modifiersSnapshot = List.copyOf(modifiersSnapshot);
+            }
+        }
 
         private static ItemResponse from(OrderItemSnapshot item) {
             return new ItemResponse(

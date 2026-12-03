@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -17,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +64,17 @@ import tools.jackson.databind.ObjectMapper;
 @Import({PostgresTestConfiguration.class, EmployeeOperationsIntegrationTest.ClockConfiguration.class})
 class EmployeeOperationsIntegrationTest {
 
+    private static final String FULL_NAME_PATH = "$.full_name";
+    private static final String PASSWORD_FIELD = "password";
+    private static final String FULL_NAME_FIELD = "full_name";
+    private static final String COOK_ROLE = "COOK";
+    private static final String NEW_USERNAME_PREFIX = "new";
+    private static final String MANAGER_ROLE = "MANAGER";
+    private static final String USERNAME_FIELD = "username";
+    private static final String VALIDATION_ERROR_CODE = "VALIDATION_ERROR";
+    private static final String ROLE_FIELD = "role";
+    private static final String ERROR_CODE_PATH = "$.code";
+
     private static final Instant NOW = Instant.parse("2026-11-11T07:00:00.123456Z");
     private static final String ME = "/api/v1/business/auth/me";
     private static final String LOGIN_PATH = "/api/v1/business/auth/login";
@@ -106,12 +119,12 @@ class EmployeeOperationsIntegrationTest {
         clock.set(NOW);
         own = insertPlace();
         foreign = insertPlace();
-        manager = insertEmployee(own, "manager", "MANAGER", true);
-        cook = insertEmployee(own, "cook", "COOK", true);
-        disabled = insertEmployee(own, "disabled", "COOK", false);
-        foreignManager = insertEmployee(foreign, "manager", "MANAGER", true);
-        foreignCook = insertEmployee(foreign, "cook", "COOK", true);
-        managerToken = token(manager, "MANAGER", own);
+        manager = insertEmployee(own, MANAGER_ROLE, MANAGER_ROLE, true);
+        cook = insertEmployee(own, COOK_ROLE, COOK_ROLE, true);
+        disabled = insertEmployee(own, "disabled", COOK_ROLE, false);
+        foreignManager = insertEmployee(foreign, MANAGER_ROLE, MANAGER_ROLE, true);
+        foreignCook = insertEmployee(foreign, COOK_ROLE, COOK_ROLE, true);
+        managerToken = token(manager, MANAGER_ROLE, own);
     }
 
     @AfterEach
@@ -130,8 +143,8 @@ class EmployeeOperationsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(manager))
                 .andExpect(jsonPath("$.place_id").value(foreign))
-                .andExpect(jsonPath("$.full_name").value("Новое имя"))
-                .andExpect(jsonPath("$.role").value("COOK"))
+                .andExpect(jsonPath(FULL_NAME_PATH).value("Новое имя"))
+                .andExpect(jsonPath("$.role").value(COOK_ROLE))
                 .andExpect(jsonPath("$.is_active").value(true))
                 .andExpect(jsonPath("$.created_at").value(NOW.toString()))
                 .andExpect(jsonPath("$.password").doesNotExist())
@@ -140,20 +153,22 @@ class EmployeeOperationsIntegrationTest {
                 .andReturn()
                 .getResponse();
         assertThat(json.readTree(response.getContentAsString()).size()).isEqualTo(7);
-        assertThat(decoder.decode(managerToken).getClaimAsString("role")).isEqualTo("MANAGER");
-        assertThat(decoder.decode(managerToken).getClaimAsString("full_name")).isEqualTo("Имя из JWT");
+        assertThat(decoder.decode(managerToken).getClaimAsString(ROLE_FIELD)).isEqualTo(MANAGER_ROLE);
+        assertThat(decoder.decode(managerToken).getClaimAsString(FULL_NAME_FIELD))
+                .isEqualTo("Имя из JWT");
     }
 
     @Test
     void createsEmployeeWithArgon2AndListsOnlyOwnEmployeesIncludingDisabledInIdOrder() throws Exception {
         String password = "  пароль с пробелами  ";
         var response = perform(
-                        post(employeesPath(own)), createBody(username("new"), password, "Новый сотрудник", "COOK"))
+                        post(employeesPath(own)),
+                        createBody(username(NEW_USERNAME_PREFIX), password, "Новый сотрудник", COOK_ROLE))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.place_id").value(own))
-                .andExpect(jsonPath("$.username").value(username("new")))
-                .andExpect(jsonPath("$.full_name").value("Новый сотрудник"))
-                .andExpect(jsonPath("$.role").value("COOK"))
+                .andExpect(jsonPath("$.username").value(username(NEW_USERNAME_PREFIX)))
+                .andExpect(jsonPath(FULL_NAME_PATH).value("Новый сотрудник"))
+                .andExpect(jsonPath("$.role").value(COOK_ROLE))
                 .andExpect(jsonPath("$.is_active").value(true))
                 .andExpect(jsonPath("$.created_at").value(NOW.toString()))
                 .andExpect(jsonPath("$.password").doesNotExist())
@@ -181,7 +196,7 @@ class EmployeeOperationsIntegrationTest {
                 .andExpect(jsonPath("$[2].is_active").value(false))
                 .andExpect(jsonPath("$[3].id").value(id))
                 .andExpect(jsonPath("$[*].password_hash").isEmpty());
-        String createdToken = login(username("new"), password);
+        String createdToken = login(username(NEW_USERNAME_PREFIX), password);
         mvc.perform(bearer(get(ME), createdToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id));
@@ -191,29 +206,29 @@ class EmployeeOperationsIntegrationTest {
     void partialUpdatesPreserveOmittedFieldsAndSupportPasswordResetDisablingAndRestoring() throws Exception {
         perform(patch(employeePath(cook)), "{\"full_name\":\"Новое имя\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.full_name").value("Новое имя"))
-                .andExpect(jsonPath("$.username").value(employeeUsername(own, "cook")))
-                .andExpect(jsonPath("$.role").value("COOK"))
+                .andExpect(jsonPath(FULL_NAME_PATH).value("Новое имя"))
+                .andExpect(jsonPath("$.username").value(employeeUsername(own, COOK_ROLE)))
+                .andExpect(jsonPath("$.role").value(COOK_ROLE))
                 .andExpect(jsonPath("$.is_active").value(true))
                 .andExpect(jsonPath("$.created_at").value(NOW.toString()));
         assertThat(storedHash(cook)).isEqualTo(INITIAL_HASH);
 
         perform(patch(employeePath(cook)), "{\"role\":\"MANAGER\",\"is_active\":false,\"password\":\"new-password\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.full_name").value("Новое имя"))
-                .andExpect(jsonPath("$.role").value("MANAGER"))
+                .andExpect(jsonPath(FULL_NAME_PATH).value("Новое имя"))
+                .andExpect(jsonPath("$.role").value(MANAGER_ROLE))
                 .andExpect(jsonPath("$.is_active").value(false))
                 .andExpect(jsonPath("$.password_hash").doesNotExist());
         String hash = storedHash(cook);
         assertThat(hash).startsWith("$argon2id$").isNotEqualTo(INITIAL_HASH);
         assertThat(passwords.matches("new-password", hash)).isTrue();
-        mvc.perform(loginRequest(employeeUsername(own, "cook"), "new-password"))
+        mvc.perform(loginRequest(employeeUsername(own, COOK_ROLE), "new-password"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value("AUTHENTICATION_FAILED"));
         perform(patch(employeePath(cook)), "{\"is_active\":true}").andExpect(status().isOk());
-        String newToken = login(employeeUsername(own, "cook"), "new-password");
-        assertThat(decoder.decode(newToken).getClaimAsString("role")).isEqualTo("MANAGER");
-        assertThat(decoder.decode(newToken).getClaimAsString("full_name")).isEqualTo("Новое имя");
+        String newToken = login(employeeUsername(own, COOK_ROLE), "new-password");
+        assertThat(decoder.decode(newToken).getClaimAsString(ROLE_FIELD)).isEqualTo(MANAGER_ROLE);
+        assertThat(decoder.decode(newToken).getClaimAsString(FULL_NAME_FIELD)).isEqualTo("Новое имя");
         mvc.perform(bearer(get(employeesPath(own)), newToken)).andExpect(status().isOk());
     }
 
@@ -225,7 +240,7 @@ class EmployeeOperationsIntegrationTest {
                         patch(employeePath(manager)),
                         "{\"full_name\":\"Не сохранять\",\"password\":\"new-password\"," + forbiddenChange + "}")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value("EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED"));
         assertThat(snapshot(manager)).isEqualTo(before);
     }
 
@@ -235,11 +250,11 @@ class EmployeeOperationsIntegrationTest {
                         patch(employeePath(manager)),
                         "{\"full_name\":\"Менеджер и повар\",\"password\":\"changed\",\"role\":\"MANAGER\",\"is_active\":true}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role").value("MANAGER"));
+                .andExpect(jsonPath("$.role").value(MANAGER_ROLE));
         perform(get(ME), "")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.full_name").value("Менеджер и повар"));
-        String updatedToken = login(employeeUsername(own, "manager"), "changed");
+                .andExpect(jsonPath(FULL_NAME_PATH).value("Менеджер и повар"));
+        String updatedToken = login(employeeUsername(own, MANAGER_ROLE), "changed");
         mvc.perform(bearer(get("/api/v1/kitchen/orders").param("place_id", Long.toString(own)), updatedToken))
                 .andExpect(status().isOk());
     }
@@ -269,7 +284,7 @@ class EmployeeOperationsIntegrationTest {
         String before = snapshot(cook);
         perform(patch(employeePath(cook)), body)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(snapshot(cook)).isEqualTo(before);
         verify(passwords, never()).encode(any());
     }
@@ -277,29 +292,36 @@ class EmployeeOperationsIntegrationTest {
     @ParameterizedTest
     @MethodSource("invalidCreateFields")
     void createRejectsNullsUnknownFieldsAndWrongJsonTypesBeforeHashing(String field, Object value) throws Exception {
-        Map<String, Object> fields = new LinkedHashMap<>(
-                Map.of("username", username("new"), "password", "password", "full_name", "Сотрудник", "role", "COOK"));
+        Map<String, Object> fields = new LinkedHashMap<>(Map.of(
+                USERNAME_FIELD,
+                username(NEW_USERNAME_PREFIX),
+                PASSWORD_FIELD,
+                PASSWORD_FIELD,
+                FULL_NAME_FIELD,
+                "Сотрудник",
+                ROLE_FIELD,
+                COOK_ROLE));
         fields.put(field, value);
         perform(post(employeesPath(own)), json.writeValueAsString(fields))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(employeeCount()).isEqualTo(3);
         verify(passwords, never()).encode(any());
     }
 
     static Stream<Arguments> invalidCreateFields() {
         return Stream.of(
-                Arguments.of("username", null),
-                Arguments.of("password", null),
-                Arguments.of("full_name", null),
-                Arguments.of("role", null),
-                Arguments.of("username", 123),
-                Arguments.of("password", false),
-                Arguments.of("full_name", List.of("Имя")),
-                Arguments.of("role", 0),
-                Arguments.of("role", "OWNER"),
-                Arguments.of("username", ""),
-                Arguments.of("full_name", ""),
+                Arguments.of(USERNAME_FIELD, null),
+                Arguments.of(PASSWORD_FIELD, null),
+                Arguments.of(FULL_NAME_FIELD, null),
+                Arguments.of(ROLE_FIELD, null),
+                Arguments.of(USERNAME_FIELD, 123),
+                Arguments.of(PASSWORD_FIELD, false),
+                Arguments.of(FULL_NAME_FIELD, List.of("Имя")),
+                Arguments.of(ROLE_FIELD, 0),
+                Arguments.of(ROLE_FIELD, "OWNER"),
+                Arguments.of(USERNAME_FIELD, ""),
+                Arguments.of(FULL_NAME_FIELD, ""),
                 Arguments.of("is_active", false),
                 Arguments.of("place_id", 1),
                 Arguments.of("id", 1),
@@ -308,14 +330,21 @@ class EmployeeOperationsIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"username", "password", "full_name", "role"})
+    @ValueSource(strings = {USERNAME_FIELD, PASSWORD_FIELD, FULL_NAME_FIELD, ROLE_FIELD})
     void createRequiresEveryDeclaredField(String missingField) throws Exception {
-        Map<String, Object> fields = new LinkedHashMap<>(
-                Map.of("username", username("new"), "password", "password", "full_name", "Сотрудник", "role", "COOK"));
+        Map<String, Object> fields = new LinkedHashMap<>(Map.of(
+                USERNAME_FIELD,
+                username(NEW_USERNAME_PREFIX),
+                PASSWORD_FIELD,
+                PASSWORD_FIELD,
+                FULL_NAME_FIELD,
+                "Сотрудник",
+                ROLE_FIELD,
+                COOK_ROLE));
         fields.remove(missingField);
         perform(post(employeesPath(own)), json.writeValueAsString(fields))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(employeeCount()).isEqualTo(3);
         verify(passwords, never()).encode(any());
     }
@@ -327,13 +356,13 @@ class EmployeeOperationsIntegrationTest {
         String passwordField = "\"password\":\"" + escapedPassword + "\"";
         perform(
                         post(employeesPath(own)),
-                        "{\"username\":\"" + username("new") + "\",\"full_name\":\"Имя\",\"role\":\"COOK\","
-                                + passwordField + "}")
+                        "{\"username\":\"" + username(NEW_USERNAME_PREFIX)
+                                + "\",\"full_name\":\"Имя\",\"role\":\"COOK\"," + passwordField + "}")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         perform(patch(employeePath(cook)), "{\"full_name\":\"Не сохранять\"," + passwordField + "}")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(employeeCount()).isEqualTo(3);
         assertThat(snapshot(cook)).isEqualTo(before);
         verify(passwords, never()).encode(any());
@@ -344,10 +373,10 @@ class EmployeeOperationsIntegrationTest {
         String username = "🙂".repeat(50);
         String name = "🙂".repeat(100);
         String password = "🙂".repeat(64);
-        var created = perform(post(employeesPath(own)), createBody(username, password, name, "MANAGER"))
+        var created = perform(post(employeesPath(own)), createBody(username, password, name, MANAGER_ROLE))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value(username))
-                .andExpect(jsonPath("$.full_name").value(name))
+                .andExpect(jsonPath(FULL_NAME_PATH).value(name))
                 .andReturn()
                 .getResponse();
         long id = json.readTree(created.getContentAsString()).get("id").asLong();
@@ -356,25 +385,25 @@ class EmployeeOperationsIntegrationTest {
         mvc.perform(bearer(get(ME), createdToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
-                .andExpect(jsonPath("$.full_name").value(name));
-        perform(patch(employeePath(cook)), json.writeValueAsString(Map.of("full_name", name)))
+                .andExpect(jsonPath(FULL_NAME_PATH).value(name));
+        perform(patch(employeePath(cook)), json.writeValueAsString(Map.of(FULL_NAME_FIELD, name)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.full_name").value(name));
-        perform(post(employeesPath(own)), createBody(" ", " ", " ", "COOK"))
+                .andExpect(jsonPath(FULL_NAME_PATH).value(name));
+        perform(post(employeesPath(own)), createBody(" ", " ", " ", COOK_ROLE))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value(" "))
-                .andExpect(jsonPath("$.full_name").value(" "));
+                .andExpect(jsonPath(FULL_NAME_PATH).value(" "));
         String whitespaceToken = login(" ", " ");
         assertThat(decoder.decode(whitespaceToken).getSubject()).isEqualTo(" ");
-        assertThat(decoder.decode(whitespaceToken).getClaimAsString("full_name"))
+        assertThat(decoder.decode(whitespaceToken).getClaimAsString(FULL_NAME_FIELD))
                 .isEqualTo(" ");
         mvc.perform(bearer(get(ME), whitespaceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value(" "))
-                .andExpect(jsonPath("$.full_name").value(" "));
+                .andExpect(jsonPath(FULL_NAME_PATH).value(" "));
         perform(patch(employeePath(cook)), "{\"full_name\":\"  Имя  с пробелами  \"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.full_name").value("  Имя  с пробелами  "));
+                .andExpect(jsonPath(FULL_NAME_PATH).value("  Имя  с пробелами  "));
     }
 
     @ParameterizedTest
@@ -387,23 +416,23 @@ class EmployeeOperationsIntegrationTest {
                         "{\"username\":\"" + escapedText
                                 + "\",\"full_name\":\"Имя\",\"password\":\"password\",\"role\":\"COOK\"}")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         perform(
                         post(employeesPath(own)),
-                        "{\"username\":\"" + username("new") + "\",\"full_name\":\"" + escapedText
+                        "{\"username\":\"" + username(NEW_USERNAME_PREFIX) + "\",\"full_name\":\"" + escapedText
                                 + "\",\"password\":\"password\",\"role\":\"COOK\"}")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         perform(
                         patch(employeePath(cook)),
                         "{\"full_name\":\"" + escapedText + "\",\"is_active\":false,\"password\":\"changed\"}")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         mvc.perform(post(LOGIN_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + escapedText + "\",\"password\":\"password\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(employeeCount()).isEqualTo(3);
         assertThat(snapshot(cook)).isEqualTo(before);
         verify(passwords, never()).encode(any());
@@ -413,7 +442,8 @@ class EmployeeOperationsIntegrationTest {
     @Test
     void nullCharacterInPasswordIsPreservedDuringCreationResetAndLogin() throws Exception {
         String password = "before\0after";
-        var response = perform(post(employeesPath(own)), createBody(username("nul_password"), password, "Имя", "COOK"))
+        var response = perform(
+                        post(employeesPath(own)), createBody(username("nul_password"), password, "Имя", COOK_ROLE))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse();
@@ -421,34 +451,42 @@ class EmployeeOperationsIntegrationTest {
         assertThat(passwords.matches(password, storedHash(id))).isTrue();
         assertThat(passwords.matches("beforeafter", storedHash(id))).isFalse();
         login(username("nul_password"), password);
-        perform(patch(employeePath(cook)), json.writeValueAsString(Map.of("password", password)))
+        perform(patch(employeePath(cook)), json.writeValueAsString(Map.of(PASSWORD_FIELD, password)))
                 .andExpect(status().isOk());
         assertThat(passwords.matches(password, storedHash(cook))).isTrue();
-        login(employeeUsername(own, "cook"), password);
+        login(employeeUsername(own, COOK_ROLE), password);
     }
 
     @Test
     void valuesAboveUnicodeLimitsDoNotChangeOrCreateEmployeesAndAreNotHashed() throws Exception {
         String before = snapshot(cook);
-        for (var invalid : List.of(
-                Map.of("username", "🙂".repeat(51)),
-                Map.of("full_name", "🙂".repeat(101)),
-                Map.of("password", "🙂".repeat(65)))) {
+        var invalidChanges =
+                List.of(Map.of(FULL_NAME_FIELD, "🙂".repeat(101)), Map.of(PASSWORD_FIELD, "🙂".repeat(65)));
+        var invalidCreates = new ArrayList<>(invalidChanges);
+        invalidCreates.add(Map.of(USERNAME_FIELD, "🙂".repeat(51)));
+        for (var invalid : invalidCreates) {
             Map<String, String> fields = new LinkedHashMap<>(Map.of(
-                    "username", username("new"), "password", "password", "full_name", "Сотрудник", "role", "COOK"));
+                    USERNAME_FIELD,
+                    username(NEW_USERNAME_PREFIX),
+                    PASSWORD_FIELD,
+                    PASSWORD_FIELD,
+                    FULL_NAME_FIELD,
+                    "Сотрудник",
+                    ROLE_FIELD,
+                    COOK_ROLE));
             fields.putAll(invalid);
             perform(post(employeesPath(own)), json.writeValueAsString(fields))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-            if (!invalid.containsKey("username")) {
-                perform(patch(employeePath(cook)), json.writeValueAsString(invalid))
-                        .andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-            }
+                    .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         }
-        mvc.perform(loginRequest("🙂".repeat(51), "password"))
+        for (var invalid : invalidChanges) {
+            perform(patch(employeePath(cook)), json.writeValueAsString(invalid))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
+        }
+        mvc.perform(loginRequest("🙂".repeat(51), PASSWORD_FIELD))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(employeeCount()).isEqualTo(3);
         assertThat(snapshot(cook)).isEqualTo(before);
         verify(passwords, never()).encode(any());
@@ -456,9 +494,9 @@ class EmployeeOperationsIntegrationTest {
 
     @Test
     void staffRoutesRequireManagerWhileCurrentProfileAlsoAllowsCook() throws Exception {
-        String cookToken = token(cook, "COOK", own);
+        String cookToken = token(cook, COOK_ROLE, own);
         String customerToken =
-                tokens.issue("customer", Map.of("user_id", 1L, "role", "ROLE_CUSTOMER", "name", "Клиент"));
+                tokens.issue("customer", Map.of("user_id", 1L, ROLE_FIELD, "ROLE_CUSTOMER", "name", "Клиент"));
         for (var route : staffRoutes()) {
             mvc.perform(request(route.method(), route.path())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -466,10 +504,10 @@ class EmployeeOperationsIntegrationTest {
                     .andExpect(status().isUnauthorized());
             mvc.perform(bearer(request(route.method(), route.path()).content(route.body()), "broken"))
                     .andExpect(status().isUnauthorized());
-            for (String denied : List.of(cookToken, customerToken, token(foreignManager, "MANAGER", foreign))) {
+            for (String denied : List.of(cookToken, customerToken, token(foreignManager, MANAGER_ROLE, foreign))) {
                 mvc.perform(bearer(request(route.method(), route.path()).content(route.body()), denied))
                         .andExpect(status().isForbidden())
-                        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+                        .andExpect(jsonPath(ERROR_CODE_PATH).value("ACCESS_DENIED"));
             }
         }
         mvc.perform(bearer(get(ME), cookToken))
@@ -495,7 +533,7 @@ class EmployeeOperationsIntegrationTest {
         for (var route : staffRoutes()) {
             perform(request(route.method(), route.path()), route.body())
                     .andExpect(status().is(inactive ? 401 : 403))
-                    .andExpect(jsonPath("$.code").value(inactive ? "AUTHENTICATION_FAILED" : "ACCESS_DENIED"));
+                    .andExpect(jsonPath(ERROR_CODE_PATH).value(inactive ? "AUTHENTICATION_FAILED" : "ACCESS_DENIED"));
         }
         perform(get(ME), "").andExpect(status().is(inactive ? 401 : 200));
         perform(get("/api/v1/business/places/" + own + "/menu"), "").andExpect(status().isOk());
@@ -506,27 +544,27 @@ class EmployeeOperationsIntegrationTest {
     void resourceChecksDistinguishForeignEmployeeMissingEmployeeAndInvalidIds() throws Exception {
         perform(patch(employeePath(foreignCook)), "{\"full_name\":\"Имя\"}")
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value("ACCESS_DENIED"));
         perform(patch(employeePath(Long.MAX_VALUE)), "{\"full_name\":\"Имя\"}")
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value("RESOURCE_NOT_FOUND"));
         perform(get(employeesPath(Long.MAX_VALUE)), "").andExpect(status().isForbidden());
         for (String invalidId : List.of("not-an-id", "9223372036854775808")) {
             perform(get("/api/v1/business/places/" + invalidId + "/employees"), "")
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                    .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
             perform(patch(employeesPath(own) + "/" + invalidId), "{\"full_name\":\"Имя\"}")
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                    .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         }
     }
 
     @Test
     void usernameConflictIncludesDisabledAndForeignEmployees() throws Exception {
-        for (String username : List.of(employeeUsername(own, "disabled"), employeeUsername(foreign, "cook"))) {
-            perform(post(employeesPath(own)), createBody(username, "password", "Имя", "COOK"))
+        for (String username : List.of(employeeUsername(own, "disabled"), employeeUsername(foreign, COOK_ROLE))) {
+            perform(post(employeesPath(own)), createBody(username, PASSWORD_FIELD, "Имя", COOK_ROLE))
                     .andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.code").value("EMPLOYEE_USERNAME_ALREADY_REGISTERED"));
+                    .andExpect(jsonPath(ERROR_CODE_PATH).value("EMPLOYEE_USERNAME_ALREADY_REGISTERED"));
         }
         assertThat(employeeCount()).isEqualTo(3);
     }
@@ -545,10 +583,10 @@ class EmployeeOperationsIntegrationTest {
                 .when(passwords)
                 .encode("parallel-password");
         String username = username("parallel");
-        String body = createBody(username, "parallel-password", "Сотрудник", "COOK");
+        String body = createBody(username, "parallel-password", "Сотрудник", COOK_ROLE);
         var ownRequest = bearer(post(employeesPath(own)).content(body), managerToken);
         var foreignRequest =
-                bearer(post(employeesPath(foreign)).content(body), token(foreignManager, "MANAGER", foreign));
+                bearer(post(employeesPath(foreign)).content(body), token(foreignManager, MANAGER_ROLE, foreign));
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first =
                     executor.submit(() -> mvc.perform(ownRequest).andReturn().getResponse());
@@ -575,7 +613,7 @@ class EmployeeOperationsIntegrationTest {
 
     @Test
     void concurrentPartialUpdatesPreserveBothChanges() throws Exception {
-        long secondManager = insertEmployee(own, "second_manager", "MANAGER", true);
+        long secondManager = insertEmployee(own, "second_manager", MANAGER_ROLE, true);
         try (var executor = Executors.newFixedThreadPool(2);
                 var connection = dataSource.getConnection()) {
             lock(connection, cook);
@@ -584,7 +622,7 @@ class EmployeeOperationsIntegrationTest {
                         bearer(patch(employeePath(cook)).content("{\"full_name\":\"Новое имя\"}"), managerToken);
                 var secondRequest = bearer(
                         patch(employeePath(cook)).content("{\"is_active\":false}"),
-                        token(secondManager, "MANAGER", own));
+                        token(secondManager, MANAGER_ROLE, own));
                 var first = executor.submit(() ->
                         mvc.perform(firstRequest).andReturn().getResponse().getStatus());
                 var second = executor.submit(() ->
@@ -643,7 +681,8 @@ class EmployeeOperationsIntegrationTest {
             lock(connection, manager);
             try {
                 var request = bearer(
-                        post(employeesPath(own)).content(createBody(username("new"), "password", "Имя", "COOK")),
+                        post(employeesPath(own))
+                                .content(createBody(username(NEW_USERNAME_PREFIX), PASSWORD_FIELD, "Имя", COOK_ROLE)),
                         managerToken);
                 var response =
                         executor.submit(() -> mvc.perform(request).andReturn().getResponse());
@@ -667,7 +706,10 @@ class EmployeeOperationsIntegrationTest {
     private List<Route> staffRoutes() {
         return List.of(
                 new Route(HttpMethod.GET, employeesPath(own), ""),
-                new Route(HttpMethod.POST, employeesPath(own), createBody(username("new"), "password", "Имя", "COOK")),
+                new Route(
+                        HttpMethod.POST,
+                        employeesPath(own),
+                        createBody(username(NEW_USERNAME_PREFIX), PASSWORD_FIELD, "Имя", COOK_ROLE)),
                 new Route(HttpMethod.PATCH, employeePath(cook), "{\"full_name\":\"Новое имя\"}"));
     }
 
@@ -682,18 +724,26 @@ class EmployeeOperationsIntegrationTest {
     private String token(long employeeId, String role, long placeId) {
         return tokens.issue(
                 "employee",
-                Map.of("employee_id", employeeId, "role", role, "place_id", placeId, "full_name", "Имя из JWT"));
+                Map.of(
+                        "employee_id",
+                        employeeId,
+                        ROLE_FIELD,
+                        role,
+                        "place_id",
+                        placeId,
+                        FULL_NAME_FIELD,
+                        "Имя из JWT"));
     }
 
     private String createBody(String username, String password, String name, String role) {
         return json.writeValueAsString(
-                Map.of("username", username, "password", password, "full_name", name, "role", role));
+                Map.of(USERNAME_FIELD, username, PASSWORD_FIELD, password, FULL_NAME_FIELD, name, ROLE_FIELD, role));
     }
 
     private MockHttpServletRequestBuilder loginRequest(String username, String password) {
         return post(LOGIN_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("username", username, "password", password)));
+                .content(json.writeValueAsString(Map.of(USERNAME_FIELD, username, PASSWORD_FIELD, password)));
     }
 
     private String login(String username, String password) throws Exception {
@@ -721,7 +771,8 @@ class EmployeeOperationsIntegrationTest {
     }
 
     private int employeeCount() {
-        return jdbc.queryForObject("SELECT count(*) FROM employees WHERE place_id = ?", Integer.class, own);
+        return requireNonNull(
+                jdbc.queryForObject("SELECT count(*) FROM employees WHERE place_id = ?", Integer.class, own));
     }
 
     private String storedHash(long id) {
@@ -733,14 +784,14 @@ class EmployeeOperationsIntegrationTest {
     }
 
     private long insertPlace() {
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
 				VALUES ('Тест', 'Адрес', 'OPEN', '10:00', '22:00', ?) RETURNING id
-				""", Long.class, Timestamp.from(NOW));
+				""", Long.class, Timestamp.from(NOW)));
     }
 
     private long insertEmployee(long placeId, String suffix, String role, boolean active) {
-        return jdbc.queryForObject(
+        return requireNonNull(jdbc.queryForObject(
                 """
 				INSERT INTO employees (place_id, username, password_hash, full_name, role, is_active, created_at)
 				VALUES (?, ?, ?, 'Сотрудник', ?, ?, ?) RETURNING id
@@ -751,7 +802,7 @@ class EmployeeOperationsIntegrationTest {
                 INITIAL_HASH,
                 role,
                 active,
-                Timestamp.from(NOW));
+                Timestamp.from(NOW)));
     }
 
     private void lock(Connection connection, long employeeId) throws Exception {
@@ -765,10 +816,10 @@ class EmployeeOperationsIntegrationTest {
     private void awaitBlocked(int count) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            int blocked = jdbc.queryForObject("""
+            int blocked = requireNonNull(jdbc.queryForObject("""
 					SELECT count(*) FROM pg_stat_activity
 					WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%employees%'
-					""", Integer.class);
+					""", Integer.class));
             if (blocked >= count) {
                 return;
             }

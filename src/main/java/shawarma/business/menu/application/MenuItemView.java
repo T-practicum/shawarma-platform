@@ -21,6 +21,10 @@ public record MenuItemView(
         List<ModifierView> modifiers,
         PhotoView photo) {
 
+    public MenuItemView {
+        modifiers = List.copyOf(modifiers);
+    }
+
     static MenuItemView from(MenuItemEntity item, List<ModifierEntity> modifiers) {
         return new MenuItemView(
                 item.getId(),

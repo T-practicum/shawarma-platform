@@ -18,6 +18,10 @@ public record PublicMenuItemResponse(
         List<PublicModifierResponse> modifiers,
         PhotoView photo) {
 
+    public PublicMenuItemResponse {
+        modifiers = List.copyOf(modifiers);
+    }
+
     public static PublicMenuItemResponse from(PublicMenuItemView item) {
         List<PublicModifierResponse> modifiers = new ArrayList<>();
 
@@ -32,7 +36,7 @@ public record PublicMenuItemResponse(
                 item.basePrice(),
                 item.category(),
                 item.available(),
-                List.copyOf(modifiers),
+                modifiers,
                 item.photo());
     }
 }

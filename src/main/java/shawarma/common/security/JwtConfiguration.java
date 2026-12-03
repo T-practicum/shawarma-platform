@@ -23,6 +23,7 @@ public class JwtConfiguration {
     private static final int MIN_SECRET_BYTES = 32;
 
     @Bean
+    @SuppressWarnings("PMD.PreserveStackTrace") // Сообщение декодера может содержать символ из секрета.
     SecretKey jwtSecretKey(@Value("${security.jwt.secret}") String encodedSecret) {
         byte[] secret;
         try {

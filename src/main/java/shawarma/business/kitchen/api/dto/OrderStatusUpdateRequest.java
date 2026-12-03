@@ -35,6 +35,7 @@ public class OrderStatusUpdateRequest {
     }
 
     @JsonSetter("cancellation_reason")
+    @SuppressWarnings("PMD.NullAssignment") // Явный null учитывается при проверке полей отмены.
     public void setCancellationReason(Object value) {
         cancellationDetailsPresent = true;
         if (value != null && !(value instanceof String)) {

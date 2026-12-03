@@ -7,6 +7,10 @@ import shawarma.shared.menu.ModifierType;
 
 public record CartView(Long cartId, Long placeId, List<Item> items, BigDecimal totalAmount, Instant updatedAt) {
 
+    public CartView {
+        items = List.copyOf(items);
+    }
+
     public static CartView empty() {
         return new CartView(null, null, List.of(), new BigDecimal("0.00"), null);
     }
@@ -18,7 +22,12 @@ public record CartView(Long cartId, Long placeId, List<Item> items, BigDecimal t
             int quantity,
             List<Modifier> selectedModifiers,
             boolean available,
-            BigDecimal subtotal) {}
+            BigDecimal subtotal) {
+
+        public Item {
+            selectedModifiers = List.copyOf(selectedModifiers);
+        }
+    }
 
     public record Modifier(long modifierId, ModifierType type, String name, BigDecimal price, boolean available) {}
 }

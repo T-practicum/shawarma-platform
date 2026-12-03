@@ -29,6 +29,8 @@ import shawarma.common.security.JwtTokenIssuer;
 
 class EmployeeLoginServiceTest {
 
+    private static final String EMPLOYEE_USERNAME = "employee";
+
     private final EmployeeRepository employees = mock(EmployeeRepository.class);
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
     private final JwtTokenIssuer tokens = mock(JwtTokenIssuer.class);
@@ -38,7 +40,7 @@ class EmployeeLoginServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"\uD800", "\uDC00", "\uD800A", "A\uDC00", "\uD800\uD800", "\uDC00\uD800"})
     void malformedUnicodeFailsValidationBeforeDatabaseOrHashing(String password) {
-        assertThatThrownBy(() -> service.login("employee", password))
+        assertThatThrownBy(() -> service.login(EMPLOYEE_USERNAME, password))
                 .isInstanceOfSatisfying(
                         ApiException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
@@ -48,7 +50,7 @@ class EmployeeLoginServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"a", "я", "🙂"})
     void oversizedPasswordsFailBeforePasswordVerification(String character) {
-        assertThatThrownBy(() -> service.login("employee", character.repeat(65)))
+        assertThatThrownBy(() -> service.login(EMPLOYEE_USERNAME, character.repeat(65)))
                 .isInstanceOf(BadCredentialsException.class);
         verifyNoInteractions(employees, passwords, tokens);
     }
@@ -75,11 +77,11 @@ class EmployeeLoginServiceTest {
     @EnumSource(EmployeeRole.class)
     void successfulLoginAcceptsExactUnicodeLimitAndIssuesStoredEmployeeClaims(EmployeeRole role) {
         var employee = mock(EmployeeEntity.class);
-        when(employees.findByUsername("employee")).thenReturn(Optional.of(employee));
+        when(employees.findByUsername(EMPLOYEE_USERNAME)).thenReturn(Optional.of(employee));
         when(employee.getPasswordHash()).thenReturn("stored-hash");
         when(employee.isActive()).thenReturn(true);
         when(employee.getId()).thenReturn(10L);
-        when(employee.getUsername()).thenReturn("employee");
+        when(employee.getUsername()).thenReturn(EMPLOYEE_USERNAME);
         when(employee.getRole()).thenReturn(role);
         when(employee.getPlaceId()).thenReturn(1L);
         when(employee.getFullName()).thenReturn("Сотрудник");
@@ -87,22 +89,23 @@ class EmployeeLoginServiceTest {
         when(passwords.matches(password, "stored-hash")).thenReturn(true);
         var claims = Map.<String, Object>of(
                 "employee_id", 10L, "role", role.name(), "place_id", 1L, "full_name", "Сотрудник");
-        when(tokens.issue("employee", claims)).thenReturn("jwt");
+        when(tokens.issue(EMPLOYEE_USERNAME, claims)).thenReturn("jwt");
 
-        assertThat(service.login("employee", password)).isEqualTo("jwt");
-        verify(tokens).issue("employee", claims);
+        assertThat(service.login(EMPLOYEE_USERNAME, password)).isEqualTo("jwt");
+        verify(tokens).issue(EMPLOYEE_USERNAME, claims);
     }
 
     @ParameterizedTest
     @CsvSource({"false,true", "true,false", "false,false"})
     void inactiveEmployeeOrWrongPasswordNeverReceivesToken(boolean active, boolean matches) {
         var employee = mock(EmployeeEntity.class);
-        when(employees.findByUsername("employee")).thenReturn(Optional.of(employee));
+        when(employees.findByUsername(EMPLOYEE_USERNAME)).thenReturn(Optional.of(employee));
         when(employee.getPasswordHash()).thenReturn("stored-hash");
         when(employee.isActive()).thenReturn(active);
         when(passwords.matches("password", "stored-hash")).thenReturn(matches);
 
-        assertThatThrownBy(() -> service.login("employee", "password")).isInstanceOf(BadCredentialsException.class);
+        assertThatThrownBy(() -> service.login(EMPLOYEE_USERNAME, "password"))
+                .isInstanceOf(BadCredentialsException.class);
         verify(passwords).matches("password", "stored-hash");
         verifyNoInteractions(tokens);
     }

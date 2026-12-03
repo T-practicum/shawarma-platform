@@ -12,6 +12,7 @@ public class PlaceStatusUpdater {
 
     private final PlaceTransactions transactions;
 
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // Сбой отдельной транзакции изолирован на границе задачи.
     public void refreshAll() {
         for (long placeId : transactions.placeIds()) {
             try {

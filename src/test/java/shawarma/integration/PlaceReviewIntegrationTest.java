@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -161,21 +162,22 @@ class PlaceReviewIntegrationTest {
     }
 
     private long insertPlace() {
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
 				VALUES ('Тест отзывов', 'Адрес', 'CLOSED', '10:00', '22:00', ?) RETURNING id
-				""", Long.class, Timestamp.from(REVIEWED_AT.minusSeconds(300)));
+				""", Long.class, Timestamp.from(REVIEWED_AT.minusSeconds(300))));
     }
 
     private long insertCustomer() {
-        return jdbc.queryForObject("""
+        return requireNonNull(
+                jdbc.queryForObject("""
 				INSERT INTO users (phone, password_hash, name, created_at)
 				VALUES (?, 'unused', 'Клиент', ?) RETURNING id
-				""", Long.class, CUSTOMER_PHONE, Timestamp.from(REVIEWED_AT.minusSeconds(300)));
+				""", Long.class, CUSTOMER_PHONE, Timestamp.from(REVIEWED_AT.minusSeconds(300))));
     }
 
     private long insertOrder(long place, long customer) {
-        return jdbc.queryForObject(
+        return requireNonNull(jdbc.queryForObject(
                 """
 				INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at, completed_at)
 				VALUES (?, 'Клиент', ?, 250.00, 'COMPLETED', ?, ?) RETURNING id
@@ -184,7 +186,7 @@ class PlaceReviewIntegrationTest {
                 customer,
                 place,
                 Timestamp.from(REVIEWED_AT.minusSeconds(180)),
-                Timestamp.from(REVIEWED_AT.minusSeconds(60)));
+                Timestamp.from(REVIEWED_AT.minusSeconds(60))));
     }
 
     private void insertReview(long order, long customer, long place, Instant created, int rating, String comment) {

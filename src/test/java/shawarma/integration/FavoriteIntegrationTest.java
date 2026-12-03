@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -141,17 +142,17 @@ class FavoriteIntegrationTest {
     }
 
     private String customer(String phone) {
-        long id = jdbc.queryForObject("""
+        long id = requireNonNull(jdbc.queryForObject("""
                 INSERT INTO users (phone, password_hash, name, created_at)
                 VALUES (?, 'unused', 'Клиент', '2000-01-01T00:00:00Z') RETURNING id
-                """, Long.class, phone);
+                """, Long.class, phone));
         return "Bearer " + tokens.issue(phone, Map.of("user_id", id, "name", "Клиент", "role", "ROLE_CUSTOMER"));
     }
 
     private long place(String name) {
-        return jdbc.queryForObject("""
+        return requireNonNull(jdbc.queryForObject("""
                 INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
                 VALUES (?, 'Адрес', 'CLOSED', '10:00', '22:00', '2000-01-01T00:00:00Z') RETURNING id
-                """, Long.class, name);
+                """, Long.class, name));
     }
 }

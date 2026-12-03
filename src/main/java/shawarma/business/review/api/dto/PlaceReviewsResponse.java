@@ -11,6 +11,10 @@ public record PlaceReviewsResponse(
         List<PlaceReviewResponse> items,
         @JsonProperty("next_cursor") String nextCursor) {
 
+    public PlaceReviewsResponse {
+        items = List.copyOf(items);
+    }
+
     public static PlaceReviewsResponse from(Page page) {
         return new PlaceReviewsResponse(
                 page.items().stream()

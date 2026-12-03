@@ -33,6 +33,10 @@ public record CustomerOrderResponse(
         OrderReviewResponse review,
         List<ItemResponse> items) {
 
+    public CustomerOrderResponse {
+        items = List.copyOf(items);
+    }
+
     public static CustomerOrderResponse from(CustomerOrderView order) {
         return new CustomerOrderResponse(
                 order.orderId(),
@@ -62,6 +66,12 @@ public record CustomerOrderResponse(
             int quantity,
             BigDecimal subtotal,
             @JsonProperty("modifiers_snapshot") List<ModifierResponse> modifiersSnapshot) {
+
+        public ItemResponse {
+            if (modifiersSnapshot != null) {
+                modifiersSnapshot = List.copyOf(modifiersSnapshot);
+            }
+        }
 
         public static ItemResponse from(OrderItemSnapshot item) {
             return new ItemResponse(

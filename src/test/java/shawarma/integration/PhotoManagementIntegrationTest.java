@@ -77,14 +77,12 @@ class PhotoManagementIntegrationTest {
     @MockitoBean
     private PhotoObjectStorage storage;
 
-    private long place;
-    private long otherPlace;
+    private volatile long place;
     private Actor manager;
 
     @BeforeEach
     void setup() {
         place = insertPlace();
-        otherPlace = insertPlace();
         manager = staff(place, "MANAGER");
     }
 
@@ -123,6 +121,7 @@ class PhotoManagementIntegrationTest {
 
     @Test
     void rejectsCrossPlaceTargetsAndStaffWithoutCurrentManagerAccess() throws Exception {
+        long otherPlace = insertPlace();
         var cook = staff(place, "COOK");
         upload(placePath(), cook, jpeg()).andExpect(status().isForbidden());
         upload(PLACES + otherPlace + "/photo", manager, jpeg()).andExpect(status().isForbidden());
@@ -232,7 +231,9 @@ class PhotoManagementIntegrationTest {
         doAnswer(invocation -> {
                     if (writes.getAndIncrement() == 0) {
                         firstWriting.countDown();
-                        assertThat(releaseFirst.await(10, TimeUnit.SECONDS)).isTrue();
+                        if (!releaseFirst.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Первой загрузке не разрешили продолжить");
+                        }
                     }
                     return null;
                 })

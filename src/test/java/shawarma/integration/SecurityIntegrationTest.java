@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
@@ -78,6 +79,11 @@ import tools.jackson.databind.ObjectMapper;
 @Transactional
 class SecurityIntegrationTest {
 
+    private static final String CART_PATH = "/api/v1/cart";
+    private static final String DEV_COOK = "dev_vuz_cook";
+    private static final String DEV_PASSWORD = "shawarma-dev";
+    private static final String DEV_PLACE = "dev_vuz";
+
     private static final Instant NOW = Instant.parse("2026-11-07T12:00:00Z");
     private static final String LOGIN_PATH = "/api/v1/business/auth/login";
 
@@ -118,16 +124,16 @@ class SecurityIntegrationTest {
                 .when(passwords)
                 .matches(any(), any());
 
-        login("dev_vuz_cook", "shawarma-dev");
-        expectError(loginRequest("missing", "shawarma-dev"), 401);
+        login(DEV_COOK, DEV_PASSWORD);
+        expectError(loginRequest("missing", DEV_PASSWORD), 401);
         verify(passwords, times(2)).matches(any(), any());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"dev_vuz_cook", "dev_vuz_manager"})
+    @ValueSource(strings = {DEV_COOK, "dev_vuz_manager"})
     void loginIssuesContractClaimsAndAuthenticatesEmployee(String username) throws Exception {
         var employee = employees.findByUsername(username).orElseThrow();
-        String token = login(username, "shawarma-dev");
+        String token = login(username, DEV_PASSWORD);
         Jwt jwt = decoder.decode(token);
         assertThat(jwt.getClaims())
                 .containsExactlyInAnyOrderEntriesOf(Map.of(
@@ -156,20 +162,20 @@ class SecurityIntegrationTest {
 
     @Test
     void rejectedCredentialsAndInactiveEmployeeHaveTheSameResponse() throws Exception {
-        String expected = expectError(loginRequest("missing", "shawarma-dev"), 401)
+        String expected = expectError(loginRequest("missing", DEV_PASSWORD), 401)
                 .andExpect(jsonPath("$.message").value("Неверный логин или пароль"))
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        assertThat(expectError(loginRequest("dev_vuz_cook", "wrong"), 401)
+        assertThat(expectError(loginRequest(DEV_COOK, "wrong"), 401)
                         .andReturn()
                         .getResponse()
                         .getContentAsString())
                 .isEqualTo(expected);
         jdbc.sql("UPDATE employees SET is_active = false WHERE username = 'dev_vuz_manager'")
                 .update();
-        assertThat(expectError(loginRequest("dev_vuz_manager", "shawarma-dev"), 401)
+        assertThat(expectError(loginRequest("dev_vuz_manager", DEV_PASSWORD), 401)
                         .andReturn()
                         .getResponse()
                         .getContentAsString())
@@ -183,8 +189,8 @@ class SecurityIntegrationTest {
         jdbc.sql("UPDATE employees SET password_hash = :hash WHERE username = 'dev_vuz_cook'")
                 .param("hash", passwords.encode(password))
                 .update();
-        login("dev_vuz_cook", password);
-        expectError(loginRequest("dev_vuz_cook", password + character), 401);
+        login(DEV_COOK, password);
+        expectError(loginRequest(DEV_COOK, password + character), 401);
         expectError(loginRequest("missing", password + character), 401);
         verify(passwords, times(1)).matches(any(), any());
     }
@@ -196,14 +202,14 @@ class SecurityIntegrationTest {
         jdbc.sql("UPDATE employees SET password_hash = :hash WHERE username = 'dev_vuz_cook'")
                 .param("hash", passwords.encode(password))
                 .update();
-        login("dev_vuz_cook", password);
-        expectError(loginRequest("dev_vuz_cook", changedPassword), 401);
+        login(DEV_COOK, password);
+        expectError(loginRequest(DEV_COOK, changedPassword), 401);
     }
 
     private static Stream<Arguments> exactPasswordExamples() {
         return Stream.of(
                 Arguments.of("x", "y"),
-                Arguments.of(" shawarma-dev ", "shawarma-dev"),
+                Arguments.of(" shawarma-dev ", DEV_PASSWORD),
                 Arguments.of("я".repeat(36) + "A", "я".repeat(36) + "B"),
                 Arguments.of("é", "e\u0301"));
     }
@@ -225,7 +231,7 @@ class SecurityIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"\\uD800", "\\uDC00", "\\uD800A", "A\\uDC00", "\\uD800\\uD800", "\\uDC00\\uD800"})
     void malformedUnicodeInJsonPasswordUsesValidationErrorBeforeHashing(String escapedPassword) throws Exception {
-        for (String username : List.of("dev_vuz_cook", "missing")) {
+        for (String username : List.of(DEV_COOK, "missing")) {
             String body = "{\"username\":\"" + username + "\",\"password\":\"" + escapedPassword + "\"}";
             expectError(post(LOGIN_PATH).contentType(MediaType.APPLICATION_JSON).content(body), 400);
         }
@@ -234,7 +240,7 @@ class SecurityIntegrationTest {
 
     @Test
     void publicRoutesAndHealthWorkWithoutToken() throws Exception {
-        long place = placeId("dev_vuz");
+        long place = placeId(DEV_PLACE);
         for (String path : List.of(
                 "/api/v1/business/places",
                 "/api/v1/business/places/" + place,
@@ -294,8 +300,7 @@ class SecurityIntegrationTest {
         expectError(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer broken"), 401)
                 .andExpect(jsonPath("$.message").value("Необходима аутентификация"));
         var response = mvc.perform(bearer(
-                        get(path).param("place_id", placeId("dev_vuz").toString()),
-                        login("dev_vuz_cook", "shawarma-dev")))
+                        get(path).param("place_id", placeId(DEV_PLACE).toString()), login(DEV_COOK, DEV_PASSWORD)))
                 .andExpect(status().isOk())
                 .andReturn();
         assertThat(response.getRequest().getSession(false)).isNull();
@@ -312,9 +317,9 @@ class SecurityIntegrationTest {
 
     @Test
     void roleAndPlaceChecksProtectPathQueryAndDatabaseResource() throws Exception {
-        String cook = login("dev_vuz_cook", "shawarma-dev");
-        String manager = login("dev_vuz_manager", "shawarma-dev");
-        Long own = placeId("dev_vuz");
+        String cook = login(DEV_COOK, DEV_PASSWORD);
+        String manager = login("dev_vuz_manager", DEV_PASSWORD);
+        Long own = placeId(DEV_PLACE);
         Long foreign = placeId("dev_hub");
         long item = jdbc.sql("SELECT min(id) FROM menu_items WHERE place_id = :place")
                 .param("place", own)
@@ -370,10 +375,10 @@ class SecurityIntegrationTest {
 
     @Test
     void managedMenuRequiresManagerOfOwnPlace() throws Exception {
-        Long own = placeId("dev_vuz");
+        Long own = placeId(DEV_PLACE);
         var path = "/api/v1/business/places/{id}/menu";
-        String manager = login("dev_vuz_manager", "shawarma-dev");
-        String cook = login("dev_vuz_cook", "shawarma-dev");
+        String manager = login("dev_vuz_manager", DEV_PASSWORD);
+        String cook = login(DEV_COOK, DEV_PASSWORD);
         String customer = registerCustomerAndLogin();
         mvc.perform(bearer(get(path, own), manager))
                 .andExpect(status().isOk())
@@ -386,7 +391,7 @@ class SecurityIntegrationTest {
 
     @Test
     void businessReadRoutesRequireEmployeeAuthentication() throws Exception {
-        Long own = placeId("dev_vuz");
+        Long own = placeId(DEV_PLACE);
         long order = jdbc.sql("SELECT id FROM orders WHERE place_id = :place")
                 .param("place", own)
                 .query(Long.class)
@@ -402,50 +407,51 @@ class SecurityIntegrationTest {
 
     @Test
     void methodSecurityDistinguishesAnonymousAndForbiddenRequests() throws Exception {
-        String place = placeId("dev_vuz").toString();
+        String place = placeId(DEV_PLACE).toString();
         // URL публичный: отказ здесь должен дать именно @PreAuthorize сервиса.
         expectError(get("/api/v1/business/places").param("managerOnly", place).accept(MediaType.APPLICATION_XML), 401)
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
         expectError(
                         bearer(
                                 get("/api/v1/business/places").param("managerOnly", place),
-                                login("dev_vuz_cook", "shawarma-dev")),
+                                login(DEV_COOK, DEV_PASSWORD)),
                         403)
                 .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
         mvc.perform(bearer(
                         get("/api/v1/business/places").param("managerOnly", place),
-                        login("dev_vuz_manager", "shawarma-dev")))
+                        login("dev_vuz_manager", DEV_PASSWORD)))
                 .andExpect(status().isOk());
     }
 
     @Test
     void customerConverterKeepsCustomerAndEmployeeIdentitiesSeparate() throws Exception {
         String customer = registerCustomerAndLogin();
-        long userId = ((Number) decoder.decode(customer).getClaim("user_id")).longValue();
-        long placeId = placeId("dev_vuz");
+        Number userIdClaim = requireNonNull(decoder.decode(customer).getClaim("user_id"));
+        long userId = userIdClaim.longValue();
+        long placeId = placeId(DEV_PLACE);
         long cartId = jdbc.sql("INSERT INTO carts (user_id, place_id) VALUES (:user, :place) RETURNING id")
                 .param("user", userId)
                 .param("place", placeId)
                 .query(Long.class)
                 .single();
-        mvc.perform(bearer(get("/api/v1/cart"), customer))
+        mvc.perform(bearer(get(CART_PATH), customer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cart_id").value(cartId))
                 .andExpect(jsonPath("$.place_id").value(placeId))
                 .andExpect(jsonPath("$.items").isEmpty());
         expectError(bearer(kitchenRequest(), customer), 403);
-        expectError(bearer(get("/api/v1/cart"), login("dev_vuz_cook", "shawarma-dev")), 403);
+        expectError(bearer(get(CART_PATH), login(DEV_COOK, DEV_PASSWORD)), 403);
         String confused =
                 tokens.issue("customer", Map.of("employee_id", userId, "name", "Клиент", "role", "ROLE_CUSTOMER"));
-        expectError(bearer(get("/api/v1/cart"), confused), 401);
+        expectError(bearer(get(CART_PATH), confused), 401);
     }
 
     @Test
     void managedMenuRoutesRequireManagerAndUnknownRoutesAreClosed() throws Exception {
-        String manager = login("dev_vuz_manager", "shawarma-dev");
-        String cook = login("dev_vuz_cook", "shawarma-dev");
+        String manager = login("dev_vuz_manager", DEV_PASSWORD);
+        String cook = login(DEV_COOK, DEV_PASSWORD);
         String customer = registerCustomerAndLogin();
-        long own = placeId("dev_vuz");
+        long own = placeId(DEV_PLACE);
         long item = jdbc.sql("SELECT min(id) FROM menu_items WHERE place_id = :place")
                 .param("place", own)
                 .query(Long.class)
@@ -495,11 +501,11 @@ class SecurityIntegrationTest {
 
     @Test
     void cartRoutesRequireCustomerAndUseRealResponses() throws Exception {
-        String manager = login("dev_vuz_manager", "shawarma-dev");
-        String cook = login("dev_vuz_cook", "shawarma-dev");
+        String manager = login("dev_vuz_manager", DEV_PASSWORD);
+        String cook = login(DEV_COOK, DEV_PASSWORD);
         String customer = registerCustomerAndLogin();
         long dish = jdbc.sql("SELECT id FROM menu_items WHERE place_id = :place AND is_available AND NOT is_archived")
-                .param("place", placeId("dev_vuz"))
+                .param("place", placeId(DEV_PLACE))
                 .query(Long.class)
                 .single();
         String addBody = "{\"menu_item_id\":" + dish + ",\"quantity\":1,\"selected_modifiers\":[]}";
@@ -517,11 +523,11 @@ class SecurityIntegrationTest {
         String itemPath = "/api/v1/cart/items/" + itemId;
         record Route(HttpMethod method, String path, String body) {}
         for (var route : List.of(
-                new Route(HttpMethod.GET, "/api/v1/cart", ""),
+                new Route(HttpMethod.GET, CART_PATH, ""),
                 new Route(HttpMethod.POST, "/api/v1/cart/items", addBody),
                 new Route(HttpMethod.PATCH, itemPath, "{\"quantity\":2}"),
                 new Route(HttpMethod.DELETE, itemPath, ""),
-                new Route(HttpMethod.DELETE, "/api/v1/cart", ""))) {
+                new Route(HttpMethod.DELETE, CART_PATH, ""))) {
             expectError(
                     request(route.method(), route.path())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -537,7 +543,7 @@ class SecurityIntegrationTest {
                         403);
             }
         }
-        mvc.perform(bearer(get("/api/v1/cart"), customer))
+        mvc.perform(bearer(get(CART_PATH), customer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].item_id").value(itemId))
                 .andExpect(jsonPath("$.items[0].quantity").value(1));
@@ -554,17 +560,16 @@ class SecurityIntegrationTest {
                                 .content(addBody),
                         customer))
                 .andExpect(status().isCreated());
-        mvc.perform(bearer(request(HttpMethod.DELETE, "/api/v1/cart"), customer))
-                .andExpect(status().isNoContent());
-        mvc.perform(bearer(get("/api/v1/cart"), customer))
+        mvc.perform(bearer(request(HttpMethod.DELETE, CART_PATH), customer)).andExpect(status().isNoContent());
+        mvc.perform(bearer(get(CART_PATH), customer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test
     void orderRoutesRequireCustomerAndUseRealResponses() throws Exception {
-        String manager = login("dev_vuz_manager", "shawarma-dev");
-        String cook = login("dev_vuz_cook", "shawarma-dev");
+        String manager = login("dev_vuz_manager", DEV_PASSWORD);
+        String cook = login(DEV_COOK, DEV_PASSWORD);
         String customer = registerCustomerAndLogin();
         long foreignOrder =
                 jdbc.sql("SELECT min(id) FROM orders").query(Long.class).single();
@@ -619,7 +624,7 @@ class SecurityIntegrationTest {
         expectError(bearer(get("/api/v1/orders/{id}", Long.MAX_VALUE), customer), 404);
 
         long dish = jdbc.sql("SELECT id FROM menu_items WHERE place_id = :place AND is_available AND NOT is_archived")
-                .param("place", placeId("dev_vuz"))
+                .param("place", placeId(DEV_PLACE))
                 .query(Long.class)
                 .single();
         mvc.perform(bearer(
@@ -650,21 +655,21 @@ class SecurityIntegrationTest {
         mvc.perform(bearer(get("/api/v1/orders/latest"), customer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.order_id").value(orderId));
-        mvc.perform(bearer(get("/api/v1/cart"), customer))
+        mvc.perform(bearer(get(CART_PATH), customer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test
     void devCustomerCanLoginWithSeededArgon2idPassword() throws Exception {
-        String token = customerLogin("+79000000001", "shawarma-dev");
+        String token = customerLogin("+79000000001", DEV_PASSWORD);
         long userId = jdbc.sql("SELECT id FROM users WHERE phone = '+79000000001'")
                 .query(Long.class)
                 .single();
         assertThat(((Number) decoder.decode(token).getClaim("user_id")).longValue())
                 .isEqualTo(userId);
-        expectError(customerLoginRequest("+79999999999", "shawarma-dev"), 401);
-        verify(passwords, times(2)).matches(eq("shawarma-dev"), startsWith("$argon2id$v=19$m=12288,t=3,p=1$"));
+        expectError(customerLoginRequest("+79999999999", DEV_PASSWORD), 401);
+        verify(passwords, times(2)).matches(eq(DEV_PASSWORD), startsWith("$argon2id$v=19$m=12288,t=3,p=1$"));
     }
 
     @ParameterizedTest
@@ -750,7 +755,7 @@ class SecurityIntegrationTest {
 
     private MockHttpServletRequestBuilder kitchenRequest() {
         return get("/api/v1/kitchen/orders")
-                .param("place_id", placeId("dev_vuz").toString());
+                .param("place_id", placeId(DEV_PLACE).toString());
     }
 
     private Long placeId(String prefix) {

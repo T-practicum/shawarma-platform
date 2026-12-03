@@ -27,7 +27,7 @@ import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.shared.place.PlaceStatus;
 
-class PlaceTransactionsTest {
+final class PlaceTransactionsTest {
 
     private final PlaceRepository places = mock(PlaceRepository.class);
     private final Clock clock = mock(Clock.class);

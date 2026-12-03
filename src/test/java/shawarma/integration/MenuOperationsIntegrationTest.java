@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -59,6 +60,13 @@ import tools.jackson.databind.ObjectMapper;
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import({PostgresTestConfiguration.class, MenuOperationsIntegrationTest.ClockConfiguration.class})
 class MenuOperationsIntegrationTest {
+
+    private static final String MODIFIER_TARGET = "MODIFIER";
+    private static final String MENU_ITEM_TARGET = "MENU_ITEM";
+    private static final String VALIDATION_ERROR_CODE = "VALIDATION_ERROR";
+    private static final String ERROR_CODE_PATH = "$.code";
+    private static final String NAME_FIELD = "name";
+    private static final String MODIFIERS_PATH_SUFFIX = "/modifiers";
     private static final Instant NOW = Instant.parse("2026-11-08T07:00:00Z");
 
     @Autowired
@@ -155,10 +163,10 @@ class MenuOperationsIntegrationTest {
 
     @Test
     void modifierCrudChecksFinalPriceAndPreservesStoredOrderSnapshots() throws Exception {
-        long order = jdbc.queryForObject("""
+        long order = requireNonNull(jdbc.queryForObject("""
 				INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at)
 				VALUES ((SELECT min(id) FROM users), 'Клиент', ?, 280, 'ACCEPTED', ?) RETURNING id
-				""", Long.class, own, java.sql.Timestamp.from(NOW));
+				""", Long.class, own, java.sql.Timestamp.from(NOW)));
         jdbc.update("""
 				INSERT INTO order_items (order_id, menu_item_id, dish_name, base_price, quantity, subtotal, modifiers_snapshot)
 				VALUES (?, ?, 'Блюдо', 250, 1, 280, '[{"type":"ADDON","name":"Соус","price":30}]'::jsonb)
@@ -166,17 +174,19 @@ class MenuOperationsIntegrationTest {
         String snapshot = jdbc.queryForObject(
                 "SELECT modifiers_snapshot::text FROM order_items WHERE order_id = ?", String.class, order);
 
-        perform(post(itemPath() + "/modifiers"), "{\"name\":\"Без лука\",\"price\":0.00,\"type\":\"EXCLUSION\"}")
+        perform(
+                        post(itemPath() + MODIFIERS_PATH_SUFFIX),
+                        "{\"name\":\"Без лука\",\"price\":0.00,\"type\":\"EXCLUSION\"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.is_available").value(true));
         perform(
-                        post(itemPath() + "/modifiers"),
+                        post(itemPath() + MODIFIERS_PATH_SUFFIX),
                         "{\"name\":\"Сыр\",\"price\":0.10,\"type\":\"ADDON\",\"is_available\":false}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.is_available").value(false));
         perform(patch(modifierPath()), "{\"name\":\"Нельзя сохранить\",\"type\":\"EXCLUSION\"}")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(jdbc.queryForObject("SELECT name FROM modifiers WHERE id = ?", String.class, modifier))
                 .isEqualTo("Соус");
         perform(patch(modifierPath()), "{\"type\":\"EXCLUSION\",\"price\":0.000}")
@@ -223,7 +233,7 @@ class MenuOperationsIntegrationTest {
                 jdbc.queryForObject("SELECT row_to_json(i)::text FROM menu_items i WHERE id = ?", String.class, item);
         perform(patch(itemPath()), body)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(jdbc.queryForObject(
                         "SELECT row_to_json(i)::text FROM menu_items i WHERE id = ?", String.class, item))
                 .isEqualTo(before);
@@ -233,17 +243,18 @@ class MenuOperationsIntegrationTest {
     @MethodSource("wrongItemJsonTypes")
     void itemCreateAndPatchRejectWrongJsonTypesWithoutChanges(String field, Object value) throws Exception {
         Map<String, Object> fields = new LinkedHashMap<>(
-                Map.of("name", "Блюдо", "base_price", 250, "category", "SHAWARMA", "cooking_time", 10));
+                Map.of(NAME_FIELD, "Блюдо", "base_price", 250, "category", "SHAWARMA", "cooking_time", 10));
         fields.put(field, value);
         String before =
                 jdbc.queryForObject("SELECT row_to_json(i)::text FROM menu_items i WHERE id = ?", String.class, item);
-        int count = jdbc.queryForObject("SELECT count(*) FROM menu_items WHERE place_id = ?", Integer.class, own);
+        int count = requireNonNull(
+                jdbc.queryForObject("SELECT count(*) FROM menu_items WHERE place_id = ?", Integer.class, own));
         perform(post(menuPath()), json.writeValueAsString(fields))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         perform(patch(itemPath()), json.writeValueAsString(Map.of(field, value)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM menu_items WHERE place_id = ?", Integer.class, own))
                 .isEqualTo(count);
         assertThat(jdbc.queryForObject(
@@ -253,8 +264,8 @@ class MenuOperationsIntegrationTest {
 
     static Stream<Arguments> wrongItemJsonTypes() {
         return Stream.of(
-                Arguments.of("name", 123),
-                Arguments.of("name", false),
+                Arguments.of(NAME_FIELD, 123),
+                Arguments.of(NAME_FIELD, false),
                 Arguments.of("description", 123),
                 Arguments.of("category", 1),
                 Arguments.of("category", true),
@@ -269,19 +280,18 @@ class MenuOperationsIntegrationTest {
     @ParameterizedTest
     @MethodSource("wrongModifierJsonTypes")
     void modifierCreateAndPatchRejectWrongJsonTypesWithoutChanges(String field, Object value) throws Exception {
-        Map<String, Object> fields = new LinkedHashMap<>(Map.of("name", "Соус", "price", 30, "type", "ADDON"));
+        Map<String, Object> fields = new LinkedHashMap<>(Map.of(NAME_FIELD, "Соус", "price", 30, "type", "ADDON"));
         fields.put(field, value);
         String before = jdbc.queryForObject(
                 "SELECT row_to_json(m)::text FROM modifiers m WHERE id = ?", String.class, modifier);
-        int count = jdbc.queryForObject("SELECT count(*) FROM modifiers WHERE menu_item_id = ?", Integer.class, item);
-        perform(post(itemPath() + "/modifiers"), json.writeValueAsString(fields))
+        int count = requireNonNull(
+                jdbc.queryForObject("SELECT count(*) FROM modifiers WHERE menu_item_id = ?", Integer.class, item));
+        perform(post(itemPath() + MODIFIERS_PATH_SUFFIX), json.writeValueAsString(fields))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        if (!"is_available".equals(field)) {
-            perform(patch(modifierPath()), json.writeValueAsString(Map.of(field, value)))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        }
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
+        perform(patch(modifierPath()), json.writeValueAsString(Map.of(field, value)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM modifiers WHERE menu_item_id = ?", Integer.class, item))
                 .isEqualTo(count);
         assertThat(jdbc.queryForObject(
@@ -291,8 +301,8 @@ class MenuOperationsIntegrationTest {
 
     static Stream<Arguments> wrongModifierJsonTypes() {
         return Stream.of(
-                Arguments.of("name", 123),
-                Arguments.of("name", false),
+                Arguments.of(NAME_FIELD, 123),
+                Arguments.of(NAME_FIELD, false),
                 Arguments.of("type", 0),
                 Arguments.of("type", true),
                 Arguments.of("type", " ADDON "),
@@ -309,22 +319,22 @@ class MenuOperationsIntegrationTest {
         var dishesBefore = jdbc.queryForList("SELECT * FROM menu_items WHERE place_id = ? ORDER BY id", own);
         var modifiersBefore = jdbc.queryForList("SELECT * FROM modifiers WHERE menu_item_id = ? ORDER BY id", item);
         String dishBody = json.writeValueAsString(
-                Map.of("name", name, "base_price", 250, "category", "SHAWARMA", "cooking_time", 10));
-        String modifierBody = json.writeValueAsString(Map.of("name", name, "price", 30, "type", "ADDON"));
-        String patchBody = json.writeValueAsString(Map.of("name", name));
+                Map.of(NAME_FIELD, name, "base_price", 250, "category", "SHAWARMA", "cooking_time", 10));
+        String modifierBody = json.writeValueAsString(Map.of(NAME_FIELD, name, "price", 30, "type", "ADDON"));
+        String patchBody = json.writeValueAsString(Map.of(NAME_FIELD, name));
 
         perform(post(menuPath()), dishBody)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         perform(patch(itemPath()), patchBody)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        perform(post(itemPath() + "/modifiers"), modifierBody)
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
+        perform(post(itemPath() + MODIFIERS_PATH_SUFFIX), modifierBody)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
         perform(patch(modifierPath()), patchBody)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
 
         assertThat(jdbc.queryForList("SELECT * FROM menu_items WHERE place_id = ? ORDER BY id", own))
                 .isEqualTo(dishesBefore);
@@ -336,9 +346,9 @@ class MenuOperationsIntegrationTest {
     void validNamesKeepLeadingTrailingAndInternalSpaces() throws Exception {
         String name = "  Название  с пробелами  ";
         String dishBody = json.writeValueAsString(
-                Map.of("name", name, "base_price", 250, "category", "SHAWARMA", "cooking_time", 10));
-        String modifierBody = json.writeValueAsString(Map.of("name", name, "price", 30, "type", "ADDON"));
-        String patchBody = json.writeValueAsString(Map.of("name", name));
+                Map.of(NAME_FIELD, name, "base_price", 250, "category", "SHAWARMA", "cooking_time", 10));
+        String modifierBody = json.writeValueAsString(Map.of(NAME_FIELD, name, "price", 30, "type", "ADDON"));
+        String patchBody = json.writeValueAsString(Map.of(NAME_FIELD, name));
 
         perform(post(menuPath()), dishBody)
                 .andExpect(status().isCreated())
@@ -346,7 +356,7 @@ class MenuOperationsIntegrationTest {
         perform(patch(itemPath()), patchBody)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value(name));
-        perform(post(itemPath() + "/modifiers"), modifierBody)
+        perform(post(itemPath() + MODIFIERS_PATH_SUFFIX), modifierBody)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value(name));
         perform(patch(modifierPath()), patchBody)
@@ -368,7 +378,9 @@ class MenuOperationsIntegrationTest {
     void pricesAreReadWithoutRoundingThroughDouble() throws Exception {
         perform(patch(itemPath()), "{\"base_price\":1.0000000000000000001}").andExpect(status().isBadRequest());
         perform(patch(modifierPath()), "{\"price\":0.0000000000000000001}").andExpect(status().isBadRequest());
-        perform(post(itemPath() + "/modifiers"), "{\"name\":\"Без лука\",\"type\":\"EXCLUSION\",\"price\":1e-400}")
+        perform(
+                        post(itemPath() + MODIFIERS_PATH_SUFFIX),
+                        "{\"name\":\"Без лука\",\"type\":\"EXCLUSION\",\"price\":1e-400}")
                 .andExpect(status().isBadRequest());
     }
 
@@ -389,14 +401,14 @@ class MenuOperationsIntegrationTest {
     void rejectsInvalidModifierPatch(String body) throws Exception {
         perform(patch(modifierPath()), body)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"0.01", "-1", "0.001", "100000000"})
     void rejectsNonzeroExclusionOnCreate(String price) throws Exception {
         perform(
-                        post(itemPath() + "/modifiers"),
+                        post(itemPath() + MODIFIERS_PATH_SUFFIX),
                         "{\"name\":\"Без лука\",\"price\":" + price + ",\"type\":\"EXCLUSION\"}")
                 .andExpect(status().isBadRequest());
     }
@@ -406,10 +418,12 @@ class MenuOperationsIntegrationTest {
         perform(post(menuPath()), "{}").andExpect(status().isBadRequest());
         perform(post(menuPath()), "{\"name\":\"Блюдо\",\"base_price\":10,\"category\":\"SNACKS\",\"cooking_time\":1.5}")
                 .andExpect(status().isBadRequest());
-        perform(post(itemPath() + "/modifiers"), "{\"name\":\"Соус\",\"price\":0,\"type\":\"ADDON\",\"unknown\":1}")
+        perform(
+                        post(itemPath() + MODIFIERS_PATH_SUFFIX),
+                        "{\"name\":\"Соус\",\"price\":0,\"type\":\"ADDON\",\"unknown\":1}")
                 .andExpect(status().isBadRequest());
         perform(
-                        post(itemPath() + "/modifiers"),
+                        post(itemPath() + MODIFIERS_PATH_SUFFIX),
                         "{\"name\":\"Соус\",\"price\":0,\"type\":\"ADDON\",\"is_available\":null}")
                 .andExpect(status().isBadRequest());
         perform(patch(itemPath()), "{\"name\":\"" + "🌯".repeat(150) + "\",\"base_price\":1.000}")
@@ -427,7 +441,7 @@ class MenuOperationsIntegrationTest {
                 "SELECT * FROM modifiers WHERE menu_item_id IN (?, ?) ORDER BY id", item, foreignItem);
         perform(patch(menuPath() + "/" + foreignItem), "{\"name\":\"Чужое\"}").andExpect(status().isForbidden());
         perform(
-                        post(menuPath() + "/" + foreignItem + "/modifiers"),
+                        post(menuPath() + "/" + foreignItem + MODIFIERS_PATH_SUFFIX),
                         "{\"name\":\"Соус\",\"price\":0,\"type\":\"ADDON\"}")
                 .andExpect(status().isForbidden());
         perform(patch(menuPath() + "/" + otherItem + "/modifiers/" + modifier), "{\"name\":\"Другое\"}")
@@ -449,7 +463,7 @@ class MenuOperationsIntegrationTest {
     @Test
     void stopListChangesMixedBatchAndKeepsArchiveIndependent() throws Exception {
         jdbc.update("UPDATE menu_items SET is_archived = true, is_available = false WHERE id = ?", item);
-        String body = batch(change(modifier, "MODIFIER", false), change(item, "MENU_ITEM", true));
+        String body = batch(change(modifier, MODIFIER_TARGET, false), change(item, MENU_ITEM_TARGET, true));
         mvc.perform(auth(post(stopPath()), "COOK", own).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.place_id").value(own))
@@ -461,7 +475,8 @@ class MenuOperationsIntegrationTest {
         assertThat(available("modifiers", modifier)).isFalse();
         assertThat(jdbc.queryForObject("SELECT is_archived FROM menu_items WHERE id = ?", Boolean.class, item))
                 .isTrue();
-        perform(post(stopPath()), batch(change(modifier, "MODIFIER", true))).andExpect(status().isOk());
+        perform(post(stopPath()), batch(change(modifier, MODIFIER_TARGET, true)))
+                .andExpect(status().isOk());
         assertThat(available("modifiers", modifier)).isTrue();
     }
 
@@ -476,7 +491,9 @@ class MenuOperationsIntegrationTest {
                 "INSERT INTO modifiers (id, menu_item_id, name, price, type) VALUES (?, ?, 'Соус', 0, 'ADDON')",
                 sharedId,
                 sharedId);
-        perform(post(stopPath()), batch(change(sharedId, "MENU_ITEM", false), change(sharedId, "MODIFIER", false)))
+        perform(
+                        post(stopPath()),
+                        batch(change(sharedId, MENU_ITEM_TARGET, false), change(sharedId, MODIFIER_TARGET, false)))
                 .andExpect(status().isOk());
         assertThat(available("menu_items", sharedId)).isFalse();
         assertThat(available("modifiers", sharedId)).isFalse();
@@ -488,10 +505,10 @@ class MenuOperationsIntegrationTest {
         perform(
                         post(stopPath()),
                         batch(
-                                change(Long.MAX_VALUE, "MENU_ITEM", false),
-                                change(Long.MAX_VALUE, "MENU_ITEM", secondAvailability)))
+                                change(Long.MAX_VALUE, MENU_ITEM_TARGET, false),
+                                change(Long.MAX_VALUE, MENU_ITEM_TARGET, secondAvailability)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE_PATH).value(VALIDATION_ERROR_CODE));
     }
 
     @ParameterizedTest
@@ -514,14 +531,17 @@ class MenuOperationsIntegrationTest {
     @Test
     void anyMissingOrForeignElementRejectsEntireBatch() throws Exception {
         for (String invalid : List.of(
-                change(Long.MAX_VALUE, "MENU_ITEM", false),
-                change(Long.MAX_VALUE, "MODIFIER", false),
-                change(foreignItem, "MENU_ITEM", false),
-                change(foreignModifier, "MODIFIER", false))) {
+                change(Long.MAX_VALUE, MENU_ITEM_TARGET, false),
+                change(Long.MAX_VALUE, MODIFIER_TARGET, false),
+                change(foreignItem, MENU_ITEM_TARGET, false),
+                change(foreignModifier, MODIFIER_TARGET, false))) {
             int expected = invalid.contains(Long.toString(Long.MAX_VALUE)) ? 404 : 403;
             perform(
                             post(stopPath()),
-                            batch(change(item, "MENU_ITEM", false), change(modifier, "MODIFIER", false), invalid))
+                            batch(
+                                    change(item, MENU_ITEM_TARGET, false),
+                                    change(modifier, MODIFIER_TARGET, false),
+                                    invalid))
                     .andExpect(status().is(expected));
             assertThat(available("menu_items", item)).isTrue();
             assertThat(available("modifiers", modifier)).isTrue();
@@ -623,15 +643,17 @@ class MenuOperationsIntegrationTest {
                 }
                 var firstRequest = auth(post(stopPath()), "COOK", own)
                         .content(batch(
-                                change(item, "MENU_ITEM", false), change(modifier, "MODIFIER", false),
-                                change(otherItem, "MENU_ITEM", false), change(otherModifier, "MODIFIER", false),
-                                change(secondModifier, "MODIFIER", false),
-                                        change(secondOtherModifier, "MODIFIER", false)));
+                                change(item, MENU_ITEM_TARGET, false), change(modifier, MODIFIER_TARGET, false),
+                                change(otherItem, MENU_ITEM_TARGET, false),
+                                        change(otherModifier, MODIFIER_TARGET, false),
+                                change(secondModifier, MODIFIER_TARGET, false),
+                                        change(secondOtherModifier, MODIFIER_TARGET, false)));
                 var secondRequest = auth(post(stopPath()), "MANAGER", own)
                         .content(batch(
-                                change(secondOtherModifier, "MODIFIER", true), change(secondModifier, "MODIFIER", true),
-                                change(otherModifier, "MODIFIER", true), change(otherItem, "MENU_ITEM", true),
-                                change(modifier, "MODIFIER", true), change(item, "MENU_ITEM", true)));
+                                change(secondOtherModifier, MODIFIER_TARGET, true),
+                                        change(secondModifier, MODIFIER_TARGET, true),
+                                change(otherModifier, MODIFIER_TARGET, true), change(otherItem, MENU_ITEM_TARGET, true),
+                                change(modifier, MODIFIER_TARGET, true), change(item, MENU_ITEM_TARGET, true)));
                 var first = executor.submit(
                         () -> mvc.perform(firstRequest).andReturn().getResponse());
                 var second = executor.submit(
@@ -702,36 +724,37 @@ class MenuOperationsIntegrationTest {
     }
 
     private boolean available(String table, long id) {
-        return jdbc.queryForObject("SELECT is_available FROM " + table + " WHERE id = ?", Boolean.class, id);
+        return requireNonNull(
+                jdbc.queryForObject("SELECT is_available FROM " + table + " WHERE id = ?", Boolean.class, id));
     }
 
     private long insertPlace() {
-        return jdbc.queryForObject(
+        return requireNonNull(jdbc.queryForObject(
                 "INSERT INTO places (name, address, status, opening_time, closing_time, created_at) VALUES ('Тест', 'Адрес', 'CLOSED', '10:00', '22:00', ?) RETURNING id",
                 Long.class,
-                java.sql.Timestamp.from(NOW));
+                java.sql.Timestamp.from(NOW)));
     }
 
     private long insertItem(long placeId) {
-        return jdbc.queryForObject(
+        return requireNonNull(jdbc.queryForObject(
                 "INSERT INTO menu_items (place_id, name, description, base_price, category, cooking_time) VALUES (?, 'Блюдо', 'Описание', 250, 'SHAWARMA', 10) RETURNING id",
                 Long.class,
-                placeId);
+                placeId));
     }
 
     private long insertModifier(long itemId) {
-        return jdbc.queryForObject(
+        return requireNonNull(jdbc.queryForObject(
                 "INSERT INTO modifiers (menu_item_id, name, price, type) VALUES (?, 'Соус', 30, 'ADDON') RETURNING id",
                 Long.class,
-                itemId);
+                itemId));
     }
 
     private void awaitBlocked(int count) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            int blocked = jdbc.queryForObject(
+            int blocked = requireNonNull(jdbc.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND (query LIKE '%menu_items%' OR query LIKE '%modifiers%')",
-                    Integer.class);
+                    Integer.class));
             if (blocked >= count) {
                 return;
             }

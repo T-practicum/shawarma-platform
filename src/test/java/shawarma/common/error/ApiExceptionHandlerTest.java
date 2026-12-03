@@ -63,6 +63,8 @@ import shawarma.shared.order.OrderStatus;
 })
 class ApiExceptionHandlerTest {
 
+    private static final String PRIVATE_DETAILS = "private details";
+
     private static final String DATABASE_BUG_KIND = "database";
 
     private static final Instant NOW = Instant.parse("2026-11-07T12:34:56Z");
@@ -114,16 +116,18 @@ class ApiExceptionHandlerTest {
     @MethodSource("httpErrors")
     void frameworkKeepsItsHttpStatus(MockHttpServletRequestBuilder request, int httpStatus, ErrorCode code, String path)
             throws Exception {
-        ResultActions result = assertError(request, httpStatus, code, path);
-        if (httpStatus == HttpStatus.METHOD_NOT_ALLOWED.value()) {
-            result.andExpect(header().string(HttpHeaders.ALLOW, containsString("GET")));
-        }
+        assertError(request, httpStatus, code, path);
+    }
+
+    @Test
+    void methodNotAllowedKeepsItsAllowHeader() throws Exception {
+        assertError(put("/probe/json"), 405, ErrorCode.REQUEST_ERROR, "/probe/json")
+                .andExpect(header().string(HttpHeaders.ALLOW, containsString("GET")));
     }
 
     static Stream<Arguments> httpErrors() {
         return Stream.of(
                 Arguments.of(get("/missing"), 404, ErrorCode.RESOURCE_NOT_FOUND, "/missing"),
-                Arguments.of(put("/probe/json"), 405, ErrorCode.REQUEST_ERROR, "/probe/json"),
                 Arguments.of(
                         get("/probe/json").accept(MediaType.APPLICATION_XML),
                         406,
@@ -193,10 +197,9 @@ class ApiExceptionHandlerTest {
                                 .accept(MediaType.TEXT_HTML)
                                 .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
                                 .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/original")
-                                .requestAttr(RequestDispatcher.ERROR_MESSAGE, "private details")
+                                .requestAttr(RequestDispatcher.ERROR_MESSAGE, PRIVATE_DETAILS)
                                 .requestAttr(
-                                        RequestDispatcher.ERROR_EXCEPTION,
-                                        new IllegalStateException("private details")),
+                                        RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException(PRIVATE_DETAILS)),
                         500,
                         ErrorCode.INTERNAL_ERROR,
                         "/original")
@@ -215,7 +218,7 @@ class ApiExceptionHandlerTest {
                         jsonPath("$.error").value(HttpStatus.valueOf(httpStatus).getReasonPhrase()))
                 .andExpect(jsonPath("$.code").value(code.name()))
                 .andExpect(jsonPath("$.message").isNotEmpty())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.not(containsString("private details"))))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.not(containsString(PRIVATE_DETAILS))))
                 .andExpect(jsonPath("$.path").value(path));
     }
 
@@ -254,9 +257,9 @@ class ApiExceptionHandlerTest {
         @GetMapping("/bug/{kind}")
         void bug(@PathVariable String kind) {
             if (DATABASE_BUG_KIND.equals(kind)) {
-                throw new DataIntegrityViolationException("private details");
+                throw new DataIntegrityViolationException(PRIVATE_DETAILS);
             }
-            throw new IllegalArgumentException("private details");
+            throw new IllegalArgumentException(PRIVATE_DETAILS);
         }
 
         @GetMapping("/invalid-return")
@@ -267,22 +270,22 @@ class ApiExceptionHandlerTest {
 
         @GetMapping("/unavailable")
         void unavailable() {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "private details");
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, PRIVATE_DETAILS);
         }
 
         @GetMapping("/unauthorized")
         void unauthorized() {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "private details");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, PRIVATE_DETAILS);
         }
 
         @GetMapping("/bad-credentials")
         void badCredentials() {
-            throw new BadCredentialsException("private details");
+            throw new BadCredentialsException(PRIVATE_DETAILS);
         }
 
         @GetMapping("/authentication-required")
         void authenticationRequired() {
-            throw new AuthenticationCredentialsNotFoundException("private details");
+            throw new AuthenticationCredentialsNotFoundException(PRIVATE_DETAILS);
         }
     }
 

@@ -1,5 +1,6 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static shawarma.support.PlaceScheduleExamples.at;
 
@@ -37,8 +38,8 @@ class PlaceStatusSchedulerIntegrationTest {
     void startupAndPeriodicUpdatesWorkWithoutHttpRequests() throws Exception {
         // Dev-данные содержат OPEN, но при старте сейчас полночь по времени Уфы.
         assertThat(jdbc.queryForList("SELECT status FROM places", String.class)).containsOnly("CLOSED");
-        long placeId =
-                jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class);
+        long placeId = requireNonNull(
+                jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class));
         jdbc.update("UPDATE places SET opening_time = '10:00', closing_time = '22:00' WHERE id = ?", placeId);
         clock.set(at("10:00:00"));
         awaitStatus(placeId, "OPEN");

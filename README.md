@@ -124,7 +124,8 @@ make init
 
 В PowerShell анализ можно запустить командой `.\gradlew.bat --continue spotlessCheck pmdMain pmdTest spotbugsMain spotbugsTest`.
 PMD и SpotBugs сохраняют HTML и XML в `build/reports/pmd/` и `build/reports/spotbugs/`.
-В CI проверки кода пока работают в информационном режиме. Отчёты и лог Spotless доступны в артефакте `ci-reports`.
+`./gradlew check` включает обязательные Spotless, PMD и SpotBugs. В CI отчёты PMD и SpotBugs доступны в артефакте `ci-reports`.
+Общие правила PMD находятся в `config/pmd/ruleset.xml`, настройки для приложения и тестов — в `main.xml` и `test.xml` в том же каталоге.
 
 Подробное описание проверок — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
 

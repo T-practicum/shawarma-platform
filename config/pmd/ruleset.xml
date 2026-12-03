@@ -6,6 +6,7 @@
     <description>Правила анализа основного и тестового Java-кода.</description>
 
     <rule ref="category/java/bestpractices.xml">
+        <exclude name="ControlFlowInTest"/>
         <!-- Проект использует JUnit Jupiter, эта проверка предлагает синтаксис JUnit 4. -->
         <exclude name="JUnitUseExpected"/>
         <!-- В интеграционных тестах несколько связанных утверждений проверяют один сценарий. -->
@@ -14,6 +15,8 @@
         <exclude name="UnitTestShouldIncludeAssert"/>
     </rule>
     <rule ref="category/java/errorprone.xml">
+        <exclude name="AvoidDuplicateLiterals"/>
+        <exclude name="CloseResource"/>
         <!-- DoNotHardCodeSDCard проверяет Android-код и падает на тестовых невалидных суррогатах Unicode. -->
         <exclude name="DoNotHardCodeSDCard"/>
     </rule>
