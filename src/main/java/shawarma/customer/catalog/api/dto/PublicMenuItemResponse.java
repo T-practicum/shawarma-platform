@@ -1,10 +1,9 @@
 package shawarma.customer.catalog.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.fasterxml.jackson.annotation.JsonProperty;
 import shawarma.customer.catalog.application.PublicMenuItemView;
 import shawarma.shared.media.PhotoView;
 import shawarma.shared.menu.MenuCategory;
@@ -18,6 +17,10 @@ public record PublicMenuItemResponse(
         @JsonProperty("is_available") boolean available,
         List<PublicModifierResponse> modifiers,
         PhotoView photo) {
+
+    public PublicMenuItemResponse {
+        modifiers = List.copyOf(modifiers);
+    }
 
     public static PublicMenuItemResponse from(PublicMenuItemView item) {
         List<PublicModifierResponse> modifiers = new ArrayList<>();
@@ -33,6 +36,7 @@ public record PublicMenuItemResponse(
                 item.basePrice(),
                 item.category(),
                 item.available(),
-                List.copyOf(modifiers), item.photo());
+                modifiers,
+                item.photo());
     }
 }

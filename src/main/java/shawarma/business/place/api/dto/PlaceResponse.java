@@ -10,12 +10,29 @@ import shawarma.shared.media.PhotoView;
 import shawarma.shared.place.PlaceStatus;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
-public record PlaceResponse(long id, String name, String address, PlaceStatus status,
-		@JsonProperty("paused_until") Instant pausedUntil,
-		@JsonProperty("opening_time") @JsonFormat(pattern = "HH:mm") LocalTime openingTime,
-		@JsonProperty("closing_time") @JsonFormat(pattern = "HH:mm") LocalTime closingTime, PhotoView photo) {
-	public static PlaceResponse from(PlaceView place) {
-		return new PlaceResponse(place.id(), place.name(), place.address(), place.status(), place.pausedUntil(),
-				place.openingTime(), place.closingTime(), place.photo());
-	}
+public record PlaceResponse(
+        long id,
+        String name,
+        String address,
+        PlaceStatus status,
+        @JsonProperty("paused_until") Instant pausedUntil,
+
+        @JsonProperty("opening_time") @JsonFormat(pattern = "HH:mm")
+        LocalTime openingTime,
+
+        @JsonProperty("closing_time") @JsonFormat(pattern = "HH:mm")
+        LocalTime closingTime,
+
+        PhotoView photo) {
+    public static PlaceResponse from(PlaceView place) {
+        return new PlaceResponse(
+                place.id(),
+                place.name(),
+                place.address(),
+                place.status(),
+                place.pausedUntil(),
+                place.openingTime(),
+                place.closingTime(),
+                place.photo());
+    }
 }

@@ -10,45 +10,53 @@ import shawarma.business.auth.domain.EmployeeRole;
 @Getter
 public class EmployeeCreateRequest {
 
-	@NotNull private String username;
-	@NotNull private String password;
-	@NotNull @JsonProperty("full_name") private String fullName;
-	@NotNull private EmployeeRole role;
+    @NotNull
+    private String username;
 
-	@JsonSetter("username")
-	public void setUsername(Object value) {
-		if (!(value instanceof String text)) {
-			throw new IllegalArgumentException("username должен быть строкой");
-		}
-		username = text;
-	}
+    @NotNull
+    private String password;
 
-	@JsonSetter("password")
-	public void setPassword(Object value) {
-		if (!(value instanceof String text)) {
-			throw new IllegalArgumentException("password должен быть строкой");
-		}
-		password = text;
-	}
+    @NotNull
+    @JsonProperty("full_name")
+    private String fullName;
 
-	@JsonSetter("full_name")
-	public void setFullName(Object value) {
-		if (!(value instanceof String text)) {
-			throw new IllegalArgumentException("full_name должен быть строкой");
-		}
-		fullName = text;
-	}
+    @NotNull
+    private EmployeeRole role;
 
-	@JsonSetter("role")
-	public void setRole(Object value) {
-		if (!(value instanceof String text)) {
-			throw new IllegalArgumentException("role должен быть строкой");
-		}
-		role = EmployeeRole.valueOf(text);
-	}
+    @JsonSetter("username")
+    public void setUsername(Object value) {
+        if (!(value instanceof String text)) {
+            throw new IllegalArgumentException("username должен быть строкой");
+        }
+        username = text;
+    }
 
-	@JsonAnySetter
-	public void rejectUnknownField(String name, Object value) {
-		throw new IllegalArgumentException("Неизвестное поле сотрудника: " + name);
-	}
+    @JsonSetter("password")
+    public void setPassword(Object value) {
+        if (!(value instanceof String text)) {
+            throw new IllegalArgumentException("password должен быть строкой");
+        }
+        password = text;
+    }
+
+    @JsonSetter("full_name")
+    public void setFullName(Object value) {
+        if (!(value instanceof String text)) {
+            throw new IllegalArgumentException("full_name должен быть строкой");
+        }
+        fullName = text;
+    }
+
+    @JsonSetter("role")
+    public void setRole(Object value) {
+        if (!(value instanceof String text)) {
+            throw new IllegalArgumentException("role должен быть строкой");
+        }
+        role = EmployeeRole.valueOf(text);
+    }
+
+    @JsonAnySetter
+    public void rejectUnknownField(String name, Object value) {
+        throw new IllegalArgumentException("Неизвестное поле сотрудника: " + name);
+    }
 }

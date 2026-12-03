@@ -1,5 +1,14 @@
 package shawarma.customer.order.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,28 +24,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import shawarma.support.PostgresTestConfiguration;
-
 import tools.jackson.databind.ObjectMapper;
-
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.Map;
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({
-        PostgresTestConfiguration.class,
-        OrderCreationRollbackIntegrationTest.TestClockConfiguration.class
-})
+@Import({PostgresTestConfiguration.class, OrderCreationRollbackIntegrationTest.FixedClockConfiguration.class})
 class OrderCreationRollbackIntegrationTest {
 
     private static final String ORDERS = "/api/v1/orders";
@@ -51,21 +45,17 @@ class OrderCreationRollbackIntegrationTest {
     private ObjectMapper json;
 
     @Autowired
-    private org.springframework.transaction.PlatformTransactionManager
-            transactionManager;
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private record Customer(long id, String token) {}
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestClockConfiguration {
+    static class FixedClockConfiguration {
 
         @Bean
         @Primary
         Clock testClock() {
-            return Clock.fixed(
-                    Instant.parse("2026-11-07T12:00:00Z"),
-                    ZoneOffset.UTC
-            );
+            return Clock.fixed(Instant.parse("2026-11-07T12:00:00Z"), ZoneOffset.UTC);
         }
     }
 
@@ -75,50 +65,31 @@ class OrderCreationRollbackIntegrationTest {
 
     private Customer createCustomer() throws Exception {
 
-        String phone = "+79" +
-                String.format(
-                        "%09d",
-                        Math.abs(
-                                UUID.randomUUID()
-                                        .getMostSignificantBits()
-                                        % 1_000_000_000L
-                        )
-                );
+        String phone =
+                "+79" + String.format("%09d", Math.abs(UUID.randomUUID().getMostSignificantBits() % 1_000_000_000L));
 
-        String registration = mvc.perform(
-                        post("/api/v1/auth/register")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(json.writeValueAsString(Map.of(
-                                        "name", "Тест отката",
-                                        "phone", phone,
-                                        "password", "customer-pass"
-                                )))
-                )
+        String registration = mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "name", "Тест отката",
+                                "phone", phone,
+                                "password", "customer-pass"))))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
 
-        long userId = json.readTree(registration)
-                .get("user_id")
-                .asLong();
+        long userId = json.readTree(registration).get("user_id").asLong();
 
-        String login = mvc.perform(
-                        post("/api/v1/auth/login")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(json.writeValueAsString(Map.of(
-                                        "phone", phone,
-                                        "password", "customer-pass"
-                                )))
-                )
+        String login = mvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("phone", phone, "password", "customer-pass"))))
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
 
-        String token = json.readTree(login)
-                .get("access_token")
-                .asString();
+        String token = json.readTree(login).get("access_token").asString();
 
         return new Customer(userId, token);
     }
@@ -128,9 +99,7 @@ class OrderCreationRollbackIntegrationTest {
                 SELECT place_id
                 FROM employees
                 WHERE username = 'dev_vuz_cook'
-                """)
-                .query(Long.class)
-                .single();
+                """).query(Long.class).single();
     }
 
     private long dishId() {
@@ -142,10 +111,7 @@ class OrderCreationRollbackIntegrationTest {
                   AND is_archived = false
                 ORDER BY id
                 LIMIT 1
-                """)
-                .param("placeId", placeId())
-                .query(Long.class)
-                .single();
+                """).param("placeId", placeId()).query(Long.class).single();
     }
 
     private void prepareOpenPlace() {
@@ -157,30 +123,16 @@ class OrderCreationRollbackIntegrationTest {
                     paused_until = NULL,
                     pause_started_at = NULL
                 WHERE id = :placeId
-                """)
-                .param("placeId", placeId())
-                .update();
+                """).param("placeId", placeId()).update();
     }
 
-    private void addItemToCart(
-            Customer customer,
-            long dish
-    ) throws Exception {
+    private void addItemToCart(Customer customer, long dish) throws Exception {
 
-        mvc.perform(
-                        post("/api/v1/cart/items")
-                                .header(
-                                        HttpHeaders.AUTHORIZATION,
-                                        "Bearer " + customer.token()
-                                )
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(json.writeValueAsString(Map.of(
-                                        "menu_item_id", dish,
-                                        "quantity", 1,
-                                        "selected_modifiers",
-                                        java.util.List.of()
-                                )))
-                )
+        mvc.perform(post("/api/v1/cart/items")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customer.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "menu_item_id", dish, "quantity", 1, "selected_modifiers", java.util.List.of()))))
                 .andExpect(status().isCreated());
     }
 
@@ -189,10 +141,7 @@ class OrderCreationRollbackIntegrationTest {
                 SELECT COUNT(*)
                 FROM orders
                 WHERE user_id = :userId
-                """)
-                .param("userId", customer.id())
-                .query(Long.class)
-                .single();
+                """).param("userId", customer.id()).query(Long.class).single();
     }
 
     private long countOrderItems(Customer customer) {
@@ -201,10 +150,7 @@ class OrderCreationRollbackIntegrationTest {
                 FROM order_items oi
                 JOIN orders o ON o.id = oi.order_id
                 WHERE o.user_id = :userId
-                """)
-                .param("userId", customer.id())
-                .query(Long.class)
-                .single();
+                """).param("userId", customer.id()).query(Long.class).single();
     }
 
     private long countCartItems(Customer customer) {
@@ -213,20 +159,17 @@ class OrderCreationRollbackIntegrationTest {
                 FROM cart_items ci
                 JOIN carts c ON c.id = ci.cart_id
                 WHERE c.user_id = :userId
-                """)
-                .param("userId", customer.id())
-                .query(Long.class)
-                .single();
+                """).param("userId", customer.id()).query(Long.class).single();
     }
 
     private long promoUses() {
         return jdbc.sql("SELECT used_count FROM promo_codes WHERE code = 'ROLLBACK-PROMO'")
-                .query(Long.class).single();
+                .query(Long.class)
+                .single();
     }
 
     @Test
-    void failedItemSavingRollsBackEntireOrder()
-            throws Exception {
+    void failedItemSavingRollsBackEntireOrder() throws Exception {
 
         Customer customer = createCustomer();
 
@@ -247,9 +190,7 @@ class OrderCreationRollbackIntegrationTest {
                 VALUES ('ROLLBACK-PROMO', 'FIXED', 0.01, 1, '2026-11-07T12:00:00Z')
                 """).update();
 
-        String suffix = UUID.randomUUID()
-                .toString()
-                .replace("-", "");
+        String suffix = UUID.randomUUID().toString().replace("-", "");
 
         String functionName = "test_fail_item_" + suffix;
         String triggerName = "test_trigger_" + suffix;
@@ -278,63 +219,22 @@ class OrderCreationRollbackIntegrationTest {
                         RETURN NEW;
                     END;
                     $$
-                    """.formatted(
-                            functionName,
-                            customer.id()
-                    ))
-                    .update();
+                    """.formatted(functionName, customer.id())).update();
 
             jdbc.sql("""
                     CREATE TRIGGER %s
                     BEFORE INSERT ON order_items
                     FOR EACH ROW
                     EXECUTE FUNCTION %s()
-                    """.formatted(
-                            triggerName,
-                            functionName
-                    ))
-                    .update();
+                    """.formatted(triggerName, functionName)).update();
 
-            // Проверяем, что ошибка вызвана
-            // именно тестовым триггером.
-            boolean triggerErrorConfirmed = false;
-
-            try {
-                MvcResult result = mvc.perform(
-                        post(ORDERS)
-                                .header(
-                                        HttpHeaders.AUTHORIZATION,
-                                        "Bearer " + customer.token()
-                                )
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(
-                                        "{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"
-                                )
-                ).andReturn();
-
-                assertThat(result.getResponse().getStatus())
-                        .isEqualTo(500);
-
-                Throwable resolved = result.getResolvedException();
-
-                triggerErrorConfirmed = containsMessage(
-                        resolved,
-                        "TEST: order item insert failed"
-                );
-
-            } catch (Exception exception) {
-
-                triggerErrorConfirmed = containsMessage(
-                        exception,
-                        "TEST: order item insert failed"
-                );
-
-                if (!triggerErrorConfirmed) {
-                    throw exception;
-                }
-            }
-
-            assertThat(triggerErrorConfirmed)
+            MvcResult result = mvc.perform(post(ORDERS)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + customer.token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"))
+                    .andExpect(status().isInternalServerError())
+                    .andReturn();
+            assertThat(containsMessage(result.getResolvedException(), "TEST: order item insert failed"))
                     .as("Запрос должен упасть именно из-за тестового триггера")
                     .isTrue();
 
@@ -354,17 +254,11 @@ class OrderCreationRollbackIntegrationTest {
 
             // Проверяем, что без триггера
             // тот же заказ успешно оформляется.
-            mvc.perform(
-                    post(ORDERS)
-                            .header(
-                                    HttpHeaders.AUTHORIZATION,
-                                    "Bearer " + customer.token()
-                            )
+            mvc.perform(post(ORDERS)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + customer.token())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(
-                                    "{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"
-                            )
-            ).andExpect(status().isCreated());
+                            .content("{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"))
+                    .andExpect(status().isCreated());
 
             assertThat(countOrders(customer)).isEqualTo(1);
             assertThat(countOrderItems(customer)).isEqualTo(1);
@@ -380,7 +274,6 @@ class OrderCreationRollbackIntegrationTest {
 
             // Удаляем тестовые данные.
             transaction().executeWithoutResult(status -> {
-
                 jdbc.sql("""
                         DELETE FROM order_items
                         WHERE order_id IN (
@@ -388,61 +281,36 @@ class OrderCreationRollbackIntegrationTest {
                             FROM orders
                             WHERE user_id = :userId
                         )
-                        """)
-                        .param("userId", customer.id())
-                        .update();
+                        """).param("userId", customer.id()).update();
 
                 jdbc.sql("""
                         DELETE FROM orders
                         WHERE user_id = :userId
-                        """)
-                        .param("userId", customer.id())
-                        .update();
+                        """).param("userId", customer.id()).update();
 
                 jdbc.sql("""
                         DELETE FROM carts
                         WHERE user_id = :userId
-                        """)
-                        .param("userId", customer.id())
-                        .update();
+                        """).param("userId", customer.id()).update();
 
                 jdbc.sql("""
                         DELETE FROM users
                         WHERE id = :userId
-                        """)
-                        .param("userId", customer.id())
-                        .update();
+                        """).param("userId", customer.id()).update();
             });
         }
     }
 
-    private void dropTestTrigger(
-            String triggerName,
-            String functionName
-    ) {
-        jdbc.sql(
-                "DROP TRIGGER IF EXISTS " +
-                        triggerName +
-                        " ON order_items"
-        ).update();
+    private void dropTestTrigger(String triggerName, String functionName) {
+        jdbc.sql("DROP TRIGGER IF EXISTS " + triggerName + " ON order_items").update();
 
-        jdbc.sql(
-                "DROP FUNCTION IF EXISTS " +
-                        functionName +
-                        "()"
-        ).update();
+        jdbc.sql("DROP FUNCTION IF EXISTS " + functionName + "()").update();
     }
 
-    private boolean containsMessage(
-            Throwable throwable,
-            String expected
-    ) {
-        for (Throwable current = throwable;
-             current != null;
-             current = current.getCause()) {
+    private boolean containsMessage(Throwable throwable, String expected) {
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
 
-            if (current.getMessage() != null &&
-                    current.getMessage().contains(expected)) {
+            if (current.getMessage() != null && current.getMessage().contains(expected)) {
                 return true;
             }
         }

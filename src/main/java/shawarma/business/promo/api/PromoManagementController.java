@@ -1,14 +1,13 @@
 package shawarma.business.promo.api;
 
-import java.math.BigDecimal;
-import java.time.Instant;
-
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import java.math.BigDecimal;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -38,8 +37,15 @@ public class PromoManagementController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CreateResponse create(@PathVariable long placeId, @Valid @RequestBody CreateRequest request) {
-        var created = promos.create(placeId, request.code(), request.userId(), request.discountType(),
-                request.discountValue(), request.startsAt(), request.expiresAt(), request.maxUses());
+        var created = promos.create(
+                placeId,
+                request.code(),
+                request.userId(),
+                request.discountType(),
+                request.discountValue(),
+                request.startsAt(),
+                request.expiresAt(),
+                request.maxUses());
         return new CreateResponse(created.id(), created.code());
     }
 
@@ -49,18 +55,34 @@ public class PromoManagementController {
         promos.disable(placeId, promoId);
     }
 
-    public record CreateResponse(@JsonProperty("promo_code_id") long promoCodeId, String code) {}
+    public record CreateResponse(
+            @JsonProperty("promo_code_id") long promoCodeId, String code) {}
 
     public record CreateRequest(
-            @NotNull @JsonDeserialize(using = PromoCodeDeserializer.class) PromoCode code,
-            @JsonProperty("user_id") @Positive @JsonDeserialize(using = IntegerDeserializer.class) Long userId,
+            @NotNull @JsonDeserialize(using = PromoCodeDeserializer.class)
+            PromoCode code,
+
+            @JsonProperty("user_id") @Positive @JsonDeserialize(using = IntegerDeserializer.class)
+            Long userId,
+
             @JsonProperty("discount_type") @NotNull @JsonDeserialize(using = DiscountTypeDeserializer.class)
             DiscountType discountType,
-            @JsonProperty("discount_value") @NotNull @Digits(integer = 8, fraction = 2) @DecimalMin("0.01")
-            @JsonDeserialize(using = DecimalDeserializer.class) BigDecimal discountValue,
-            @JsonProperty("starts_at") @JsonDeserialize(using = TimestampDeserializer.class) Instant startsAt,
-            @JsonProperty("expires_at") @JsonDeserialize(using = TimestampDeserializer.class) Instant expiresAt,
-            @JsonProperty("max_uses") @Positive @JsonDeserialize(using = IntegerDeserializer.class) Long maxUses) {}
+
+            @JsonProperty("discount_value")
+            @NotNull
+            @Digits(integer = 8, fraction = 2)
+            @DecimalMin("0.01")
+            @JsonDeserialize(using = DecimalDeserializer.class)
+            BigDecimal discountValue,
+
+            @JsonProperty("starts_at") @JsonDeserialize(using = TimestampDeserializer.class)
+            Instant startsAt,
+
+            @JsonProperty("expires_at") @JsonDeserialize(using = TimestampDeserializer.class)
+            Instant expiresAt,
+
+            @JsonProperty("max_uses") @Positive @JsonDeserialize(using = IntegerDeserializer.class)
+            Long maxUses) {}
 
     public static class IntegerDeserializer extends ValueDeserializer<Long> {
         @Override

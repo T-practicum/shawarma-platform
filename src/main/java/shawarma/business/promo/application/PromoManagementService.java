@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -28,8 +27,15 @@ public class PromoManagementService {
     private final PromoManagementRepository promos;
     private final Clock clock;
 
-    public CreatedPromo create(long placeId, PromoCode code, Long userId,
-                               DiscountType type, BigDecimal value, Instant start, Instant expiry, Long maxUses) {
+    public CreatedPromo create(
+            long placeId,
+            PromoCode code,
+            Long userId,
+            DiscountType type,
+            BigDecimal value,
+            Instant start,
+            Instant expiry,
+            Long maxUses) {
         long employeeId = managers.lock(placeId);
         var startsAt = postgresTime(start);
         var expiresAt = postgresTime(expiry);
@@ -43,8 +49,7 @@ public class PromoManagementService {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Некорректный идентификатор клиента");
         }
         var createdAt = clock.instant().atOffset(ZoneOffset.UTC);
-        long id = promos.insert(placeId, employeeId, code, userId, type, value, startsAt,
-                        expiresAt, maxUses, createdAt)
+        long id = promos.insert(placeId, employeeId, code, userId, type, value, startsAt, expiresAt, maxUses, createdAt)
                 .orElseThrow(() -> new ApiException(ErrorCode.PROMO_CODE_ALREADY_EXISTS, "Промокод уже существует"));
         return new CreatedPromo(id, code.value());
     }

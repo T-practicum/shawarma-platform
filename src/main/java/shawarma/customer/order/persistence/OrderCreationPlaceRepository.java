@@ -2,7 +2,6 @@ package shawarma.customer.order.persistence;
 
 import java.time.LocalTime;
 import java.util.Optional;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -27,9 +26,5 @@ public class OrderCreationPlaceRepository {
                 .optional();
     }
 
-    public record PlaceRow(
-            String status,
-            LocalTime openingTime,
-            LocalTime closingTime) {
-    }
+    public record PlaceRow(String status, LocalTime openingTime, LocalTime closingTime) {}
 }

@@ -13,16 +13,17 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class PlaceStatusScheduler {
 
-	private final PlaceStatusUpdater updater;
+    private final PlaceStatusUpdater updater;
 
-	@EventListener(ApplicationReadyEvent.class)
-	public void onReady() {
-		updater.refreshAll();
-	}
+    @EventListener(ApplicationReadyEvent.class)
+    public void onReady() {
+        updater.refreshAll();
+    }
 
-	@Scheduled(fixedDelayString = "${business.place.status-update.delay:PT10S}",
-			initialDelayString = "${business.place.status-update.delay:PT10S}")
-	public void refresh() {
-		updater.refreshAll();
-	}
+    @Scheduled(
+            fixedDelayString = "${business.place.status-update.delay:PT10S}",
+            initialDelayString = "${business.place.status-update.delay:PT10S}")
+    public void refresh() {
+        updater.refreshAll();
+    }
 }

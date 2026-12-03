@@ -149,6 +149,7 @@ describe('manager API', () => {
         expect(await request.json()).toEqual({ closing_time: '23:00' })
         return Response.json({
           place_id: 1,
+          photo: null,
           name: 'Точка',
           status: 'OPEN',
           paused_until: null,

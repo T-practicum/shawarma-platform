@@ -1,13 +1,10 @@
-
 package shawarma.customer.order.api;
-
-import java.util.List;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,7 +16,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.customer.auth.security.CustomerPrincipal;
@@ -47,44 +43,28 @@ public class OrderController {
 
     @PostMapping
     public ResponseEntity<CustomerOrderResponse> createOrder(
-            @AuthenticationPrincipal CustomerPrincipal customer,
-            @RequestBody CreateOrderRequest request) {
+            @AuthenticationPrincipal CustomerPrincipal customer, @RequestBody CreateOrderRequest request) {
 
         if (request.orderType() != null && request.orderType() != OrderType.PICKUP) {
 
-            throw new ApiException(
-                    ErrorCode.VALIDATION_ERROR,
-                    "Поддерживается только самовывоз"
-            );
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Поддерживается только самовывоз");
         }
 
-        Long orderId = creationService.createOrder(
-                customer.userId(),
-                customer.name(),
-                request.promoCode()
-        );
+        Long orderId = creationService.createOrder(customer.userId(), customer.name(), request.promoCode());
 
-        var order = queryService.getOrderById(
-                orderId,
-                customer.userId()
-        ).orElseThrow(() -> new ApiException(
-                ErrorCode.RESOURCE_NOT_FOUND,
-                "Созданный заказ не найден"
-        ));
+        var order = queryService
+                .getOrderById(orderId, customer.userId())
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Созданный заказ не найден"));
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(CustomerOrderResponse.from(order));
+        return ResponseEntity.status(HttpStatus.CREATED).body(CustomerOrderResponse.from(order));
     }
 
     // Задача 5: все активные заказы
 
     @GetMapping("/active")
-    public List<CustomerOrderResponse> getActiveOrders(
-            @AuthenticationPrincipal CustomerPrincipal customer) {
+    public List<CustomerOrderResponse> getActiveOrders(@AuthenticationPrincipal CustomerPrincipal customer) {
 
-        return queryService.getActiveOrders(customer.userId())
-                .stream()
+        return queryService.getActiveOrders(customer.userId()).stream()
                 .map(CustomerOrderResponse::from)
                 .toList();
     }
@@ -92,16 +72,12 @@ public class OrderController {
     // Задача 5: последний созданный заказ
 
     @GetMapping("/latest")
-    public ResponseEntity<CustomerOrderResponse> getLatestOrder(
-            @AuthenticationPrincipal CustomerPrincipal customer) {
+    public ResponseEntity<CustomerOrderResponse> getLatestOrder(@AuthenticationPrincipal CustomerPrincipal customer) {
 
-        return queryService.getLatestOrder(customer.userId())
-                .map(order -> ResponseEntity.ok(
-                        CustomerOrderResponse.from(order)
-                ))
-                .orElseGet(() -> ResponseEntity
-                        .noContent()
-                        .build());
+        return queryService
+                .getLatestOrder(customer.userId())
+                .map(order -> ResponseEntity.ok(CustomerOrderResponse.from(order)))
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping("/completed")
@@ -126,18 +102,12 @@ public class OrderController {
 
     @GetMapping("/{orderId}")
     public CustomerOrderResponse getOrderById(
-            @AuthenticationPrincipal CustomerPrincipal customer,
-            @PathVariable Long orderId) {
+            @AuthenticationPrincipal CustomerPrincipal customer, @PathVariable Long orderId) {
 
-        var order = queryService.getOrderById(
-                orderId,
-                customer.userId()
-        ).orElseThrow(() -> new ApiException(
-                ErrorCode.RESOURCE_NOT_FOUND,
-                "Заказ не найден"
-        ));
+        var order = queryService
+                .getOrderById(orderId, customer.userId())
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден"));
 
         return CustomerOrderResponse.from(order);
     }
-
 }

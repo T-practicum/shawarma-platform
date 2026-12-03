@@ -1,12 +1,12 @@
 package shawarma.common.metrics;
 
-import java.math.BigDecimal;
-import java.time.Duration;
-import java.time.Instant;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -20,144 +20,185 @@ import shawarma.shared.order.OrderStatus;
 @RequiredArgsConstructor
 public class BusinessMetrics {
 
-	private final MeterRegistry registry;
+    private static final String PLACE_ID_TAG = "place_id";
 
-	/** Фиксирует оформленный заказ и его сумму после фиксации транзакции. */
-	public void recordOrderCreated(long placeId, BigDecimal totalAmount) {
-		String place = Long.toString(placeId);
-		runAfterCommit(() -> {
-			increment("shawarma.orders.created", "Количество успешно оформленных заказов по точкам",
-					"place_id", place);
-			if (totalAmount != null) {
-				DistributionSummary.builder("shawarma.order.amount")
-						.description("Распределение суммы оформленных заказов в рублях")
-						.baseUnit("rub")
-						.publishPercentileHistogram()
-						.tag("place_id", place)
-						.register(registry)
-						.record(totalAmount.doubleValue());
-			}
-		});
-	}
+    private final MeterRegistry registry;
 
-	/** Фиксирует бизнес-отказ при попытке оформить заказ (сразу, до отката транзакции). */
-	public void recordOrderRejected(ErrorCode errorCode) {
-		if (errorCode == null) {
-			return;
-		}
-		increment("shawarma.orders.rejected", "Количество отклонённых попыток оформления заказа по причине",
-				"reason", errorCode.name());
-	}
+    /** Фиксирует оформленный заказ и его сумму после фиксации транзакции. */
+    public void recordOrderCreated(long placeId, BigDecimal totalAmount) {
+        String place = Long.toString(placeId);
+        runAfterCommit(() -> {
+            increment(
+                    "shawarma.orders.created", "Количество успешно оформленных заказов по точкам", PLACE_ID_TAG, place);
+            if (totalAmount != null) {
+                DistributionSummary.builder("shawarma.order.amount")
+                        .description("Распределение суммы оформленных заказов в рублях")
+                        .baseUnit("rub")
+                        .publishPercentileHistogram()
+                        .tag(PLACE_ID_TAG, place)
+                        .register(registry)
+                        .record(totalAmount.doubleValue());
+            }
+        });
+    }
 
-	/** Фиксирует смену статуса заказа, причину отмены и время ожидания/готовки после коммита. */
-	public void recordOrderStatusTransition(
-			long placeId,
-			OrderStatus target,
-			CancellationReason reason,
-			Instant createdAt,
-			Instant cookingStartedAt,
-			Instant readyAt) {
+    /** Фиксирует бизнес-отказ при попытке оформить заказ (сразу, до отката транзакции). */
+    public void recordOrderRejected(ErrorCode errorCode) {
+        if (errorCode == null) {
+            return;
+        }
+        increment(
+                "shawarma.orders.rejected",
+                "Количество отклонённых попыток оформления заказа по причине",
+                "reason",
+                errorCode.name());
+    }
 
-		String place = Long.toString(placeId);
-		runAfterCommit(() -> {
-			increment("shawarma.orders.status.transitions", "Количество переходов заказов по статусам кухни",
-					"place_id", place, "status", target.name());
+    /** Фиксирует смену статуса заказа, причину отмены и время ожидания/готовки после коммита. */
+    public void recordOrderStatusTransition(
+            long placeId,
+            OrderStatus target,
+            CancellationReason reason,
+            Instant createdAt,
+            Instant cookingStartedAt,
+            Instant readyAt) {
 
-			if (target == OrderStatus.CANCELLED && reason != null) {
-				increment("shawarma.orders.cancelled", "Количество отменённых заказов по точкам и причинам",
-						"place_id", place, "reason", reason.name());
-			}
+        String place = Long.toString(placeId);
+        runAfterCommit(() -> {
+            increment(
+                    "shawarma.orders.status.transitions",
+                    "Количество переходов заказов по статусам кухни",
+                    PLACE_ID_TAG,
+                    place,
+                    "status",
+                    target.name());
 
-			if (target == OrderStatus.COOKING) {
-				recordDuration("shawarma.orders.queue.wait",
-						"Время ожидания заказа в очереди до начала приготовления",
-						place, createdAt, cookingStartedAt);
-			} else if (target == OrderStatus.READY) {
-				recordDuration("shawarma.orders.cooking.duration",
-						"Длительность приготовления заказа на кухне",
-						place, cookingStartedAt, readyAt);
-			}
-		});
-	}
+            if (target == OrderStatus.CANCELLED && reason != null) {
+                increment(
+                        "shawarma.orders.cancelled",
+                        "Количество отменённых заказов по точкам и причинам",
+                        PLACE_ID_TAG,
+                        place,
+                        "reason",
+                        reason.name());
+            }
 
-	/** Фиксирует постановку точки на паузу. */
-	public void recordPlacePaused(long placeId) {
-		increment("shawarma.place.pause.events", "События паузы и возобновления приёма заказов точками",
-				"place_id", Long.toString(placeId), "action", "pause");
-	}
+            if (target == OrderStatus.COOKING) {
+                recordDuration(
+                        "shawarma.orders.queue.wait",
+                        "Время ожидания заказа в очереди до начала приготовления",
+                        place,
+                        createdAt,
+                        cookingStartedAt);
+            } else if (target == OrderStatus.READY) {
+                recordDuration(
+                        "shawarma.orders.cooking.duration",
+                        "Длительность приготовления заказа на кухне",
+                        place,
+                        cookingStartedAt,
+                        readyAt);
+            }
+        });
+    }
 
-	/** Фиксирует возобновление приёма заказов точкой. */
-	public void recordPlaceResumed(long placeId) {
-		increment("shawarma.place.pause.events", "События паузы и возобновления приёма заказов точками",
-				"place_id", Long.toString(placeId), "action", "resume");
-	}
+    /** Фиксирует постановку точки на паузу. */
+    public void recordPlacePaused(long placeId) {
+        increment(
+                "shawarma.place.pause.events",
+                "События паузы и возобновления приёма заказов точками",
+                PLACE_ID_TAG,
+                Long.toString(placeId),
+                "action",
+                "pause");
+    }
 
-	/** Фиксирует изменение доступности одной позиции или модификатора в стоп-листе после коммита. */
-	public void recordStopListChange(long placeId, String itemType, boolean available) {
-		String place = Long.toString(placeId);
-		String action = available ? "enabled" : "disabled";
-		runAfterCommit(() -> increment("shawarma.stoplist.changes",
-				"Изменения доступности блюд и модификаторов в стоп-листе",
-				"place_id", place, "item_type", itemType, "action", action));
-	}
+    /** Фиксирует возобновление приёма заказов точкой. */
+    public void recordPlaceResumed(long placeId) {
+        increment(
+                "shawarma.place.pause.events",
+                "События паузы и возобновления приёма заказов точками",
+                PLACE_ID_TAG,
+                Long.toString(placeId),
+                "action",
+                "resume");
+    }
 
-	/** Фиксирует успешную регистрацию нового клиента после коммита. */
-	public void recordCustomerRegistered() {
-		runAfterCommit(() -> increment("shawarma.customer.registrations",
-				"Количество успешных регистраций клиентов"));
-	}
+    /** Фиксирует изменение доступности одной позиции или модификатора в стоп-листе после коммита. */
+    public void recordStopListChange(long placeId, String itemType, boolean available) {
+        String place = Long.toString(placeId);
+        String action = available ? "enabled" : "disabled";
+        runAfterCommit(() -> increment(
+                "shawarma.stoplist.changes",
+                "Изменения доступности блюд и модификаторов в стоп-листе",
+                PLACE_ID_TAG,
+                place,
+                "item_type",
+                itemType,
+                "action",
+                action));
+    }
 
-	/** Фиксирует попытку входа клиента. */
-	public void recordCustomerLogin(boolean success) {
-		recordLogin("customer", success);
-	}
+    /** Фиксирует успешную регистрацию нового клиента после коммита. */
+    public void recordCustomerRegistered() {
+        runAfterCommit(() -> increment("shawarma.customer.registrations", "Количество успешных регистраций клиентов"));
+    }
 
-	/** Фиксирует попытку входа сотрудника. */
-	public void recordEmployeeLogin(boolean success) {
-		recordLogin("employee", success);
-	}
+    /** Фиксирует попытку входа клиента. */
+    public void recordCustomerLogin(boolean success) {
+        recordLogin("customer", success);
+    }
 
-	private void recordLogin(String actor, boolean success) {
-		increment("shawarma.auth.logins", "Попытки входа клиентов и сотрудников по результату",
-				"actor", actor, "result", success ? "success" : "failure");
-	}
+    /** Фиксирует попытку входа сотрудника. */
+    public void recordEmployeeLogin(boolean success) {
+        recordLogin("employee", success);
+    }
 
-	private void increment(String name, String description, String... tags) {
-		Counter.builder(name)
-				.description(description)
-				.tags(tags)
-				.register(registry)
-				.increment();
-	}
+    private void recordLogin(String actor, boolean success) {
+        increment(
+                "shawarma.auth.logins",
+                "Попытки входа клиентов и сотрудников по результату",
+                "actor",
+                actor,
+                "result",
+                success ? "success" : "failure");
+    }
 
-	private void recordDuration(String name, String description, String placeId, Instant start, Instant end) {
-		if (start == null || end == null || end.isBefore(start)) {
-			return;
-		}
-		// publishPercentileHistogram() публикует корзины (_bucket), чтобы Prometheus мог считать p95/p99.
-		// Пример: histogram_quantile(0.95, sum by (le) (rate(shawarma_orders_cooking_duration_seconds_bucket[15m])))
-		Timer.builder(name)
-				.description(description)
-				.publishPercentileHistogram()
-				.tag("place_id", placeId)
-				.register(registry)
-				.record(Duration.between(start, end));
-	}
+    private void increment(String name, String description, String... tags) {
+        Counter.builder(name)
+                .description(description)
+                .tags(tags)
+                .register(registry)
+                .increment();
+    }
 
-	/**
-	 * Выполняет запись метрики только после успешного commit транзакции БД.
-	 * Пример: если при создании заказа транзакция откатилась из-за ошибки БД, счётчик заказов не увеличится.
-	 */
-	private static void runAfterCommit(Runnable action) {
-		if (TransactionSynchronizationManager.isSynchronizationActive()) {
-			TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-				@Override
-				public void afterCommit() {
-					action.run();
-				}
-			});
-			return;
-		}
-		action.run();
-	}
+    private void recordDuration(String name, String description, String placeId, Instant start, Instant end) {
+        if (start == null || end == null || end.isBefore(start)) {
+            return;
+        }
+        // publishPercentileHistogram() публикует корзины (_bucket), чтобы Prometheus мог считать p95/p99.
+        // Пример: histogram_quantile(0.95, sum by (le) (rate(shawarma_orders_cooking_duration_seconds_bucket[15m])))
+        Timer.builder(name)
+                .description(description)
+                .publishPercentileHistogram()
+                .tag(PLACE_ID_TAG, placeId)
+                .register(registry)
+                .record(Duration.between(start, end));
+    }
+
+    /**
+     * Выполняет запись метрики только после успешного commit транзакции БД.
+     * Пример: если при создании заказа транзакция откатилась из-за ошибки БД, счётчик заказов не увеличится.
+     */
+    private static void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
+    }
 }

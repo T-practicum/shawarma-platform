@@ -10,14 +10,16 @@ import java.util.List;
  * @param modifiersSnapshot снимки модификаторов; null, если их нет
  */
 public record OrderItemSnapshot(
-		Long menuItemId,
-		String dishName,
-		BigDecimal basePrice,
-		int quantity,
-		BigDecimal subtotal,
-		List<ModifierSnapshot> modifiersSnapshot) {
+        Long menuItemId,
+        String dishName,
+        BigDecimal basePrice,
+        int quantity,
+        BigDecimal subtotal,
+        List<ModifierSnapshot> modifiersSnapshot) {
 
-	public OrderItemSnapshot {
-		modifiersSnapshot = modifiersSnapshot == null ? null : List.copyOf(modifiersSnapshot);
-	}
+    public OrderItemSnapshot {
+        if (modifiersSnapshot != null) {
+            modifiersSnapshot = List.copyOf(modifiersSnapshot);
+        }
+    }
 }

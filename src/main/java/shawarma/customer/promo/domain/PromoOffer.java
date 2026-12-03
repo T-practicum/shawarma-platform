@@ -3,11 +3,19 @@ package shawarma.customer.promo.domain;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-
 import shawarma.shared.promo.DiscountType;
 
-public record PromoOffer(long id, Long placeId, Long userId, DiscountType discountType, BigDecimal discountValue,
-                         Instant startsAt, Instant expiresAt, Long maxUses, long usedCount, Instant disabledAt) {
+public record PromoOffer(
+        long id,
+        Long placeId,
+        Long userId,
+        DiscountType discountType,
+        BigDecimal discountValue,
+        Instant startsAt,
+        Instant expiresAt,
+        Long maxUses,
+        long usedCount,
+        Instant disabledAt) {
 
     public boolean appliesTo(long customerId, long orderPlaceId, Instant now) {
         return disabledAt == null

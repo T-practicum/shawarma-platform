@@ -1,7 +1,19 @@
-
 package shawarma.customer.order.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import jakarta.persistence.EntityManager;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,26 +35,16 @@ import org.springframework.transaction.annotation.Transactional;
 import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.ObjectMapper;
 
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.hamcrest.Matchers.nullValue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import(PostgresTestConfiguration.class)
 @Transactional
 class OrderQueryIntegrationTest {
+
+    private static final String SAME_COMPLETION_TIME = "2026-11-01T10:00:00Z";
+    private static final String COMPLETED_STATUS = "COMPLETED";
+    private static final String ACCEPTED_STATUS = "ACCEPTED";
 
     private static final String ORDERS = "/api/v1/orders";
 
@@ -64,53 +66,37 @@ class OrderQueryIntegrationTest {
     private record Customer(long id, String token) {}
 
     private Customer createCustomer(String phone) throws Exception {
-        String registration = mvc.perform(
-                        post("/api/v1/auth/register")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(json.writeValueAsString(Map.of(
-                                        "name", "Тестовый клиент",
-                                        "phone", phone,
-                                        "password", "customer-pass"
-                                )))
-                )
+        String registration = mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "name", "Тестовый клиент",
+                                "phone", phone,
+                                "password", "customer-pass"))))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
 
-        long userId = json.readTree(registration)
-                .get("user_id").asLong();
+        long userId = json.readTree(registration).get("user_id").asLong();
 
-        String login = mvc.perform(
-                        post("/api/v1/auth/login")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(json.writeValueAsString(Map.of(
-                                        "phone", phone,
-                                        "password", "customer-pass"
-                                )))
-                )
+        String login = mvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("phone", phone, "password", "customer-pass"))))
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
 
-        String token = json.readTree(login)
-                .get("access_token").asString();
+        String token = json.readTree(login).get("access_token").asString();
 
         return new Customer(userId, token);
     }
 
     private long getPlaceId() {
-        return jdbc.sql("SELECT MIN(id) FROM places")
-                .query(Long.class)
-                .single();
+        return jdbc.sql("SELECT MIN(id) FROM places").query(Long.class).single();
     }
 
-    private long createOrder(
-            long userId,
-            String orderStatus,
-            String createdAt
-    ) {
+    private long createOrder(long userId, String orderStatus, String createdAt) {
         return jdbc.sql("""
                 INSERT INTO orders (
                     user_id,
@@ -140,16 +126,8 @@ class OrderQueryIntegrationTest {
                 .single();
     }
 
-    private ResultActions getAsCustomer(
-            String path,
-            Customer customer
-    ) throws Exception {
-        return mvc.perform(
-                get(path).header(
-                        HttpHeaders.AUTHORIZATION,
-                        "Bearer " + customer.token()
-                )
-        );
+    private ResultActions getAsCustomer(String path, Customer customer) throws Exception {
+        return mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + customer.token()));
     }
 
     private ResultActions submitReview(Customer customer, long orderId, String body) throws Exception {
@@ -164,10 +142,10 @@ class OrderQueryIntegrationTest {
         Customer owner = createCustomer("+79000000122");
         Customer other = createCustomer("+79000000123");
         String sameTime = "2026-11-01T10:00:00.123456Z";
-        long older = createOrder(owner.id(), "COMPLETED", sameTime);
-        long completed = createOrder(owner.id(), "COMPLETED", sameTime);
+        long older = createOrder(owner.id(), COMPLETED_STATUS, sameTime);
+        long completed = createOrder(owner.id(), COMPLETED_STATUS, sameTime);
         long active = createOrder(owner.id(), "READY", "2026-11-01T11:00:00Z");
-        createOrder(other.id(), "COMPLETED", "2026-11-01T12:00:00Z");
+        createOrder(other.id(), COMPLETED_STATUS, "2026-11-01T12:00:00Z");
 
         getAsCustomer(ORDERS + "/latest", owner)
                 .andExpect(status().isOk())
@@ -179,10 +157,14 @@ class OrderQueryIntegrationTest {
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].order_id").value(completed))
                 .andExpect(jsonPath("$.items[0].review").value(nullValue()))
-                .andReturn().getResponse().getContentAsString();
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
 
         String cursor = json.readTree(firstPage).get("next_cursor").asText();
-        mvc.perform(get(ORDERS + "/completed").param("limit", "1").param("cursor", cursor)
+        mvc.perform(get(ORDERS + "/completed")
+                        .param("limit", "1")
+                        .param("cursor", cursor)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
@@ -194,7 +176,9 @@ class OrderQueryIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.rating").value(5))
                 .andExpect(jsonPath("$.comment").value("  good!  "))
-                .andReturn().getResponse().getContentAsString();
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
         String savedAt = json.readTree(saved).get("created_at").asText();
 
         submitReview(owner, completed, body)
@@ -205,31 +189,41 @@ class OrderQueryIntegrationTest {
                 .andExpect(jsonPath("$.code").value("ORDER_ALREADY_REVIEWED"));
         getAsCustomer(ORDERS + "/" + completed, owner)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.status").value(COMPLETED_STATUS))
                 .andExpect(jsonPath("$.review.rating").value(5));
         getAsCustomer(ORDERS + "/completed", owner)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].review.created_at").value(savedAt));
         assertThat(jdbc.sql("SELECT count(*) FROM reviews WHERE order_id = :id")
-                .param("id", completed).query(Long.class).single()).isEqualTo(1);
+                        .param("id", completed)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
 
         submitReview(owner, older, "{\"rating\":1}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.comment").value(nullValue()));
-        submitReview(owner, older, "{\"rating\":1,\"comment\":\"  \"}")
-                .andExpect(status().isOk());
+        submitReview(owner, older, "{\"rating\":1,\"comment\":\"  \"}").andExpect(status().isOk());
     }
 
     @Test
     void rejectsInvalidReviewRequestsAndChecksOrderOwnershipAndStatus() throws Exception {
         Customer owner = createCustomer("+79000000124");
         Customer other = createCustomer("+79000000125");
-        long completed = createOrder(owner.id(), "COMPLETED", "2026-11-01T10:00:00Z");
+        long completed = createOrder(owner.id(), COMPLETED_STATUS, SAME_COMPLETION_TIME);
         long ready = createOrder(owner.id(), "READY", "2026-11-01T11:00:00Z");
 
-        for (String invalid : List.of("{}", "{\"rating\":null}", "{\"rating\":0}", "{\"rating\":6}",
-                "{\"rating\":4.5}", "{\"rating\":4.0}", "{\"rating\":\"4\"}", "{\"rating\":true}",
-                "{\"rating\":4,\"comment\":5}", "{\"rating\":4,\"comment\":\"\\u0000\"}",
+        for (String invalid : List.of(
+                "{}",
+                "{\"rating\":null}",
+                "{\"rating\":0}",
+                "{\"rating\":6}",
+                "{\"rating\":4.5}",
+                "{\"rating\":4.0}",
+                "{\"rating\":\"4\"}",
+                "{\"rating\":true}",
+                "{\"rating\":4,\"comment\":5}",
+                "{\"rating\":4,\"comment\":\"\\u0000\"}",
                 "{\"rating\":4,\"comment\":\"\\ud800\"}",
                 json.writeValueAsString(Map.of("rating", 4, "comment", "🍋".repeat(501))))) {
             submitReview(owner, completed, invalid)
@@ -248,29 +242,41 @@ class OrderQueryIntegrationTest {
         submitReview(owner, completed, json.writeValueAsString(Map.of("rating", 4, "comment", comment)))
                 .andExpect(status().isCreated());
         assertThat(jdbc.sql("SELECT comment FROM reviews WHERE order_id = :id")
-                .param("id", completed).query(String.class).single()).isEqualTo(comment);
+                        .param("id", completed)
+                        .query(String.class)
+                        .single())
+                .isEqualTo(comment);
     }
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentSubmissionsSaveOnlyOneReview() throws Exception {
         Customer owner = createCustomer("+79000000126");
-        long orderId = createOrder(owner.id(), "COMPLETED", "2026-11-01T10:00:00Z");
+        long orderId = createOrder(owner.id(), COMPLETED_STATUS, SAME_COMPLETION_TIME);
         var start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
             var first = pool.submit(() -> {
                 start.await();
-                return submitReview(owner, orderId, "{\"rating\":4}").andReturn().getResponse().getStatus();
+                return submitReview(owner, orderId, "{\"rating\":4}")
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
             });
             var second = pool.submit(() -> {
                 start.await();
-                return submitReview(owner, orderId, "{\"rating\":5}").andReturn().getResponse().getStatus();
+                return submitReview(owner, orderId, "{\"rating\":5}")
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
             });
             start.countDown();
             assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
                     .containsExactlyInAnyOrder(201, 409);
             assertThat(jdbc.sql("SELECT count(*) FROM reviews WHERE order_id = :id")
-                    .param("id", orderId).query(Long.class).single()).isEqualTo(1);
+                            .param("id", orderId)
+                            .query(Long.class)
+                            .single())
+                    .isEqualTo(1);
         } finally {
             jdbc.sql("DELETE FROM orders WHERE id = :id").param("id", orderId).update();
             jdbc.sql("DELETE FROM users WHERE id = :id").param("id", owner.id()).update();
@@ -281,25 +287,13 @@ class OrderQueryIntegrationTest {
     void activeOrdersContainOnlyActiveStatuses() throws Exception {
         Customer customer = createCustomer("+79000000111");
 
-        long accepted = createOrder(
-                customer.id(), "ACCEPTED",
-                "2026-11-01T10:00:00Z"
-        );
+        long accepted = createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        long cooking = createOrder(
-                customer.id(), "COOKING",
-                "2026-11-01T11:00:00Z"
-        );
+        long cooking = createOrder(customer.id(), "COOKING", "2026-11-01T11:00:00Z");
 
-        long ready = createOrder(
-                customer.id(), "READY",
-                "2026-11-01T12:00:00Z"
-        );
+        long ready = createOrder(customer.id(), "READY", "2026-11-01T12:00:00Z");
 
-        createOrder(
-                customer.id(), "COMPLETED",
-                "2026-11-01T13:00:00Z"
-        );
+        createOrder(customer.id(), COMPLETED_STATUS, "2026-11-01T13:00:00Z");
 
         getAsCustomer(ORDERS + "/active", customer)
                 .andExpect(status().isOk())
@@ -309,52 +303,39 @@ class OrderQueryIntegrationTest {
                 .andExpect(jsonPath("$[1].order_id").value(cooking))
                 .andExpect(jsonPath("$[1].status").value("COOKING"))
                 .andExpect(jsonPath("$[2].order_id").value(accepted))
-                .andExpect(jsonPath("$[2].status").value("ACCEPTED"));
+                .andExpect(jsonPath("$[2].status").value(ACCEPTED_STATUS));
     }
 
     @Test
-    void latestReturnsNewestOrderRegardlessOfStatus()
-            throws Exception {
+    void latestReturnsNewestOrderRegardlessOfStatus() throws Exception {
 
         Customer customer = createCustomer("+79000000112");
 
-        createOrder(
-                customer.id(), "ACCEPTED",
-                "2026-11-01T10:00:00Z"
-        );
+        createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        long latest = createOrder(
-                customer.id(), "COMPLETED",
-                "2026-11-01T12:00:00Z"
-        );
+        long latest = createOrder(customer.id(), COMPLETED_STATUS, "2026-11-01T12:00:00Z");
 
         getAsCustomer(ORDERS + "/latest", customer)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.order_id").value(latest))
-                .andExpect(jsonPath("$.status").value("COMPLETED"));
+                .andExpect(jsonPath("$.status").value(COMPLETED_STATUS));
     }
 
     @Test
-    void latestReturns204WhenCustomerHasNoOrders()
-            throws Exception {
+    void latestReturns204WhenCustomerHasNoOrders() throws Exception {
 
         Customer customer = createCustomer("+79000000113");
 
-        getAsCustomer(ORDERS + "/latest", customer)
-                .andExpect(status().isNoContent());
+        getAsCustomer(ORDERS + "/latest", customer).andExpect(status().isNoContent());
     }
 
     @Test
-    void customerCannotReadAnotherCustomersOrder()
-            throws Exception {
+    void customerCannotReadAnotherCustomersOrder() throws Exception {
 
         Customer owner = createCustomer("+79000000114");
         Customer other = createCustomer("+79000000115");
 
-        long orderId = createOrder(
-                owner.id(), "ACCEPTED",
-                "2026-11-01T10:00:00Z"
-        );
+        long orderId = createOrder(owner.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
         getAsCustomer(ORDERS + "/" + orderId, owner)
                 .andExpect(status().isOk())
@@ -362,33 +343,26 @@ class OrderQueryIntegrationTest {
 
         getAsCustomer(ORDERS + "/" + orderId, other)
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code")
-                        .value("RESOURCE_NOT_FOUND"));
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
     }
 
     @Test
-    void orderStatusIsUpdatedFromDatabase()
-            throws Exception {
+    void orderStatusIsUpdatedFromDatabase() throws Exception {
 
         Customer customer = createCustomer("+79000000116");
 
-        long orderId = createOrder(
-                customer.id(), "ACCEPTED",
-                "2026-11-01T10:00:00Z"
-        );
+        long orderId = createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
         getAsCustomer(ORDERS + "/" + orderId, customer)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+                .andExpect(jsonPath("$.status").value(ACCEPTED_STATUS));
 
         int updated = jdbc.sql("""
                 UPDATE orders
                 SET status = 'COOKING',
                     cooking_started_at = CURRENT_TIMESTAMP
                 WHERE id = :orderId
-                """)
-                .param("orderId", orderId)
-                .update();
+                """).param("orderId", orderId).update();
 
         assertThat(updated).isEqualTo(1);
 
@@ -405,14 +379,11 @@ class OrderQueryIntegrationTest {
 
     @Test
     void ordersRequireAuthentication() throws Exception {
-        mvc.perform(get(ORDERS + "/active"))
-                .andExpect(status().isUnauthorized());
+        mvc.perform(get(ORDERS + "/active")).andExpect(status().isUnauthorized());
 
-        mvc.perform(get(ORDERS + "/latest"))
-                .andExpect(status().isUnauthorized());
+        mvc.perform(get(ORDERS + "/latest")).andExpect(status().isUnauthorized());
 
-        mvc.perform(get(ORDERS + "/1"))
-                .andExpect(status().isUnauthorized());
+        mvc.perform(get(ORDERS + "/1")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -432,39 +403,27 @@ class OrderQueryIntegrationTest {
 
     @Test
     void directServiceCallsRequireCustomerRole() {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "manager", null, List.of(new SimpleGrantedAuthority("ROLE_MANAGER"))
-                )
-        );
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "manager", null, List.of(new SimpleGrantedAuthority("ROLE_MANAGER"))));
         try {
-            assertThatThrownBy(() -> service.getActiveOrders(1L))
-                    .isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> service.getLatestOrder(1L))
-                    .isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> service.getOrderById(1L, 1L))
-                    .isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> service.getActiveOrders(1L)).isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> service.getLatestOrder(1L)).isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> service.getOrderById(1L, 1L)).isInstanceOf(AccessDeniedException.class);
         } finally {
             SecurityContextHolder.clearContext();
         }
     }
 
     @Test
-    void activeOrdersDoNotContainOtherCustomersOrders()
-            throws Exception {
+    void activeOrdersDoNotContainOtherCustomersOrders() throws Exception {
 
         Customer first = createCustomer("+79000000117");
         Customer second = createCustomer("+79000000118");
 
-        long ownOrder = createOrder(
-                first.id(), "ACCEPTED",
-                "2026-11-01T10:00:00Z"
-        );
+        long ownOrder = createOrder(first.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        createOrder(
-                second.id(), "READY",
-                "2026-11-01T11:00:00Z"
-        );
+        createOrder(second.id(), "READY", "2026-11-01T11:00:00Z");
 
         getAsCustomer(ORDERS + "/active", first)
                 .andExpect(status().isOk())
@@ -473,21 +432,14 @@ class OrderQueryIntegrationTest {
     }
 
     @Test
-    void latestDoesNotReturnOtherCustomersOrder()
-            throws Exception {
+    void latestDoesNotReturnOtherCustomersOrder() throws Exception {
 
         Customer first = createCustomer("+79000000119");
         Customer second = createCustomer("+79000000120");
 
-        long ownOrder = createOrder(
-                first.id(), "ACCEPTED",
-                "2026-11-01T10:00:00Z"
-        );
+        long ownOrder = createOrder(first.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        createOrder(
-                second.id(), "COMPLETED",
-                "2026-11-01T12:00:00Z"
-        );
+        createOrder(second.id(), COMPLETED_STATUS, "2026-11-01T12:00:00Z");
 
         getAsCustomer(ORDERS + "/latest", first)
                 .andExpect(status().isOk())
@@ -495,20 +447,13 @@ class OrderQueryIntegrationTest {
     }
 
     @Test
-    void activeOrdersAreSortedByIdWhenCreatedAtIsEqual()
-            throws Exception {
+    void activeOrdersAreSortedByIdWhenCreatedAtIsEqual() throws Exception {
 
         Customer customer = createCustomer("+79000000121");
 
-        long first = createOrder(
-                customer.id(), "ACCEPTED",
-                "2026-11-01T10:00:00Z"
-        );
+        long first = createOrder(customer.id(), ACCEPTED_STATUS, SAME_COMPLETION_TIME);
 
-        long second = createOrder(
-                customer.id(), "READY",
-                "2026-11-01T10:00:00Z"
-        );
+        long second = createOrder(customer.id(), "READY", SAME_COMPLETION_TIME);
 
         getAsCustomer(ORDERS + "/active", customer)
                 .andExpect(status().isOk())

@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,11 +29,7 @@ public class CustomerRepository {
                 .optional();
     }
 
-    public Optional<Long> insert(
-            String phone,
-            String passwordHash,
-            String name,
-            Instant createdAt) {
+    public Optional<Long> insert(String phone, String passwordHash, String name, Instant createdAt) {
 
         return jdbc.sql("""
                 INSERT INTO users (
@@ -55,9 +50,7 @@ public class CustomerRepository {
                 .param("phone", phone)
                 .param("passwordHash", passwordHash)
                 .param("name", name)
-                .param(
-                        "createdAt",
-                        OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                .param("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
                 .query(Long.class)
                 .optional();
     }

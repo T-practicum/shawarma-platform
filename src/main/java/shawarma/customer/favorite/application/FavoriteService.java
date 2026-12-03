@@ -3,7 +3,6 @@ package shawarma.customer.favorite.application;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.List;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -36,7 +35,7 @@ public class FavoriteService {
         } catch (DataIntegrityViolationException exception) {
             if (exception.getMostSpecificCause() instanceof SQLException sql
                     && FOREIGN_KEY_VIOLATION.equals(sql.getSQLState())) {
-                throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка или клиент не найдены");
+                throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка или клиент не найдены", exception);
             }
             throw exception;
         }

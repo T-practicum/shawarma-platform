@@ -18,8 +18,7 @@ public class PublishedPhotoService {
     private final PhotoObjectStorage storage;
 
     public PublishedPhoto requirePublished(UUID id) {
-        return photos.find(id)
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Фото не найдено"));
+        return photos.find(id).orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Фото не найдено"));
     }
 
     public InputStream open(PublishedPhoto photo) {

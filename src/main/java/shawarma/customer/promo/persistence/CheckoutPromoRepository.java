@@ -2,7 +2,6 @@ package shawarma.customer.promo.persistence;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -28,12 +27,19 @@ public class CheckoutPromoRepository {
                     var startsAt = row.getObject("starts_at", OffsetDateTime.class);
                     var expiresAt = row.getObject("expires_at", OffsetDateTime.class);
                     var disabledAt = row.getObject("disabled_at", OffsetDateTime.class);
-                    return new PromoOffer(row.getLong("id"), row.getObject("place_id", Long.class),
-                            row.getObject("user_id", Long.class), DiscountType.valueOf(row.getString("discount_type")),
-                            row.getBigDecimal("discount_value"), startsAt == null ? null : startsAt.toInstant(),
-                            expiresAt == null ? null : expiresAt.toInstant(), row.getObject("max_uses", Long.class),
-                            row.getLong("used_count"), disabledAt == null ? null : disabledAt.toInstant());
-                }).optional();
+                    return new PromoOffer(
+                            row.getLong("id"),
+                            row.getObject("place_id", Long.class),
+                            row.getObject("user_id", Long.class),
+                            DiscountType.valueOf(row.getString("discount_type")),
+                            row.getBigDecimal("discount_value"),
+                            startsAt == null ? null : startsAt.toInstant(),
+                            expiresAt == null ? null : expiresAt.toInstant(),
+                            row.getObject("max_uses", Long.class),
+                            row.getLong("used_count"),
+                            disabledAt == null ? null : disabledAt.toInstant());
+                })
+                .optional();
     }
 
     /** Вызывается после проверки промокода под блокировкой в транзакции оформления. */

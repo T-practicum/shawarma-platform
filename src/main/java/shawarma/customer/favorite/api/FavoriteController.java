@@ -1,7 +1,6 @@
 package shawarma.customer.favorite.api;
 
 import java.util.List;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,8 +23,7 @@ public class FavoriteController {
     private final FavoriteService favorites;
 
     @GetMapping
-    public List<FavoritePlaceResponse> list(
-            @AuthenticationPrincipal CustomerPrincipal customer) {
+    public List<FavoritePlaceResponse> list(@AuthenticationPrincipal CustomerPrincipal customer) {
 
         return favorites.list(customer.userId()).stream()
                 .map(FavoritePlaceResponse::from)
@@ -34,18 +32,14 @@ public class FavoriteController {
 
     @PutMapping("/{placeId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void add(
-            @AuthenticationPrincipal CustomerPrincipal customer,
-            @PathVariable long placeId) {
+    public void add(@AuthenticationPrincipal CustomerPrincipal customer, @PathVariable long placeId) {
 
         favorites.add(customer.userId(), placeId);
     }
 
     @DeleteMapping("/{placeId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void remove(
-            @AuthenticationPrincipal CustomerPrincipal customer,
-            @PathVariable long placeId) {
+    public void remove(@AuthenticationPrincipal CustomerPrincipal customer, @PathVariable long placeId) {
 
         favorites.remove(customer.userId(), placeId);
     }

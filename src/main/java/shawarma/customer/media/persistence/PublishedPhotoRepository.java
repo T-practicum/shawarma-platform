@@ -25,8 +25,8 @@ public class PublishedPhotoRepository {
                   )
                 """)
                 .param("id", id)
-                .query((row, index) -> new PublishedPhoto(row.getString("object_key"), row.getString("content_type"),
-                        row.getLong("size_bytes")))
+                .query((row, index) -> new PublishedPhoto(
+                        row.getString("object_key"), row.getString("content_type"), row.getLong("size_bytes")))
                 .optional();
     }
 

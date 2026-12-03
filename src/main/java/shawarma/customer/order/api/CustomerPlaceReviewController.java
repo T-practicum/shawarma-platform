@@ -17,7 +17,8 @@ public class CustomerPlaceReviewController {
     private final CustomerPlaceReviewService reviews;
 
     @GetMapping
-    public CustomerPlaceReviewsResponse listCustomerPlaceReviews(@PathVariable long placeId,
+    public CustomerPlaceReviewsResponse listCustomerPlaceReviews(
+            @PathVariable long placeId,
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(required = false) String cursor) {
         return CustomerPlaceReviewsResponse.from(reviews.list(placeId, limit, cursor));

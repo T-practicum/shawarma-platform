@@ -3,7 +3,6 @@ package shawarma.customer.order.api.dto;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
-import shawarma.customer.order.domain.OrderReview;
 
 @Getter
 public class OrderReviewRequest {

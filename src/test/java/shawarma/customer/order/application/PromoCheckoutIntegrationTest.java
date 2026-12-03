@@ -1,5 +1,13 @@
 package shawarma.customer.order.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -10,7 +18,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,31 +42,34 @@ import shawarma.support.MutableClock;
 import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.ObjectMapper;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
-@Import({PostgresTestConfiguration.class, PromoCheckoutIntegrationTest.TestClockConfiguration.class})
+@Import({PostgresTestConfiguration.class, PromoCheckoutIntegrationTest.MutableClockConfiguration.class})
 class PromoCheckoutIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-11-07T12:00:00Z");
     private static final String ORDERS = "/api/v1/orders";
-    private static final String PREVIEW = "/api/v1/cart/promo-code/preview";
+    private static final String PREVIEW_PATH = "/api/v1/cart/promo-code/preview";
     private static final String MANAGEMENT = "/api/v1/business/places/{placeId}/promo-codes";
 
-    @Autowired private MockMvc mvc;
-    @Autowired private JdbcClient jdbc;
-    @Autowired private ObjectMapper json;
-    @Autowired private JwtTokenIssuer tokens;
-    @Autowired private MutableClock clock;
-    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private ObjectMapper json;
+
+    @Autowired
+    private JwtTokenIssuer tokens;
+
+    @Autowired
+    private MutableClock clock;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private Place firstPlace;
     private Place secondPlace;
@@ -77,27 +87,51 @@ class PromoCheckoutIntegrationTest {
         var wrongCustomer = customerWithCart(firstPlace);
         var manager = staff(firstPlace, "MANAGER");
         String code = "PERSONAL-" + firstPlace.id();
-        mvc.perform(request(post(MANAGEMENT, firstPlace.id()), manager.token(), Map.of(
-                        "code", " " + code.toLowerCase(java.util.Locale.ROOT) + " ", "user_id", owner.id(),
-                        "discount_type", "PERCENT", "discount_value", 10, "starts_at", NOW.toString(), "max_uses", 3)))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.code").value(code));
+        mvc.perform(request(
+                        post(MANAGEMENT, firstPlace.id()),
+                        manager.token(),
+                        Map.of(
+                                "code",
+                                " " + code.toLowerCase(java.util.Locale.ROOT) + " ",
+                                "user_id",
+                                owner.id(),
+                                "discount_type",
+                                "PERCENT",
+                                "discount_value",
+                                10,
+                                "starts_at",
+                                NOW.toString(),
+                                "max_uses",
+                                3)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value(code));
 
-        preview(wrongCustomer, code).andExpect(status().isConflict())
+        preview(wrongCustomer, code)
+                .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PROMO_CODE_NOT_APPLICABLE"));
-        preview(owner, code).andExpect(status().isOk())
+        preview(owner, code)
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subtotal_amount").value(10.05))
                 .andExpect(jsonPath("$.discount_amount").value(1.01))
                 .andExpect(jsonPath("$.total_amount").value(9.04));
         assertThat(uses(code)).isZero();
 
-        jdbc.sql("UPDATE menu_items SET base_price = 12.05 WHERE id = :id").param("id", firstPlace.menuItemId()).update();
-        var response = order(owner, code).andExpect(status().isCreated())
+        jdbc.sql("UPDATE menu_items SET base_price = 12.05 WHERE id = :id")
+                .param("id", firstPlace.menuItemId())
+                .update();
+        var response = order(owner, code)
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.subtotal_amount").value(12.05))
                 .andExpect(jsonPath("$.discount_amount").value(1.21))
-                .andExpect(jsonPath("$.total_amount").value(10.84)).andReturn();
-        long orderId = json.readTree(response.getResponse().getContentAsString()).get("order_id").asLong();
-        mvc.perform(get("/api/v1/kitchen/orders/{orderId}", orderId).header("Authorization", "Bearer " + manager.token()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total_amount").value(10.84));
+                .andExpect(jsonPath("$.total_amount").value(10.84))
+                .andReturn();
+        long orderId = json.readTree(response.getResponse().getContentAsString())
+                .get("order_id")
+                .asLong();
+        mvc.perform(get("/api/v1/kitchen/orders/{orderId}", orderId)
+                        .header("Authorization", "Bearer " + manager.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_amount").value(10.84));
         assertThat(uses(code)).isEqualTo(1);
 
         for (int use = 2; use <= 3; use++) {
@@ -116,11 +150,16 @@ class PromoCheckoutIntegrationTest {
         var cook = staff(firstPlace, "COOK");
         String code = "PLACE-" + firstPlace.id();
         var body = Map.of("code", code, "discount_type", "FIXED", "discount_value", 2);
-        mvc.perform(request(post(MANAGEMENT, firstPlace.id()), cook.token(), body)).andExpect(status().isForbidden());
-        mvc.perform(request(post(MANAGEMENT, secondPlace.id()), manager.token(), body)).andExpect(status().isForbidden());
+        mvc.perform(request(post(MANAGEMENT, firstPlace.id()), cook.token(), body))
+                .andExpect(status().isForbidden());
+        mvc.perform(request(post(MANAGEMENT, secondPlace.id()), manager.token(), body))
+                .andExpect(status().isForbidden());
         var response = mvc.perform(request(post(MANAGEMENT, firstPlace.id()), manager.token(), body))
-                .andExpect(status().isCreated()).andReturn();
-        long promoId = json.readTree(response.getResponse().getContentAsString()).get("promo_code_id").asLong();
+                .andExpect(status().isCreated())
+                .andReturn();
+        long promoId = json.readTree(response.getResponse().getContentAsString())
+                .get("promo_code_id")
+                .asLong();
 
         var wrongPlaceCustomer = customerWithCart(secondPlace);
         var rightPlaceCustomer = customerWithCart(firstPlace);
@@ -134,10 +173,14 @@ class PromoCheckoutIntegrationTest {
         }
         preview(rightPlaceCustomer, code).andExpect(status().isConflict());
         mvc.perform(request(post(MANAGEMENT, secondPlace.id()), otherManager.token(), body))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROMO_CODE_ALREADY_EXISTS"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROMO_CODE_ALREADY_EXISTS"));
 
-        jdbc.sql("UPDATE employees SET role = 'COOK' WHERE id = :id").param("id", manager.id()).update();
-        mvc.perform(request(post(MANAGEMENT, firstPlace.id()), manager.token(), body)).andExpect(status().isForbidden());
+        jdbc.sql("UPDATE employees SET role = 'COOK' WHERE id = :id")
+                .param("id", manager.id())
+                .update();
+        mvc.perform(request(post(MANAGEMENT, firstPlace.id()), manager.token(), body))
+                .andExpect(status().isForbidden());
     }
 
     @ParameterizedTest
@@ -146,25 +189,37 @@ class PromoCheckoutIntegrationTest {
         var customer = customerWithCart(firstPlace);
         var manager = staff(firstPlace, "MANAGER");
         String code = "FREE-" + firstPlace.id();
-        mvc.perform(request(post(MANAGEMENT, firstPlace.id()), manager.token(), Map.of(
-                        "code", code, "discount_type", type, "discount_value", value, "max_uses", 1)))
+        mvc.perform(request(
+                        post(MANAGEMENT, firstPlace.id()),
+                        manager.token(),
+                        Map.of("code", code, "discount_type", type, "discount_value", value, "max_uses", 1)))
                 .andExpect(status().isCreated());
 
-        preview(customer, code).andExpect(status().isOk())
+        preview(customer, code)
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.discount_amount").value(10.05))
                 .andExpect(jsonPath("$.total_amount").value(0.0));
         assertThat(uses(code)).isZero();
 
-        var response = order(customer, code).andExpect(status().isCreated())
+        var response = order(customer, code)
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"))
                 .andExpect(jsonPath("$.subtotal_amount").value(10.05))
                 .andExpect(jsonPath("$.discount_amount").value(10.05))
-                .andExpect(jsonPath("$.total_amount").value(0.0)).andReturn();
-        long orderId = json.readTree(response.getResponse().getContentAsString()).get("order_id").asLong();
-        mvc.perform(get("/api/v1/kitchen/orders/{orderId}", orderId).header("Authorization", "Bearer " + manager.token()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total_amount").value(0.0));
+                .andExpect(jsonPath("$.total_amount").value(0.0))
+                .andReturn();
+        long orderId = json.readTree(response.getResponse().getContentAsString())
+                .get("order_id")
+                .asLong();
+        mvc.perform(get("/api/v1/kitchen/orders/{orderId}", orderId)
+                        .header("Authorization", "Bearer " + manager.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_amount").value(0.0));
         assertThat(jdbc.sql("SELECT count(*) FROM payments WHERE order_id = :id")
-                .param("id", orderId).query(Long.class).single()).isZero();
+                        .param("id", orderId)
+                        .query(Long.class)
+                        .single())
+                .isZero();
         assertThat(uses(code)).isEqualTo(1);
     }
 
@@ -184,18 +239,26 @@ class PromoCheckoutIntegrationTest {
             });
             var firstResponse = requests.getFirst().get(10, TimeUnit.SECONDS).getResponse();
             var secondResponse = requests.getLast().get(10, TimeUnit.SECONDS).getResponse();
-            assertThat(List.of(firstResponse.getStatus(), secondResponse.getStatus())).containsExactlyInAnyOrder(201, 409);
+            assertThat(List.of(firstResponse.getStatus(), secondResponse.getStatus()))
+                    .containsExactlyInAnyOrder(201, 409);
             boolean firstWon = firstResponse.getStatus() == 201;
             var winner = firstWon ? firstResponse : secondResponse;
             assertThat(json.readTree((firstWon ? secondResponse : firstResponse).getContentAsString())
-                    .get("code").asString()).isEqualTo("PROMO_CODE_NOT_APPLICABLE");
-            long orderId = json.readTree(winner.getContentAsString()).get("order_id").asLong();
+                            .get("code")
+                            .asString())
+                    .isEqualTo("PROMO_CODE_NOT_APPLICABLE");
+            long orderId =
+                    json.readTree(winner.getContentAsString()).get("order_id").asLong();
             assertThat(uses(code)).isEqualTo(1);
             var cook = staff(firstWon ? firstPlace : secondPlace, "COOK");
-            mvc.perform(request(patch("/api/v1/kitchen/orders/{orderId}/status", orderId), cook.token(), Map.of(
-                    "status", "CANCELLED", "cancellation_reason", "OUT_OF_STOCK"))).andExpect(status().isOk());
+            mvc.perform(request(
+                            patch("/api/v1/kitchen/orders/{orderId}/status", orderId),
+                            cook.token(),
+                            Map.of("status", "CANCELLED", "cancellation_reason", "OUT_OF_STOCK")))
+                    .andExpect(status().isOk());
             assertThat(uses(code)).isEqualTo(1);
-            order(firstWon ? second : first, code).andExpect(status().isConflict())
+            order(firstWon ? second : first, code)
+                    .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("PROMO_CODE_NOT_APPLICABLE"));
         }
     }
@@ -209,7 +272,8 @@ class PromoCheckoutIntegrationTest {
             var checkout = transaction().execute(status -> {
                 lockPromo(code);
                 var request = executor.submit(() -> order(customer, code)
-                        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROMO_CODE_NOT_APPLICABLE")));
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("PROMO_CODE_NOT_APPLICABLE")));
                 waitForPromoLocks(1);
                 clock.set(expiry);
                 return request;
@@ -217,7 +281,9 @@ class PromoCheckoutIntegrationTest {
             checkout.get(10, TimeUnit.SECONDS);
         }
         assertThat(uses(code)).isZero();
-        order(customer, null).andExpect(status().isCreated()).andExpect(jsonPath("$.discount_amount").value(0));
+        order(customer, null)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.discount_amount").value(0));
     }
 
     @Test
@@ -230,7 +296,8 @@ class PromoCheckoutIntegrationTest {
         try (var executor = Executors.newSingleThreadExecutor()) {
             transaction().executeWithoutResult(status -> {
                 lockPromo(code);
-                var checkout = executor.submit(() -> order(customer, code).andExpect(status().isConflict())
+                var checkout = executor.submit(() -> order(customer, code)
+                        .andExpect(status().isConflict())
                         .andExpect(jsonPath("$.code").value("PLACE_NOT_ACCEPTING_ORDERS")));
                 assertThat(checkout).succeedsWithin(Duration.ofSeconds(10));
             });
@@ -247,7 +314,8 @@ class PromoCheckoutIntegrationTest {
         try (var executor = Executors.newSingleThreadExecutor()) {
             var checkout = transaction().execute(status -> {
                 lockPromo(code);
-                var request = executor.submit(() -> order(customer, code).andExpect(status().isConflict())
+                var request = executor.submit(() -> order(customer, code)
+                        .andExpect(status().isConflict())
                         .andExpect(jsonPath("$.code").value("PLACE_NOT_ACCEPTING_ORDERS")));
                 waitForPromoLocks(1);
                 clock.set(NOW.plusSeconds(1));
@@ -266,9 +334,12 @@ class PromoCheckoutIntegrationTest {
             var checkout = transaction().execute(status -> {
                 lockPromo(code);
                 jdbc.sql("UPDATE promo_codes SET disabled_at = :now WHERE code = :code")
-                        .param("code", code).param("now", NOW.atOffset(ZoneOffset.UTC)).update();
+                        .param("code", code)
+                        .param("now", NOW.atOffset(ZoneOffset.UTC))
+                        .update();
                 var request = executor.submit(() -> order(customer, code)
-                        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROMO_CODE_NOT_APPLICABLE")));
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("PROMO_CODE_NOT_APPLICABLE")));
                 waitForPromoLocks(1);
                 return request;
             });
@@ -291,16 +362,22 @@ class PromoCheckoutIntegrationTest {
 
     private Actor customerWithCart(Place place) throws Exception {
         String phone = UUID.randomUUID().toString().substring(0, 18);
-        long id = jdbc.sql("INSERT INTO users (phone, name, password_hash) VALUES (:phone, 'Клиент', 'unused') RETURNING id")
-                .param("phone", phone).query(Long.class).single();
-        var actor = new Actor(id, tokens.issue(phone, Map.of("user_id", id, "name", "Клиент", "role", "ROLE_CUSTOMER")));
+        long id = jdbc.sql(
+                        "INSERT INTO users (phone, name, password_hash) VALUES (:phone, 'Клиент', 'unused') RETURNING id")
+                .param("phone", phone)
+                .query(Long.class)
+                .single();
+        var actor =
+                new Actor(id, tokens.issue(phone, Map.of("user_id", id, "name", "Клиент", "role", "ROLE_CUSTOMER")));
         addItem(actor, place);
         return actor;
     }
 
     private void addItem(Actor actor, Place place) throws Exception {
-        mvc.perform(request(post("/api/v1/cart/items"), actor.token(), Map.of(
-                "menu_item_id", place.menuItemId(), "quantity", 1, "selected_modifiers", List.of())))
+        mvc.perform(request(
+                        post("/api/v1/cart/items"),
+                        actor.token(),
+                        Map.of("menu_item_id", place.menuItemId(), "quantity", 1, "selected_modifiers", List.of())))
                 .andExpect(status().isCreated());
     }
 
@@ -309,9 +386,17 @@ class PromoCheckoutIntegrationTest {
         long id = jdbc.sql("""
                 INSERT INTO employees (place_id, username, password_hash, full_name, role)
                 VALUES (:place, :username, 'unused', 'Сотрудник', :role) RETURNING id
-                """).param("place", place.id()).param("username", username).param("role", role).query(Long.class).single();
-        return new Actor(id, tokens.issue(username, Map.of("employee_id", id, "role", role, "place_id", place.id(),
-                "full_name", "Сотрудник")));
+                """)
+                .param("place", place.id())
+                .param("username", username)
+                .param("role", role)
+                .query(Long.class)
+                .single();
+        return new Actor(
+                id,
+                tokens.issue(
+                        username,
+                        Map.of("employee_id", id, "role", role, "place_id", place.id(), "full_name", "Сотрудник")));
     }
 
     private String createGlobalPromo(Instant expiresAt) {
@@ -319,30 +404,40 @@ class PromoCheckoutIntegrationTest {
         jdbc.sql("""
                 INSERT INTO promo_codes (code, discount_type, discount_value, max_uses, expires_at, created_at)
                 VALUES (:code, 'FIXED', 1.00, 1, :expiry, :now)
-                """).param("code", code).param("expiry", OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC))
-                .param("now", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)).update();
+                """)
+                .param("code", code)
+                .param("expiry", OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC))
+                .param("now", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))
+                .update();
         return code;
     }
 
     private long uses(String code) {
         return jdbc.sql("SELECT used_count FROM promo_codes WHERE code = :code")
-                .param("code", code).query(Long.class).single();
+                .param("code", code)
+                .query(Long.class)
+                .single();
     }
 
     private void lockPromo(String code) {
         jdbc.sql("SELECT id FROM promo_codes WHERE code = :code FOR NO KEY UPDATE")
-                .param("code", code).query(Long.class).single();
+                .param("code", code)
+                .query(Long.class)
+                .single();
     }
 
     private void setPlaceClosingTime() {
         jdbc.sql("UPDATE places SET closing_time = '17:15' WHERE id = :id")
-                .param("id", firstPlace.id()).update();
+                .param("id", firstPlace.id())
+                .update();
     }
 
     private void waitForPromoLocks(int expected) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         do {
-            jdbc.sql("SELECT pg_stat_clear_snapshot()").query((row, index) -> true).single();
+            jdbc.sql("SELECT pg_stat_clear_snapshot()")
+                    .query((row, index) -> true)
+                    .single();
             int waiting = jdbc.sql("""
                     SELECT count(*) FROM pg_stat_activity
                     WHERE datname = current_database() AND wait_event_type = 'Lock'
@@ -366,14 +461,16 @@ class PromoCheckoutIntegrationTest {
     }
 
     private ResultActions order(Actor customer, String code) throws Exception {
-        return mvc.perform(request(post(ORDERS), customer.token(), code == null ? Map.of() : Map.of("promo_code", code)));
+        return mvc.perform(
+                request(post(ORDERS), customer.token(), code == null ? Map.of() : Map.of("promo_code", code)));
     }
 
     private ResultActions preview(Actor customer, String code) throws Exception {
-        return mvc.perform(request(post(PREVIEW), customer.token(), Map.of("promo_code", code)));
+        return mvc.perform(request(post(PREVIEW_PATH), customer.token(), Map.of("promo_code", code)));
     }
 
-    private MockHttpServletRequestBuilder request(MockHttpServletRequestBuilder request, String token, Map<String, ?> body) {
+    private MockHttpServletRequestBuilder request(
+            MockHttpServletRequestBuilder request, String token, Map<String, ?> body) {
         request.header("Authorization", "Bearer " + token);
         if (body != null) {
             request.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
@@ -386,7 +483,7 @@ class PromoCheckoutIntegrationTest {
     private record Actor(long id, String token) {}
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class TestClockConfiguration {
+    static class MutableClockConfiguration {
         @Bean
         @Primary
         MutableClock testClock() {

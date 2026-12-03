@@ -6,7 +6,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -41,7 +40,8 @@ public class FavoriteRepository {
                             pausedUntil == null ? null : pausedUntil.toInstant(),
                             row.getObject("opening_time", LocalTime.class),
                             row.getObject("closing_time", LocalTime.class),
-                            PhotoView.from(row.getObject("photo_id", UUID.class), row.getInt("width"), row.getInt("height")));
+                            PhotoView.from(
+                                    row.getObject("photo_id", UUID.class), row.getInt("width"), row.getInt("height")));
                 })
                 .list();
     }
@@ -62,9 +62,6 @@ public class FavoriteRepository {
         jdbc.sql("""
                 DELETE FROM favorites
                 WHERE user_id = :userId AND place_id = :placeId
-                """)
-                .param("userId", userId)
-                .param("placeId", placeId)
-                .update();
+                """).param("userId", userId).param("placeId", placeId).update();
     }
 }

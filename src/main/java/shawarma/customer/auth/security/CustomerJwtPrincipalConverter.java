@@ -2,7 +2,6 @@ package shawarma.customer.auth.security;
 
 import java.util.List;
 import java.util.Set;
-
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -30,13 +29,10 @@ public class CustomerJwtPrincipalConverter implements JwtPrincipalConverter {
 
         JwtClaims.requiredText(jwt, "sub");
 
-        var principal = new CustomerPrincipal(
-                JwtClaims.requiredId(jwt, "user_id"),
-                JwtClaims.requiredText(jwt, "name"));
+        var principal =
+                new CustomerPrincipal(JwtClaims.requiredId(jwt, "user_id"), JwtClaims.requiredText(jwt, "name"));
 
         return UsernamePasswordAuthenticationToken.authenticated(
-                principal,
-                null,
-                List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
+                principal, null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
     }
 }

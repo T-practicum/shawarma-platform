@@ -31,8 +31,10 @@ public class OrderReviewService {
         }
         TextValidation.validateDatabaseText(comment);
         if (comment != null && comment.codePointCount(0, comment.length()) > OrderReview.MAX_COMMENT_CODE_POINTS) {
-            throw new ApiException(ErrorCode.VALIDATION_ERROR,
-                    "Комментарий не должен превышать " + OrderReview.MAX_COMMENT_CODE_POINTS + " кодовых точек Unicode");
+            throw new ApiException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Комментарий не должен превышать " + OrderReview.MAX_COMMENT_CODE_POINTS
+                            + " кодовых точек Unicode");
         }
         String savedComment = comment == null || comment.isBlank() ? null : comment;
         var order = orders.findByIdAndUserId(orderId, userId)
@@ -55,6 +57,5 @@ public class OrderReviewService {
         return new Submission(existing, false);
     }
 
-    public record Submission(OrderReview review, boolean created) {
-    }
+    public record Submission(OrderReview review, boolean created) {}
 }

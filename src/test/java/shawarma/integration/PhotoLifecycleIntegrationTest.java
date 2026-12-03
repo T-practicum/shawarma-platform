@@ -1,5 +1,8 @@
 package shawarma.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -12,7 +15,6 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import javax.imageio.ImageIO;
-
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,9 +38,6 @@ import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
-
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import(PostgresTestConfiguration.class)
@@ -50,14 +49,17 @@ class PhotoLifecycleIntegrationTest {
     private static final String SECRET_KEY = "photo-integration-secret";
     private static final int S3_PORT = 8333;
 
-    private static final GenericContainer<?> SEAWEED = new GenericContainer<>(DockerImageName.parse("chrislusf/seaweedfs:4.56"))
+    private static final GenericContainer<?> SEAWEED = new GenericContainer<>(
+                    DockerImageName.parse("chrislusf/seaweedfs:4.56"))
             .withExposedPorts(S3_PORT)
             .withEnv("MEDIA_S3_BUCKET", BUCKET)
             .withEnv("MEDIA_S3_ACCESS_KEY", ACCESS_KEY)
             .withEnv("MEDIA_S3_SECRET_KEY", SECRET_KEY)
             .withTmpFs(Map.of("/run/photo-storage", "rw"))
-            .withCopyFileToContainer(MountableFile.forHostPath("infra/storage/start-photos.sh"), "/etc/seaweedfs/start-photos.sh")
-            .withCreateContainerCmdModifier(command -> command.withEntrypoint("/bin/sh", "/etc/seaweedfs/start-photos.sh"))
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath("infra/storage/start-photos.sh"), "/etc/seaweedfs/start-photos.sh")
+            .withCreateContainerCmdModifier(
+                    command -> command.withEntrypoint("/bin/sh", "/etc/seaweedfs/start-photos.sh"))
             .waitingFor(Wait.forHttp("/healthz").forPort(S3_PORT));
 
     @DynamicPropertySource
@@ -74,22 +76,42 @@ class PhotoLifecycleIntegrationTest {
         SEAWEED.stop();
     }
 
-    @LocalServerPort private int port;
-    @Autowired private JdbcClient jdbc;
-    @Autowired private ObjectMapper json;
-    @Autowired private JwtTokenIssuer tokens;
-    @Autowired private PhotoCleanupService cleanup;
-    @Autowired private PhotoObjectStorage storage;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private ObjectMapper json;
+
+    @Autowired
+    private JwtTokenIssuer tokens;
+
+    @Autowired
+    private PhotoCleanupService cleanup;
+
+    @Autowired
+    private PhotoObjectStorage storage;
+
+    private final HttpClient http =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     @Test
     void publishesReadsReplacesAndPurgesPhotosUsingPostgresAndSeaweed() throws Exception {
-        long place = jdbc.sql("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'").query(Long.class).single();
-        long manager = jdbc.sql("SELECT id FROM employees WHERE username = 'dev_vuz_manager'").query(Long.class).single();
-        String managerToken = tokens.issue("dev_vuz_manager", Map.of(
-                "employee_id", manager, "role", "MANAGER", "place_id", place, "full_name", "Менеджер"));
+        long place = jdbc.sql("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'")
+                .query(Long.class)
+                .single();
+        long manager = jdbc.sql("SELECT id FROM employees WHERE username = 'dev_vuz_manager'")
+                .query(Long.class)
+                .single();
+        String managerToken = tokens.issue(
+                "dev_vuz_manager",
+                Map.of("employee_id", manager, "role", "MANAGER", "place_id", place, "full_name", "Менеджер"));
         long item = jdbc.sql("SELECT min(id) FROM menu_items WHERE place_id = :place AND NOT is_archived")
-                .param("place", place).query(Long.class).single();
+                .param("place", place)
+                .query(Long.class)
+                .single();
         var placePath = API + "/business/places/" + place;
         var itemPath = placePath + "/menu/" + item;
 
@@ -97,10 +119,13 @@ class PhotoLifecycleIntegrationTest {
         String placePhoto = upload(placePath + "/photo", managerToken);
         String itemPhoto = upload(itemPath + "/photo", managerToken);
         assertThat(photoUrl(body(send(get(placePath)), 200))).isEqualTo(placePhoto);
-        assertThat(photoUrl(card(body(send(get(API + "/business/places")), 200), place))).isEqualTo(placePhoto);
-        assertThat(photoUrl(body(send(get(placePath + "/status").header("Authorization", "Bearer " + managerToken)), 200)))
+        assertThat(photoUrl(card(body(send(get(API + "/business/places")), 200), place)))
                 .isEqualTo(placePhoto);
-        assertThat(photoUrl(card(body(send(get(API + "/places/" + place + "/menu")), 200), item))).isEqualTo(itemPhoto);
+        assertThat(photoUrl(
+                        body(send(get(placePath + "/status").header("Authorization", "Bearer " + managerToken)), 200)))
+                .isEqualTo(placePhoto);
+        assertThat(photoUrl(card(body(send(get(API + "/places/" + place + "/menu")), 200), item)))
+                .isEqualTo(itemPhoto);
         var managedMenu = body(send(get(placePath + "/menu").header("Authorization", "Bearer " + managerToken)), 200);
         assertThat(photoUrl(card(managedMenu, item))).isEqualTo(itemPhoto);
         assertFavorite(place, placePhoto);
@@ -109,7 +134,8 @@ class PhotoLifecycleIntegrationTest {
         assertThat(image.statusCode()).isEqualTo(200);
         assertThat(image.headers().firstValue("content-type")).contains("image/jpeg");
         assertThat(image.headers().firstValue("cache-control")).contains("public, max-age=300");
-        assertThat(ImageIO.read(new java.io.ByteArrayInputStream(image.body())).getWidth()).isEqualTo(24);
+        assertThat(ImageIO.read(new java.io.ByteArrayInputStream(image.body())).getWidth())
+                .isEqualTo(24);
         String etag = image.headers().firstValue("etag").orElseThrow();
         var cached = send(get(itemPhoto).header("If-None-Match", etag));
         assertThat(cached.statusCode()).isEqualTo(304);
@@ -118,25 +144,40 @@ class PhotoLifecycleIntegrationTest {
 
         var archived = body(send(patchArchive(itemPath, managerToken, true)), 200);
         assertThat(archived.get("photo").isNull()).isTrue();
-        assertThat(send(get(itemPhoto).header("If-None-Match", etag)).statusCode()).isEqualTo(404);
-        assertThat(photoUrl(body(send(patchArchive(itemPath, managerToken, false)), 200))).isEqualTo(itemPhoto);
+        assertThat(send(get(itemPhoto).header("If-None-Match", etag)).statusCode())
+                .isEqualTo(404);
+        assertThat(photoUrl(body(send(patchArchive(itemPath, managerToken, false)), 200)))
+                .isEqualTo(itemPhoto);
         assertThat(send(get(itemPhoto)).statusCode()).isEqualTo(200);
 
         String replacement = upload(itemPath + "/photo", managerToken);
         assertThat(replacement).isNotEqualTo(itemPhoto);
         assertThat(send(get(itemPhoto)).statusCode()).isEqualTo(404);
         assertThat(send(get(replacement)).statusCode()).isEqualTo(200);
-        assertThat(send(request(itemPath + "/photo").header("Authorization", "Bearer " + managerToken).DELETE()).statusCode())
+        assertThat(send(request(itemPath + "/photo")
+                                .header("Authorization", "Bearer " + managerToken)
+                                .DELETE())
+                        .statusCode())
                 .isEqualTo(204);
         assertThat(send(get(replacement)).statusCode()).isEqualTo(404);
-        assertThat(card(body(send(get(API + "/places/" + place + "/menu")), 200), item).get("photo").isNull()).isTrue();
+        assertThat(card(body(send(get(API + "/places/" + place + "/menu")), 200), item)
+                        .get("photo")
+                        .isNull())
+                .isTrue();
 
-        jdbc.sql("UPDATE media_assets SET updated_at = updated_at - INTERVAL '10 minutes' WHERE status = 'DELETE_PENDING'").update();
+        jdbc.sql(
+                        "UPDATE media_assets SET updated_at = updated_at - INTERVAL '10 minutes' WHERE status = 'DELETE_PENDING'")
+                .update();
         cleanup.cleanBatch();
-        assertThat(jdbc.sql("SELECT count(*) FROM media_assets").query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM media_assets")
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
         for (String removedUrl : new String[] {itemPhoto, replacement}) {
-            assertThatExceptionOfType(ApiException.class).isThrownBy(() -> storage.open(objectKey(removedUrl)))
-                    .extracting(ApiException::getCode).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
+            assertThatExceptionOfType(ApiException.class)
+                    .isThrownBy(() -> storage.open(objectKey(removedUrl)))
+                    .extracting(ApiException::getCode)
+                    .isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
         }
         assertThat(send(get(placePhoto)).statusCode()).isEqualTo(200);
 
@@ -154,7 +195,9 @@ class PhotoLifecycleIntegrationTest {
     private void assertFavorite(long place, String expectedPhoto) throws Exception {
         long user = jdbc.sql("SELECT min(id) FROM users").query(Long.class).single();
         jdbc.sql("INSERT INTO favorites(user_id, place_id) VALUES (:user, :place) ON CONFLICT DO NOTHING")
-                .param("user", user).param("place", place).update();
+                .param("user", user)
+                .param("place", place)
+                .update();
         String token = tokens.issue("customer", Map.of("user_id", user, "role", "ROLE_CUSTOMER", "name", "Клиент"));
         var favoritePlaces = body(send(get(API + "/favorites").header("Authorization", "Bearer " + token)), 200);
         assertThat(photoUrl(card(favoritePlaces, place))).isEqualTo(expectedPhoto);
@@ -164,17 +207,21 @@ class PhotoLifecycleIntegrationTest {
         String boundary = UUID.randomUUID().toString();
         var bytes = new ByteArrayOutputStream();
         bytes.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\n"
-                + "Content-Type: image/jpeg\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                        + "Content-Type: image/jpeg\r\n\r\n")
+                .getBytes(StandardCharsets.UTF_8));
         ImageIO.write(new BufferedImage(24, 16, BufferedImage.TYPE_INT_RGB), "jpeg", bytes);
         bytes.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        var response = send(request(path).header("Authorization", "Bearer " + token)
+        var response = send(request(path)
+                .header("Authorization", "Bearer " + token)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())));
         return API + "/media/" + body(response, 200).get("photo_id").asString();
     }
 
     private HttpRequest.Builder patchArchive(String path, String token, boolean archived) {
-        return request(path).header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+        return request(path)
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
                 .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"is_archived\":" + archived + "}"));
     }
 
@@ -183,7 +230,8 @@ class PhotoLifecycleIntegrationTest {
     }
 
     private HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(25));
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(25));
     }
 
     private HttpResponse<byte[]> send(HttpRequest.Builder request) throws IOException, InterruptedException {
@@ -191,7 +239,9 @@ class PhotoLifecycleIntegrationTest {
     }
 
     private JsonNode body(HttpResponse<byte[]> response, int status) {
-        assertThat(response.statusCode()).as(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo(status);
+        assertThat(response.statusCode())
+                .as(new String(response.body(), StandardCharsets.UTF_8))
+                .isEqualTo(status);
         return json.readTree(response.body());
     }
 
