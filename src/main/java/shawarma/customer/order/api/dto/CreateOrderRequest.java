@@ -8,5 +8,6 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 
 public record CreateOrderRequest(
         @JsonProperty("order_type") OrderType orderType,
-        @JsonProperty("promo_code") @JsonDeserialize(using = PromoCodeDeserializer.class) PromoCode promoCode) {
-}
+
+        @JsonProperty("promo_code") @JsonDeserialize(using = PromoCodeDeserializer.class)
+        PromoCode promoCode) {}

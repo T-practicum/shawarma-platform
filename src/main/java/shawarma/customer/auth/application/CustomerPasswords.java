@@ -16,7 +16,8 @@ public class CustomerPasswords {
     private static final int MAX_LENGTH = 64;
 
     // Используем для проверки при неизвестном телефоне.
-    private static final String DUMMY_HASH = "$argon2id$v=19$m=12288,t=3,p=1$EPpf80Zru7NLetfdJRHNxg$ysxl/pXYnsb42ss/r8R5GEaSAOar77a6uikxzAUjv/0";
+    private static final String DUMMY_HASH =
+            "$argon2id$v=19$m=12288,t=3,p=1$EPpf80Zru7NLetfdJRHNxg$ysxl/pXYnsb42ss/r8R5GEaSAOar77a6uikxzAUjv/0";
 
     private final PasswordEncoder encoder;
 
@@ -26,9 +27,7 @@ public class CustomerPasswords {
         int length = password.codePointCount(0, password.length());
 
         if (length < MIN_LENGTH || length > MAX_LENGTH) {
-            throw new ApiException(
-                    ErrorCode.VALIDATION_ERROR,
-                    "Пароль должен содержать от 8 до 64 символов");
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Пароль должен содержать от 8 до 64 символов");
         }
 
         return encoder.encode(password);

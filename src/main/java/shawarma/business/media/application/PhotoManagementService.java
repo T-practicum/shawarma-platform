@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.InputStreamSource;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -48,8 +47,17 @@ public class PhotoManagementService {
         byte[] bytes = photo.bytes();
         var photoId = UUID.randomUUID();
         String objectKey = "photos/" + photoId;
-        transactions.executeWithoutResult(status -> photos.reserve(photoId, placeId, itemId, employeeId, objectKey,
-                photo.contentType(), bytes.length, photo.width(), photo.height(), clock.instant()));
+        transactions.executeWithoutResult(status -> photos.reserve(
+                photoId,
+                placeId,
+                itemId,
+                employeeId,
+                objectKey,
+                photo.contentType(),
+                bytes.length,
+                photo.width(),
+                photo.height(),
+                clock.instant()));
         storage.put(objectKey, bytes, photo.contentType());
 
         transactions.executeWithoutResult(status -> publish(placeId, itemId, photoId));

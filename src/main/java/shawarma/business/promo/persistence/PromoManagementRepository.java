@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.Optional;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -19,12 +18,23 @@ public class PromoManagementRepository {
 
     public boolean lockCustomerReference(long userId) {
         return jdbc.sql("SELECT id FROM users WHERE id = :userId FOR KEY SHARE")
-                .param("userId", userId).query(Long.class).optional().isPresent();
+                .param("userId", userId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
     }
 
-    public Optional<Long> insert(long placeId, long employeeId, PromoCode code, Long userId, DiscountType discountType,
-                                 BigDecimal discountValue, OffsetDateTime startsAt, OffsetDateTime expiresAt,
-                                 Long maxUses, OffsetDateTime createdAt) {
+    public Optional<Long> insert(
+            long placeId,
+            long employeeId,
+            PromoCode code,
+            Long userId,
+            DiscountType discountType,
+            BigDecimal discountValue,
+            OffsetDateTime startsAt,
+            OffsetDateTime expiresAt,
+            Long maxUses,
+            OffsetDateTime createdAt) {
         return jdbc.sql("""
                 INSERT INTO promo_codes (code, place_id, created_by_employee_id, user_id, discount_type,
                                          discount_value, starts_at, expires_at, max_uses, created_at)
@@ -32,24 +42,39 @@ public class PromoManagementRepository {
                 ON CONFLICT ON CONSTRAINT uq_promo_codes_code DO NOTHING
                 RETURNING id
                 """)
-                .param("code", code.value()).param("placeId", placeId).param("employeeId", employeeId)
-                .param("userId", userId, Types.BIGINT).param("type", discountType.name()).param("value", discountValue)
+                .param("code", code.value())
+                .param("placeId", placeId)
+                .param("employeeId", employeeId)
+                .param("userId", userId, Types.BIGINT)
+                .param("type", discountType.name())
+                .param("value", discountValue)
                 .param("startsAt", startsAt, Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("expiresAt", expiresAt, Types.TIMESTAMP_WITH_TIMEZONE)
-                .param("maxUses", maxUses, Types.BIGINT).param("createdAt", createdAt)
-                .query(Long.class).optional();
+                .param("maxUses", maxUses, Types.BIGINT)
+                .param("createdAt", createdAt)
+                .query(Long.class)
+                .optional();
     }
 
     public boolean lock(long placeId, long promoId) {
         return jdbc.sql("""
                 SELECT id FROM promo_codes WHERE id = :id AND place_id = :placeId FOR NO KEY UPDATE
-                """).param("id", promoId).param("placeId", placeId).query(Long.class).optional().isPresent();
+                """)
+                .param("id", promoId)
+                .param("placeId", placeId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
     }
 
     public void disable(long placeId, long promoId, OffsetDateTime now) {
         jdbc.sql("""
                 UPDATE promo_codes SET disabled_at = :now
                 WHERE id = :id AND place_id = :placeId AND disabled_at IS NULL
-                """).param("id", promoId).param("placeId", placeId).param("now", now).update();
+                """)
+                .param("id", promoId)
+                .param("placeId", placeId)
+                .param("now", now)
+                .update();
     }
 }

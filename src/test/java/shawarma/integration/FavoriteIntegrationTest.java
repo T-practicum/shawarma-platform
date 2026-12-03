@@ -1,7 +1,13 @@
 package shawarma.integration;
 
-import java.util.Map;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,13 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import shawarma.common.security.JwtTokenIssuer;
 import shawarma.support.PostgresTestConfiguration;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
@@ -33,9 +32,14 @@ class FavoriteIntegrationTest {
     private static final String FAVORITES = "/api/v1/favorites";
     private static final String FAVORITE = FAVORITES + "/{placeId}";
 
-    @Autowired private MockMvc mvc;
-    @Autowired private JdbcTemplate jdbc;
-    @Autowired private JwtTokenIssuer tokens;
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private JwtTokenIssuer tokens;
 
     @Test
     void returnsCurrentPlaceCardsInSaveOrderWithoutDuplicates() throws Exception {
@@ -95,11 +99,13 @@ class FavoriteIntegrationTest {
 
     @Test
     void requiresCustomerAuthenticationForAllOperations() throws Exception {
-        String employee = "Bearer " + tokens.issue("employee", Map.of(
-                "employee_id", 1L, "role", "COOK", "place_id", 1L, "full_name", "Повар"));
+        String employee = "Bearer "
+                + tokens.issue(
+                        "employee", Map.of("employee_id", 1L, "role", "COOK", "place_id", 1L, "full_name", "Повар"));
 
-        for (var request : new org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder[]{
-                get(FAVORITES), put(FAVORITE, 1L), delete(FAVORITE, 1L)}) {
+        for (var request : new org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder[] {
+            get(FAVORITES), put(FAVORITE, 1L), delete(FAVORITE, 1L)
+        }) {
             mvc.perform(request)
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));

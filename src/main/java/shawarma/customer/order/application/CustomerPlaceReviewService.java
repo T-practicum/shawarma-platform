@@ -41,8 +41,7 @@ public class CustomerPlaceReviewService {
         return new Page(rows.stream().limit(limit).map(PlaceReviewRow::review).toList(), nextCursor);
     }
 
-    public record Page(List<OrderReview> items, String nextCursor) {
-    }
+    public record Page(List<OrderReview> items, String nextCursor) {}
 
     private record ReviewCursor(OffsetDateTime createdAt, long id) {
         static ReviewCursor parse(String cursor) {

@@ -1,7 +1,6 @@
 package shawarma.business.media.api;
 
 import java.util.List;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -26,14 +25,14 @@ public class PhotoManagementController {
     private final PhotoManagementService photos;
 
     @PutMapping(path = "/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public UploadedPhotoResponse uploadPlacePhoto(@PathVariable long placeId,
-                                                  @RequestPart("file") List<MultipartFile> files) {
+    public UploadedPhotoResponse uploadPlacePhoto(
+            @PathVariable long placeId, @RequestPart("file") List<MultipartFile> files) {
         return UploadedPhotoResponse.from(photos.upload(placeId, null, singleFile(files)));
     }
 
     @PutMapping(path = "/menu/{itemId}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public UploadedPhotoResponse uploadMenuItemPhoto(@PathVariable long placeId, @PathVariable long itemId,
-                                                     @RequestPart("file") List<MultipartFile> files) {
+    public UploadedPhotoResponse uploadMenuItemPhoto(
+            @PathVariable long placeId, @PathVariable long itemId, @RequestPart("file") List<MultipartFile> files) {
         return UploadedPhotoResponse.from(photos.upload(placeId, itemId, singleFile(files)));
     }
 

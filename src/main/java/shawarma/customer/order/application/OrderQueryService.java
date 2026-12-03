@@ -1,6 +1,11 @@
-
 package shawarma.customer.order.application;
 
+import java.time.DateTimeException;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -16,13 +21,6 @@ import shawarma.customer.order.persistence.OrderReviewRepository;
 import shawarma.customer.order.persistence.OrderReviewRepository.CompletedOrderRow;
 import shawarma.shared.order.OrderStatus;
 
-import java.time.DateTimeException;
-import java.time.OffsetDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
-
 @Service
 @RequiredArgsConstructor
 @PreAuthorize("hasAuthority('ROLE_CUSTOMER')")
@@ -34,16 +32,10 @@ public class OrderQueryService {
     private final OrderReviewRepository reviewRepository;
 
     public List<CustomerOrderView> getActiveOrders(Long userId) {
-        List<OrderStatus> activeStatuses = List.of(
-                OrderStatus.ACCEPTED,
-                OrderStatus.COOKING,
-                OrderStatus.READY
-        );
+        List<OrderStatus> activeStatuses = List.of(OrderStatus.ACCEPTED, OrderStatus.COOKING, OrderStatus.READY);
 
         List<CustomerOrderEntity> orders =
-                orderRepository.findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(
-                        userId, activeStatuses
-                );
+                orderRepository.findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(userId, activeStatuses);
 
         return toViews(orders);
     }
@@ -54,12 +46,8 @@ public class OrderQueryService {
                 .map(this::toView);
     }
 
-    public Optional<CustomerOrderView> getOrderById(
-            Long orderId, Long userId
-    ) {
-        return orderRepository
-                .findByIdAndUserId(orderId, userId)
-                .map(this::toView);
+    public Optional<CustomerOrderView> getOrderById(Long orderId, Long userId) {
+        return orderRepository.findByIdAndUserId(orderId, userId).map(this::toView);
     }
 
     public CompletedOrders getCompletedOrders(long userId, int limit, String cursor) {
@@ -75,53 +63,35 @@ public class OrderQueryService {
         return new CompletedOrders(rows.subList(0, limit), last.createdAt() + "/" + last.orderId());
     }
 
-    private List<CustomerOrderView> toViews(
-            List<CustomerOrderEntity> orders
-    ) {
+    private List<CustomerOrderView> toViews(List<CustomerOrderEntity> orders) {
         if (orders.isEmpty()) {
             return List.of();
         }
 
-        List<Long> orderIds = orders.stream()
-                .map(CustomerOrderEntity::getId)
-                .toList();
+        List<Long> orderIds = orders.stream().map(CustomerOrderEntity::getId).toList();
 
         Map<Long, List<CustomerOrderItemEntity>> itemsByOrder =
-                orderItemRepository
-                        .findByOrderIdInOrderByOrderIdAscIdAsc(orderIds)
-                        .stream()
-                        .collect(Collectors.groupingBy(
-                                CustomerOrderItemEntity::getOrderId
-                        ));
+                orderItemRepository.findByOrderIdInOrderByOrderIdAscIdAsc(orderIds).stream()
+                        .collect(Collectors.groupingBy(CustomerOrderItemEntity::getOrderId));
 
         return orders.stream()
-                .map(order -> createView(
-                        order,
-                        itemsByOrder.getOrDefault(
-                                order.getId(), List.of()
-                        ),
-                        null
-                ))
+                .map(order -> createView(order, itemsByOrder.getOrDefault(order.getId(), List.of()), null))
                 .toList();
     }
 
     private CustomerOrderView toView(CustomerOrderEntity order) {
-        List<CustomerOrderItemEntity> items =
-                orderItemRepository.findByOrderIdOrderByIdAsc(
-                        order.getId()
-                );
+        List<CustomerOrderItemEntity> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
 
         var review = order.getStatus() == OrderStatus.COMPLETED
-                ? reviewRepository.findByOrderIdAndUserId(order.getId(), order.getUserId()).orElse(null)
+                ? reviewRepository
+                        .findByOrderIdAndUserId(order.getId(), order.getUserId())
+                        .orElse(null)
                 : null;
         return createView(order, items, review);
     }
 
     private CustomerOrderView createView(
-            CustomerOrderEntity order,
-            List<CustomerOrderItemEntity> items,
-            OrderReview review
-    ) {
+            CustomerOrderEntity order, List<CustomerOrderItemEntity> items, OrderReview review) {
         return new CustomerOrderView(
                 order.getId(),
                 order.getPlaceId(),
@@ -138,14 +108,10 @@ public class OrderQueryService {
                 order.getCompletedAt(),
                 order.getCancelledAt(),
                 review,
-                items.stream()
-                        .map(CustomerOrderItemEntity::toSnapshot)
-                        .toList()
-        );
+                items.stream().map(CustomerOrderItemEntity::toSnapshot).toList());
     }
 
-    public record CompletedOrders(List<CompletedOrderRow> items, String nextCursor) {
-    }
+    public record CompletedOrders(List<CompletedOrderRow> items, String nextCursor) {}
 
     private record CompletedOrderCursor(OffsetDateTime createdAt, long orderId) {
         static CompletedOrderCursor parse(String cursor) {

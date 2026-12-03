@@ -1,6 +1,14 @@
-
 package shawarma.customer.order.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,16 +21,6 @@ import shawarma.customer.order.persistence.CustomerOrderRepository;
 import shawarma.customer.order.persistence.OrderReviewRepository;
 import shawarma.shared.order.OrderItemSnapshot;
 import shawarma.shared.order.OrderStatus;
-
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Optional;
-import java.util.stream.Stream;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
 
 class OrderQueryServiceTest {
 
@@ -43,14 +41,9 @@ class OrderQueryServiceTest {
 
         service.getActiveOrders(userId);
 
-        verify(orders).findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(
-                eq(userId),
-                eq(List.of(
-                        OrderStatus.ACCEPTED,
-                        OrderStatus.COOKING,
-                        OrderStatus.READY
-                ))
-        );
+        verify(orders)
+                .findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(
+                        eq(userId), eq(List.of(OrderStatus.ACCEPTED, OrderStatus.COOKING, OrderStatus.READY)));
     }
 
     @Test
@@ -96,11 +89,9 @@ class OrderQueryServiceTest {
         when(order.getId()).thenReturn(orderId);
         when(order.getStatus()).thenReturn(status);
 
-        when(orders.findByIdAndUserId(orderId, userId))
-                .thenReturn(Optional.of(order));
+        when(orders.findByIdAndUserId(orderId, userId)).thenReturn(Optional.of(order));
 
-        when(items.findByOrderIdOrderByIdAsc(orderId))
-                .thenReturn(List.of());
+        when(items.findByOrderIdOrderByIdAsc(orderId)).thenReturn(List.of());
 
         var result = service.getOrderById(orderId, userId);
 
@@ -109,8 +100,7 @@ class OrderQueryServiceTest {
     }
 
     static Stream<Arguments> statuses() {
-        return Stream.of(OrderStatus.values())
-                .map(Arguments::of);
+        return Stream.of(OrderStatus.values()).map(Arguments::of);
     }
 
     @Test
@@ -121,29 +111,20 @@ class OrderQueryServiceTest {
         CustomerOrderEntity order = mock(CustomerOrderEntity.class);
         CustomerOrderItemEntity item = mock(CustomerOrderItemEntity.class);
 
-        OrderItemSnapshot snapshot = new OrderItemSnapshot(
-                5L,
-                "Шаурма",
-                new BigDecimal("250.00"),
-                2,
-                new BigDecimal("500.00"),
-                null
-        );
+        OrderItemSnapshot snapshot =
+                new OrderItemSnapshot(5L, "Шаурма", new BigDecimal("250.00"), 2, new BigDecimal("500.00"), null);
 
         when(order.getId()).thenReturn(orderId);
-        when(orders.findByIdAndUserId(orderId, userId))
-                .thenReturn(Optional.of(order));
+        when(orders.findByIdAndUserId(orderId, userId)).thenReturn(Optional.of(order));
 
-        when(items.findByOrderIdOrderByIdAsc(orderId))
-                .thenReturn(List.of(item));
+        when(items.findByOrderIdOrderByIdAsc(orderId)).thenReturn(List.of(item));
 
         when(item.toSnapshot()).thenReturn(snapshot);
 
         var result = service.getOrderById(orderId, userId);
 
         assertThat(result).isPresent();
-        assertThat(result.orElseThrow().items())
-                .containsExactly(snapshot);
+        assertThat(result.orElseThrow().items()).containsExactly(snapshot);
     }
 
     @Test
@@ -156,24 +137,17 @@ class OrderQueryServiceTest {
         when(first.getId()).thenReturn(10L);
         when(second.getId()).thenReturn(20L);
 
-        when(orders.findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(
-                eq(userId), anyList()
-        )).thenReturn(List.of(first, second));
+        when(orders.findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(eq(userId), anyList()))
+                .thenReturn(List.of(first, second));
 
-        when(items.findByOrderIdInOrderByOrderIdAscIdAsc(
-                List.of(10L, 20L)
-        )).thenReturn(List.of());
+        when(items.findByOrderIdInOrderByOrderIdAscIdAsc(List.of(10L, 20L))).thenReturn(List.of());
 
         var result = service.getActiveOrders(userId);
 
         assertThat(result).hasSize(2);
 
-        verify(items).findByOrderIdInOrderByOrderIdAscIdAsc(
-                List.of(10L, 20L)
-        );
+        verify(items).findByOrderIdInOrderByOrderIdAscIdAsc(List.of(10L, 20L));
 
-        verify(items, never()).findByOrderIdOrderByIdAsc(
-                org.mockito.ArgumentMatchers.anyLong()
-        );
+        verify(items, never()).findByOrderIdOrderByIdAsc(org.mockito.ArgumentMatchers.anyLong());
     }
 }

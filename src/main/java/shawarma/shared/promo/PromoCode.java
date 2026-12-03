@@ -13,7 +13,8 @@ public record PromoCode(String value) {
         }
         String stripped = value.strip();
         if (!FORMAT.matcher(stripped).matches()) {
-            throw new IllegalArgumentException("Промокод должен содержать от 3 до 32 латинских букв, цифр, дефисов или подчёркиваний");
+            throw new IllegalArgumentException(
+                    "Промокод должен содержать от 3 до 32 латинских букв, цифр, дефисов или подчёркиваний");
         }
         value = stripped.toUpperCase(Locale.ROOT);
     }

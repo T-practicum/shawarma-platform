@@ -7,7 +7,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 /** Преобразует проверенный JWT в principal своего контура. */
 public interface JwtPrincipalConverter {
 
-	Set<String> roles();
+    Set<String> roles();
 
-	AbstractAuthenticationToken convert(Jwt jwt);
+    AbstractAuthenticationToken convert(Jwt jwt);
 }

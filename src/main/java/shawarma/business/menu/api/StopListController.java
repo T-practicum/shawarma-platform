@@ -18,16 +18,17 @@ import shawarma.business.menu.application.StopListService;
 @RestController
 @RequiredArgsConstructor
 public class StopListController {
-	private final StopListService stopList;
-	private final MenuQueryService menu;
+    private final StopListService stopList;
+    private final MenuQueryService menu;
 
-	@GetMapping("/api/v1/business/places/{placeId}/stop-list")
-	public List<MenuItemResponse> getStopList(@PathVariable long placeId) {
-		return menu.getStopList(placeId).stream().map(MenuItemResponse::from).toList();
-	}
+    @GetMapping("/api/v1/business/places/{placeId}/stop-list")
+    public List<MenuItemResponse> getStopList(@PathVariable long placeId) {
+        return menu.getStopList(placeId).stream().map(MenuItemResponse::from).toList();
+    }
 
-	@PostMapping("/api/v1/business/places/{placeId}/stop-list")
-	public StopListResponse update(@PathVariable long placeId, @Valid @RequestBody StopListRequest request) {
-		return StopListResponse.from(stopList.update(placeId, request.items().stream().map(StopListItem::toChange).toList()));
-	}
+    @PostMapping("/api/v1/business/places/{placeId}/stop-list")
+    public StopListResponse update(@PathVariable long placeId, @Valid @RequestBody StopListRequest request) {
+        return StopListResponse.from(stopList.update(
+                placeId, request.items().stream().map(StopListItem::toChange).toList()));
+    }
 }

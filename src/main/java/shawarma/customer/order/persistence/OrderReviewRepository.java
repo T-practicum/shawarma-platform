@@ -84,22 +84,31 @@ public class OrderReviewRepository {
                 .param("limit", limit)
                 .query((row, rowNumber) -> {
                     var completedAt = row.getObject("completed_at", OffsetDateTime.class);
-                    return new CompletedOrderRow(row.getLong("id"), row.getLong("place_id"),
-                            row.getBigDecimal("total_amount"), row.getObject("created_at", OffsetDateTime.class).toInstant(),
-                            completedAt == null ? null : completedAt.toInstant(), readReview(row, rowNumber));
+                    return new CompletedOrderRow(
+                            row.getLong("id"),
+                            row.getLong("place_id"),
+                            row.getBigDecimal("total_amount"),
+                            row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                            completedAt == null ? null : completedAt.toInstant(),
+                            readReview(row, rowNumber));
                 })
                 .list();
     }
 
     private static OrderReview readReview(ResultSet row, int rowNumber) throws SQLException {
         var createdAt = row.getObject("review_created_at", OffsetDateTime.class);
-        return createdAt == null ? null : new OrderReview(row.getInt("rating"), row.getString("comment"), createdAt.toInstant());
+        return createdAt == null
+                ? null
+                : new OrderReview(row.getInt("rating"), row.getString("comment"), createdAt.toInstant());
     }
 
-    public record PlaceReviewRow(long id, OrderReview review) {
-    }
+    public record PlaceReviewRow(long id, OrderReview review) {}
 
-    public record CompletedOrderRow(long orderId, long placeId, BigDecimal totalAmount,
-                                    Instant createdAt, Instant completedAt, OrderReview review) {
-    }
+    public record CompletedOrderRow(
+            long orderId,
+            long placeId,
+            BigDecimal totalAmount,
+            Instant createdAt,
+            Instant completedAt,
+            OrderReview review) {}
 }

@@ -4,10 +4,10 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -28,58 +28,58 @@ import shawarma.shared.place.PlaceStatus;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PlaceEntity {
 
-	@Id
-	@GeneratedValue(strategy = GenerationType.IDENTITY)
-	private Long id;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-	@Column(nullable = false, length = 150)
-	private String name;
+    @Column(nullable = false, length = 150)
+    private String name;
 
-	@Column(nullable = false, length = 255)
-	private String address;
+    @Column(nullable = false, length = 255)
+    private String address;
 
-	@Enumerated(EnumType.STRING)
-	@Column(nullable = false, length = 30)
-	private PlaceStatus status;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private PlaceStatus status;
 
-	@Column(precision = 2, scale = 1)
-	private BigDecimal rating;
+    @Column(precision = 2, scale = 1)
+    private BigDecimal rating;
 
-	@Column(name = "paused_until")
-	private Instant pausedUntil;
+    @Column(name = "paused_until")
+    private Instant pausedUntil;
 
-	@Column(name = "pause_started_at")
-	private Instant pauseStartedAt;
+    @Column(name = "pause_started_at")
+    private Instant pauseStartedAt;
 
-	@Column(name = "opening_time", nullable = false)
-	private LocalTime openingTime;
+    @Column(name = "opening_time", nullable = false)
+    private LocalTime openingTime;
 
-	@Column(name = "closing_time", nullable = false)
-	private LocalTime closingTime;
+    @Column(name = "closing_time", nullable = false)
+    private LocalTime closingTime;
 
-	@Column(name = "created_at", nullable = false)
-	private Instant createdAt;
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
 
-	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "photo_id", insertable = false, updatable = false)
-	private MediaAssetEntity photo;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "photo_id", insertable = false, updatable = false)
+    private MediaAssetEntity photo;
 
-	public PlaceSchedule schedule() {
-		return new PlaceSchedule(openingTime, closingTime);
-	}
+    public PlaceSchedule schedule() {
+        return new PlaceSchedule(openingTime, closingTime);
+    }
 
-	public PlaceState state() {
-		return new PlaceState(status, pausedUntil, pauseStartedAt);
-	}
+    public PlaceState state() {
+        return new PlaceState(status, pausedUntil, pauseStartedAt);
+    }
 
-	public void applySchedule(PlaceSchedule schedule) {
-		openingTime = schedule.openingTime();
-		closingTime = schedule.closingTime();
-	}
+    public void applySchedule(PlaceSchedule schedule) {
+        openingTime = schedule.openingTime();
+        closingTime = schedule.closingTime();
+    }
 
-	public void applyState(PlaceState state) {
-		status = state.status();
-		pausedUntil = state.pausedUntil();
-		pauseStartedAt = state.pauseStartedAt();
-	}
+    public void applyState(PlaceState state) {
+        status = state.status();
+        pausedUntil = state.pausedUntil();
+        pauseStartedAt = state.pauseStartedAt();
+    }
 }

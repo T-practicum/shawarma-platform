@@ -2,9 +2,8 @@ package shawarma.customer.catalog.application;
 
 import java.math.BigDecimal;
 import java.util.List;
-
-import shawarma.shared.menu.MenuCategory;
 import shawarma.shared.media.PhotoView;
+import shawarma.shared.menu.MenuCategory;
 
 public record PublicMenuItemView(
         long id,
@@ -14,5 +13,4 @@ public record PublicMenuItemView(
         MenuCategory category,
         boolean available,
         List<PublicModifierView> modifiers,
-        PhotoView photo) {
-}
+        PhotoView photo) {}

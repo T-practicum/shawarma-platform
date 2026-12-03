@@ -2,7 +2,6 @@ package shawarma.customer.favorite.domain;
 
 import java.time.Instant;
 import java.time.LocalTime;
-
 import shawarma.shared.media.PhotoView;
 import shawarma.shared.place.PlaceStatus;
 
@@ -14,5 +13,4 @@ public record FavoritePlace(
         Instant pausedUntil,
         LocalTime openingTime,
         LocalTime closingTime,
-        PhotoView photo) {
-}
+        PhotoView photo) {}

@@ -1,12 +1,11 @@
 package shawarma.customer.cart.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import shawarma.customer.cart.application.CartView;
 import shawarma.shared.menu.ModifierType;
 
@@ -44,11 +43,7 @@ public record CartResponse(
         }
 
         return new CartResponse(
-                cart.cartId(),
-                cart.placeId(),
-                List.copyOf(items),
-                cart.totalAmount(),
-                cart.updatedAt());
+                cart.cartId(), cart.placeId(), List.copyOf(items), cart.totalAmount(), cart.updatedAt());
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -59,14 +54,12 @@ public record CartResponse(
             int quantity,
             @JsonProperty("selected_modifiers") List<Modifier> modifiers,
             @JsonProperty("is_available") boolean available,
-            BigDecimal subtotal) {
-    }
+            BigDecimal subtotal) {}
 
     public record Modifier(
             @JsonProperty("modifier_id") long modifierId,
             ModifierType type,
             String name,
             BigDecimal price,
-            @JsonProperty("is_available") boolean available) {
-    }
+            @JsonProperty("is_available") boolean available) {}
 }

@@ -3,7 +3,6 @@ package shawarma.customer.favorite.application;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.List;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.prepost.PreAuthorize;

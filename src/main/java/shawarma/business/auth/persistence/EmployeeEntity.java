@@ -20,36 +20,36 @@ import shawarma.business.auth.domain.EmployeeRole;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EmployeeEntity {
 
-	@Id
-	@GeneratedValue(strategy = GenerationType.IDENTITY)
-	private Long id;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-	@Column(name = "place_id", nullable = false)
-	private Long placeId;
+    @Column(name = "place_id", nullable = false)
+    private Long placeId;
 
-	@Column(nullable = false, length = 50)
-	private String username;
+    @Column(nullable = false, length = 50)
+    private String username;
 
-	@Column(name = "password_hash", nullable = false, length = 255)
-	private String passwordHash;
+    @Column(name = "password_hash", nullable = false, length = 255)
+    private String passwordHash;
 
-	@Column(name = "full_name", nullable = false, length = 100)
-	private String fullName;
+    @Column(name = "full_name", nullable = false, length = 100)
+    private String fullName;
 
-	@Enumerated(EnumType.STRING)
-	@Column(nullable = false, length = 30)
-	private EmployeeRole role;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private EmployeeRole role;
 
-	@Column(name = "is_active", nullable = false)
-	private boolean active = true;
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
 
-	@Column(name = "created_at", nullable = false)
-	private Instant createdAt;
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
 
-	public void update(String fullName, EmployeeRole role, boolean active, String passwordHash) {
-		this.fullName = fullName;
-		this.role = role;
-		this.active = active;
-		this.passwordHash = passwordHash;
-	}
+    public void update(String fullName, EmployeeRole role, boolean active, String passwordHash) {
+        this.fullName = fullName;
+        this.role = role;
+        this.active = active;
+        this.passwordHash = passwordHash;
+    }
 }

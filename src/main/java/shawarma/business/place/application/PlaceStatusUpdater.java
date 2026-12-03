@@ -10,16 +10,16 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class PlaceStatusUpdater {
 
-	private final PlaceTransactions transactions;
+    private final PlaceTransactions transactions;
 
-	public void refreshAll() {
-		for (long placeId : transactions.placeIds()) {
-			try {
-				transactions.refresh(placeId);
-			} catch (RuntimeException exception) {
-				// Ошибка одной точки не мешает обновлению остальных и следующей попытке.
-				log.error("Не удалось обновить статус точки {}", placeId, exception);
-			}
-		}
-	}
+    public void refreshAll() {
+        for (long placeId : transactions.placeIds()) {
+            try {
+                transactions.refresh(placeId);
+            } catch (RuntimeException exception) {
+                // Ошибка одной точки не мешает обновлению остальных и следующей попытке.
+                log.error("Не удалось обновить статус точки {}", placeId, exception);
+            }
+        }
+    }
 }

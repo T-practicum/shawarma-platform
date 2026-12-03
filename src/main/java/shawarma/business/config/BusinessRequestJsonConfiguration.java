@@ -27,70 +27,96 @@ import tools.jackson.databind.type.LogicalType;
 @Configuration(proxyBeanMethods = false)
 public class BusinessRequestJsonConfiguration implements WebMvcConfigurer {
 
-	private static final MediaType JSON_SUFFIX = new MediaType("application", "*+json");
+    private static final MediaType JSON_SUFFIX = new MediaType("application", "*+json");
 
-	@Override
-	public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
-		builder.configureMessageConverters(converter -> {
-			if (converter instanceof JacksonJsonHttpMessageConverter json) {
-				configureRequestMapper(json);
-			}
-		});
-	}
+    @Override
+    public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
+        builder.configureMessageConverters(converter -> {
+            if (converter instanceof JacksonJsonHttpMessageConverter json) {
+                configureRequestMapper(json);
+            }
+        });
+    }
 
-	private static void configureRequestMapper(JacksonJsonHttpMessageConverter converter) {
-		var enumReaders = new SimpleModule()
-				.addDeserializer(MenuCategory.class, new ExactEnumDeserializer<>(MenuCategory.class))
-				.addDeserializer(ModifierType.class, new ExactEnumDeserializer<>(ModifierType.class));
-		var strict = converter.getMapper().rebuild()
-				.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-				.withCoercionConfig(LogicalType.Textual, config -> reject(config,
-						CoercionInputShape.Integer, CoercionInputShape.Float, CoercionInputShape.Boolean))
-				.withCoercionConfig(LogicalType.Integer, config -> reject(config,
-						CoercionInputShape.String, CoercionInputShape.EmptyString, CoercionInputShape.Float,
-						CoercionInputShape.Boolean))
-				.withCoercionConfig(LogicalType.Float, config -> reject(config,
-						CoercionInputShape.String, CoercionInputShape.EmptyString, CoercionInputShape.Boolean))
-				.withCoercionConfig(LogicalType.Boolean, config -> reject(config,
-						CoercionInputShape.String, CoercionInputShape.EmptyString, CoercionInputShape.Integer,
-						CoercionInputShape.Float))
-				.addModule(enumReaders)
-				.build();
+    private static void configureRequestMapper(JacksonJsonHttpMessageConverter converter) {
+        var enumReaders = new SimpleModule()
+                .addDeserializer(MenuCategory.class, new ExactEnumDeserializer<>(MenuCategory.class))
+                .addDeserializer(ModifierType.class, new ExactEnumDeserializer<>(ModifierType.class));
+        var strict = converter
+                .getMapper()
+                .rebuild()
+                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .withCoercionConfig(
+                        LogicalType.Textual,
+                        config -> reject(
+                                config,
+                                CoercionInputShape.Integer,
+                                CoercionInputShape.Float,
+                                CoercionInputShape.Boolean))
+                .withCoercionConfig(
+                        LogicalType.Integer,
+                        config -> reject(
+                                config,
+                                CoercionInputShape.String,
+                                CoercionInputShape.EmptyString,
+                                CoercionInputShape.Float,
+                                CoercionInputShape.Boolean))
+                .withCoercionConfig(
+                        LogicalType.Float,
+                        config -> reject(
+                                config,
+                                CoercionInputShape.String,
+                                CoercionInputShape.EmptyString,
+                                CoercionInputShape.Boolean))
+                .withCoercionConfig(
+                        LogicalType.Boolean,
+                        config -> reject(
+                                config,
+                                CoercionInputShape.String,
+                                CoercionInputShape.EmptyString,
+                                CoercionInputShape.Integer,
+                                CoercionInputShape.Float))
+                .addModule(enumReaders)
+                .build();
 
-		for (var type : List.of(MenuItemCreateRequest.class, MenuItemUpdateRequest.class,
-				ModifierCreateRequest.class, ModifierUpdateRequest.class, PlacePauseRequest.class)) {
-			converter.registerMappersForType(type, mappers -> {
-				mappers.put(MediaType.APPLICATION_JSON, strict);
-				mappers.put(JSON_SUFFIX, strict);
-			});
-		}
-	}
+        for (var type : List.of(
+                MenuItemCreateRequest.class,
+                MenuItemUpdateRequest.class,
+                ModifierCreateRequest.class,
+                ModifierUpdateRequest.class,
+                PlacePauseRequest.class)) {
+            converter.registerMappersForType(type, mappers -> {
+                mappers.put(MediaType.APPLICATION_JSON, strict);
+                mappers.put(JSON_SUFFIX, strict);
+            });
+        }
+    }
 
-	private static void reject(MutableCoercionConfig config, CoercionInputShape... shapes) {
-		for (var shape : shapes) {
-			config.setCoercion(shape, CoercionAction.Fail);
-		}
-	}
+    private static void reject(MutableCoercionConfig config, CoercionInputShape... shapes) {
+        for (var shape : shapes) {
+            config.setCoercion(shape, CoercionAction.Fail);
+        }
+    }
 
-	/** Сохраняет точное совпадение имени enum, включая пробелы и регистр. */
-	private static final class ExactEnumDeserializer<E extends Enum<E>> extends ValueDeserializer<E> {
-		private final Class<E> type;
+    /** Сохраняет точное совпадение имени enum, включая пробелы и регистр. */
+    private static final class ExactEnumDeserializer<E extends Enum<E>> extends ValueDeserializer<E> {
+        private final Class<E> type;
 
-		private ExactEnumDeserializer(Class<E> type) {
-			this.type = type;
-		}
+        private ExactEnumDeserializer(Class<E> type) {
+            this.type = type;
+        }
 
-		@Override
-		public E deserialize(JsonParser parser, DeserializationContext context) {
-			if (!parser.hasToken(JsonToken.VALUE_STRING)) {
-				return context.reportInputMismatch(type, "Ожидается строковое значение %s", type.getSimpleName());
-			}
-			String text = parser.getString();
-			try {
-				return Enum.valueOf(type, text);
-			} catch (IllegalArgumentException exception) {
-				return context.reportInputMismatch(type, "Недопустимое значение %s", type.getSimpleName());
-			}
-		}
-	}
+        @Override
+        public E deserialize(JsonParser parser, DeserializationContext context) {
+            if (!parser.hasToken(JsonToken.VALUE_STRING)) {
+                return context.reportInputMismatch(type, "Ожидается строковое значение %s", type.getSimpleName());
+            }
+            String text = parser.getString();
+            try {
+                return Enum.valueOf(type, text);
+            } catch (IllegalArgumentException exception) {
+                return context.reportInputMismatch(type, "Недопустимое значение %s", type.getSimpleName());
+            }
+        }
+    }
 }

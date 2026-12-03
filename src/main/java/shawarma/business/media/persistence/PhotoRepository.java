@@ -26,10 +26,17 @@ public class PhotoRepository {
     public boolean targetExists(long placeId, Long itemId) {
         if (itemId == null) {
             return jdbc.sql("SELECT id FROM places WHERE id = :placeId")
-                    .param("placeId", placeId).query(Long.class).optional().isPresent();
+                    .param("placeId", placeId)
+                    .query(Long.class)
+                    .optional()
+                    .isPresent();
         }
         return jdbc.sql("SELECT id FROM menu_items WHERE place_id = :placeId AND id = :itemId")
-                .param("placeId", placeId).param("itemId", itemId).query(Long.class).optional().isPresent();
+                .param("placeId", placeId)
+                .param("itemId", itemId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -37,26 +44,45 @@ public class PhotoRepository {
         if (itemId == null) {
             return jdbc.sql("SELECT photo_id FROM places WHERE id = :placeId FOR NO KEY UPDATE")
                     .param("placeId", placeId)
-                    .query((row, index) -> new Target(row.getObject("photo_id", UUID.class))).optional();
+                    .query((row, index) -> new Target(row.getObject("photo_id", UUID.class)))
+                    .optional();
         }
         return jdbc.sql("SELECT photo_id FROM menu_items WHERE place_id = :placeId AND id = :itemId FOR NO KEY UPDATE")
-                .param("placeId", placeId).param("itemId", itemId)
-                .query((row, index) -> new Target(row.getObject("photo_id", UUID.class))).optional();
+                .param("placeId", placeId)
+                .param("itemId", itemId)
+                .query((row, index) -> new Target(row.getObject("photo_id", UUID.class)))
+                .optional();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void reserve(UUID photoId, long placeId, Long itemId, long employeeId, String objectKey,
-                        String mediaType, long size, int width, int height, Instant now) {
+    public void reserve(
+            UUID photoId,
+            long placeId,
+            Long itemId,
+            long employeeId,
+            String objectKey,
+            String mediaType,
+            long size,
+            int width,
+            int height,
+            Instant now) {
         jdbc.sql("""
                 INSERT INTO media_assets (id, place_id, menu_item_id, uploaded_by_employee_id, object_key, content_type,
                                           size_bytes, width, height, status, created_at, updated_at)
                 VALUES (:id, :placeId, :itemId, :employeeId, :objectKey, :mediaType,
                         :size, :width, :height, 'PENDING', :now, :now)
                 """)
-                .param("id", photoId).param("placeId", placeId).param("itemId", itemId, Types.BIGINT)
-                .param("employeeId", employeeId).param("objectKey", objectKey).param("mediaType", mediaType)
-                .param("size", size).param("width", width).param("height", height)
-                .param("now", now.atOffset(ZoneOffset.UTC)).update();
+                .param("id", photoId)
+                .param("placeId", placeId)
+                .param("itemId", itemId, Types.BIGINT)
+                .param("employeeId", employeeId)
+                .param("objectKey", objectKey)
+                .param("mediaType", mediaType)
+                .param("size", size)
+                .param("width", width)
+                .param("height", height)
+                .param("now", now.atOffset(ZoneOffset.UTC))
+                .update();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -65,8 +91,13 @@ public class PhotoRepository {
                 UPDATE media_assets SET status = 'READY', updated_at = :now
                 WHERE id = :id AND place_id = :placeId AND menu_item_id IS NOT DISTINCT FROM :itemId
                   AND status = 'PENDING'
-                """).param("id", photoId).param("placeId", placeId).param("itemId", itemId, Types.BIGINT)
-                .param("now", now.atOffset(ZoneOffset.UTC)).update() == 1;
+                """)
+                        .param("id", photoId)
+                        .param("placeId", placeId)
+                        .param("itemId", itemId, Types.BIGINT)
+                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .update()
+                == 1;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -74,10 +105,15 @@ public class PhotoRepository {
         int updated;
         if (itemId == null) {
             updated = jdbc.sql("UPDATE places SET photo_id = :photoId WHERE id = :placeId")
-                    .param("placeId", placeId).param("photoId", photoId, Types.OTHER).update();
+                    .param("placeId", placeId)
+                    .param("photoId", photoId, Types.OTHER)
+                    .update();
         } else {
             updated = jdbc.sql("UPDATE menu_items SET photo_id = :photoId WHERE place_id = :placeId AND id = :itemId")
-                    .param("placeId", placeId).param("itemId", itemId).param("photoId", photoId, Types.OTHER).update();
+                    .param("placeId", placeId)
+                    .param("itemId", itemId)
+                    .param("photoId", photoId, Types.OTHER)
+                    .update();
         }
         if (updated != 1) {
             throw new IllegalStateException("Карточка для фотографии не найдена");
@@ -91,7 +127,10 @@ public class PhotoRepository {
                 WHERE id = :id AND status IN ('PENDING', 'READY')
                   AND (%s)
                 """.formatted(UNREFERENCED))
-                .param("id", photoId).param("now", now.atOffset(ZoneOffset.UTC)).update() == 1;
+                        .param("id", photoId)
+                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .update()
+                == 1;
     }
 
     public void expirePending(Instant cutoff, Instant now, int limit) {
@@ -105,8 +144,10 @@ public class PhotoRepository {
                 UPDATE media_assets asset SET status = 'DELETE_PENDING', updated_at = :now
                 FROM expired WHERE asset.id = expired.id
                 """.formatted(UNREFERENCED))
-                .param("cutoff", cutoff.atOffset(ZoneOffset.UTC)).param("now", now.atOffset(ZoneOffset.UTC))
-                .param("limit", limit).update();
+                .param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
+                .param("now", now.atOffset(ZoneOffset.UTC))
+                .param("limit", limit)
+                .update();
     }
 
     public List<DeletionCandidate> findDeletions(Instant cutoff, int limit) {
@@ -115,8 +156,10 @@ public class PhotoRepository {
                 WHERE status = 'DELETE_PENDING' AND updated_at <= :cutoff AND (%s)
                 ORDER BY updated_at, id LIMIT :limit
                 """.formatted(UNREFERENCED))
-                .param("cutoff", cutoff.atOffset(ZoneOffset.UTC)).param("limit", limit)
-                .query((row, index) -> new DeletionCandidate(row.getObject("id", UUID.class), row.getString("object_key")))
+                .param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
+                .param("limit", limit)
+                .query((row, index) ->
+                        new DeletionCandidate(row.getObject("id", UUID.class), row.getString("object_key")))
                 .list();
     }
 
@@ -124,8 +167,7 @@ public class PhotoRepository {
         jdbc.sql("""
                 UPDATE media_assets SET updated_at = :now
                 WHERE id = :id AND status = 'DELETE_PENDING' AND updated_at < :now
-                """)
-                .param("id", id).param("now", now.atOffset(ZoneOffset.UTC)).update();
+                """).param("id", id).param("now", now.atOffset(ZoneOffset.UTC)).update();
     }
 
     public void removeDeleted(UUID id) {

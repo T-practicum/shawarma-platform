@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -31,9 +30,7 @@ public class CartService {
 
     private final PriceCalculator prices = new PriceCalculator();
 
-    @Transactional(
-            readOnly = true,
-            isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CartView get(long userId) {
         var cart = carts.findCart(userId, false).orElse(null);
 
@@ -47,20 +44,14 @@ public class CartService {
     }
 
     @Transactional
-    public AddResult add(
-            long userId,
-            long menuItemId,
-            int quantity,
-            List<Long> modifierIds) {
+    public AddResult add(long userId, long menuItemId, int quantity, List<Long> modifierIds) {
 
         validateQuantity(quantity);
 
         Set<Long> selectedIds = new HashSet<>(modifierIds);
 
         if (selectedIds.size() != modifierIds.size()) {
-            throw new ApiException(
-                    ErrorCode.VALIDATION_ERROR,
-                    "Модификаторы не должны повторяться");
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Модификаторы не должны повторяться");
         }
 
         customers.lockCustomer(userId);
@@ -69,9 +60,7 @@ public class CartService {
         long placeId = catalog.findPlaceId(menuItemId);
 
         if (cart != null && cart.placeId() != placeId) {
-            throw new ApiException(
-                    ErrorCode.CART_PLACE_CONFLICT,
-                    "Сначала очистите корзину другой точки");
+            throw new ApiException(ErrorCode.CART_PLACE_CONFLICT, "Сначала очистите корзину другой точки");
         }
 
         var snapshot = catalog.load(placeId, true);
@@ -81,33 +70,25 @@ public class CartService {
             throw unavailable();
         }
 
-        List<CartRepository.SavedModifier> savedModifiers =
-                new ArrayList<>();
+        List<CartRepository.SavedModifier> savedModifiers = new ArrayList<>();
 
         for (long modifierId : selectedIds.stream().sorted().toList()) {
             var modifier = snapshot.modifiers().get(modifierId);
 
-            if (modifier == null
-                    || modifier.menuItemId() != menuItemId
-                    || !modifier.available()) {
+            if (modifier == null || modifier.menuItemId() != menuItemId || !modifier.available()) {
                 throw unavailable();
             }
 
             savedModifiers.add(new CartRepository.SavedModifier(
-                    modifier.id(),
-                    modifier.type(),
-                    modifier.name(),
-                    modifier.price()));
+                    modifier.id(), modifier.type(), modifier.name(), modifier.price()));
         }
 
-        List<CartRepository.ItemRow> existingItems =
-                cart == null ? List.of() : carts.findItems(cart.id());
+        List<CartRepository.ItemRow> existingItems = cart == null ? List.of() : carts.findItems(cart.id());
 
         CartRepository.ItemRow matching = null;
 
         for (var item : existingItems) {
-            if (item.menuItemId() == menuItemId
-                    && modifierIdsOf(item).equals(selectedIds)) {
+            if (item.menuItemId() == menuItemId && modifierIdsOf(item).equals(selectedIds)) {
                 matching = item;
                 break;
             }
@@ -120,30 +101,19 @@ public class CartService {
         }
 
         if (newQuantity > Integer.MAX_VALUE) {
-            throw new ApiException(
-                    ErrorCode.CART_QUANTITY_LIMIT_EXCEEDED,
-                    "Превышено допустимое количество");
+            throw new ApiException(ErrorCode.CART_QUANTITY_LIMIT_EXCEEDED, "Превышено допустимое количество");
         }
 
         var now = clock.instant();
 
-        long cartId = cart == null
-                ? carts.createCart(userId, placeId, now)
-                : cart.id();
+        long cartId = cart == null ? carts.createCart(userId, placeId, now) : cart.id();
 
         boolean created = matching == null;
 
         if (created) {
-            carts.addItem(
-                    cartId,
-                    menuItemId,
-                    quantity,
-                    savedModifiers);
+            carts.addItem(cartId, menuItemId, quantity, savedModifiers);
         } else {
-            carts.updateQuantity(
-                    cartId,
-                    matching.id(),
-                    (int) newQuantity);
+            carts.updateQuantity(cartId, matching.id(), (int) newQuantity);
         }
 
         carts.touch(cartId, now);
@@ -207,13 +177,10 @@ public class CartService {
     }
 
     private CartRepository.CartRow requireCart(long userId) {
-        return carts.findCart(userId, true)
-                .orElseThrow(() -> notFound());
+        return carts.findCart(userId, true).orElseThrow(() -> notFound());
     }
 
-    private void requireItem(
-            List<CartRepository.ItemRow> items,
-            long itemId) {
+    private void requireItem(List<CartRepository.ItemRow> items, long itemId) {
 
         for (var item : items) {
             if (item.id() == itemId) {
@@ -234,22 +201,15 @@ public class CartService {
         return ids;
     }
 
-    private CartView readAfterChange(
-            long userId,
-            CartCatalogService.Snapshot snapshot) {
+    private CartView readAfterChange(long userId, CartCatalogService.Snapshot snapshot) {
 
         var cart = carts.findCart(userId, false).orElseThrow();
 
-        return buildView(
-                cart,
-                carts.findItems(cart.id()),
-                snapshot);
+        return buildView(cart, carts.findItems(cart.id()), snapshot);
     }
 
     private CartView buildView(
-            CartRepository.CartRow cart,
-            List<CartRepository.ItemRow> items,
-            CartCatalogService.Snapshot snapshot) {
+            CartRepository.CartRow cart, List<CartRepository.ItemRow> items, CartCatalogService.Snapshot snapshot) {
 
         List<CartView.Item> result = new ArrayList<>();
         BigDecimal total = new BigDecimal("0.00");
@@ -258,9 +218,7 @@ public class CartService {
         for (var item : items) {
             var dish = snapshot.dishes().get(item.menuItemId());
 
-            boolean available = dish != null
-                    && dish.available()
-                    && !dish.archived();
+            boolean available = dish != null && dish.available() && !dish.archived();
 
             List<CartView.Modifier> modifiers = new ArrayList<>();
             List<BigDecimal> modifierPrices = new ArrayList<>();
@@ -268,26 +226,17 @@ public class CartService {
             for (var saved : item.modifiers()) {
                 var current = snapshot.modifiers().get(saved.modifierId());
 
-                boolean modifierAvailable = current != null
-                        && current.menuItemId() == item.menuItemId()
-                        && current.available();
+                boolean modifierAvailable =
+                        current != null && current.menuItemId() == item.menuItemId() && current.available();
 
                 available = available && modifierAvailable;
 
                 if (current == null) {
                     modifiers.add(new CartView.Modifier(
-                            saved.modifierId(),
-                            saved.type(),
-                            saved.name(),
-                            saved.price(),
-                            false));
+                            saved.modifierId(), saved.type(), saved.name(), saved.price(), false));
                 } else {
                     modifiers.add(new CartView.Modifier(
-                            current.id(),
-                            current.type(),
-                            current.name(),
-                            current.price(),
-                            modifierAvailable));
+                            current.id(), current.type(), current.name(), current.price(), modifierAvailable));
 
                     modifierPrices.add(current.price());
                 }
@@ -296,10 +245,7 @@ public class CartService {
             BigDecimal subtotal = null;
 
             if (available) {
-                subtotal = prices.subtotal(
-                        dish.price(),
-                        modifierPrices,
-                        item.quantity());
+                subtotal = prices.subtotal(dish.price(), modifierPrices, item.quantity());
 
                 total = total.add(subtotal);
             } else {
@@ -317,41 +263,28 @@ public class CartService {
         }
 
         return new CartView(
-                cart.id(),
-                cart.placeId(),
-                List.copyOf(result),
-                allAvailable ? total : null,
-                cart.updatedAt());
+                cart.id(), cart.placeId(), List.copyOf(result), allAvailable ? total : null, cart.updatedAt());
     }
 
     private void validateQuantity(int quantity) {
         if (quantity < 1) {
-            throw new ApiException(
-                    ErrorCode.VALIDATION_ERROR,
-                    "Количество должно быть не меньше 1");
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Количество должно быть не меньше 1");
         }
     }
 
     private void checkAmount(CartView cart) {
         if (prices.exceedsLimit(cart.totalAmount())) {
-            throw new ApiException(
-                    ErrorCode.ORDER_AMOUNT_LIMIT_EXCEEDED,
-                    "Превышена допустимая сумма");
+            throw new ApiException(ErrorCode.ORDER_AMOUNT_LIMIT_EXCEEDED, "Превышена допустимая сумма");
         }
     }
 
     private ApiException unavailable() {
-        return new ApiException(
-                ErrorCode.ITEM_UNAVAILABLE,
-                "Блюдо или выбранный модификатор недоступны");
+        return new ApiException(ErrorCode.ITEM_UNAVAILABLE, "Блюдо или выбранный модификатор недоступны");
     }
 
     private ApiException notFound() {
-        return new ApiException(
-                ErrorCode.RESOURCE_NOT_FOUND,
-                "Позиция корзины не найдена");
+        return new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Позиция корзины не найдена");
     }
 
-    public record AddResult(CartView cart, boolean created) {
-    }
+    public record AddResult(CartView cart, boolean created) {}
 }

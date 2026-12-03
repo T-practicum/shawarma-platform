@@ -2,7 +2,6 @@ package shawarma.customer.catalog.persistence;
 
 import java.util.List;
 import java.util.UUID;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -23,10 +22,7 @@ public class CatalogRepository {
                     FROM places
                     WHERE id = :placeId
                 )
-                """)
-                .param("placeId", placeId)
-                .query(Boolean.class)
-                .single();
+                """).param("placeId", placeId).query(Boolean.class).single();
     }
 
     public List<CatalogMenuItem> findMenuItems(long placeId) {
@@ -46,8 +42,10 @@ public class CatalogRepository {
                         result.getBigDecimal("base_price"),
                         MenuCategory.valueOf(result.getString("category")),
                         result.getBoolean("is_available"),
-                        PhotoView.from(result.getObject("photo_id", UUID.class),
-                                result.getInt("width"), result.getInt("height"))))
+                        PhotoView.from(
+                                result.getObject("photo_id", UUID.class),
+                                result.getInt("width"),
+                                result.getInt("height"))))
                 .list();
     }
 

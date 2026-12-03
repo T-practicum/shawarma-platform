@@ -2,7 +2,6 @@ package shawarma.customer.catalog.api;
 
 import java.util.ArrayList;
 import java.util.List;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,8 +18,7 @@ public class CatalogController {
     private final CatalogService catalog;
 
     @GetMapping("/{placeId}/menu")
-    public List<PublicMenuItemResponse> getMenu(
-            @PathVariable long placeId) {
+    public List<PublicMenuItemResponse> getMenu(@PathVariable long placeId) {
 
         var menu = catalog.getMenu(placeId);
 

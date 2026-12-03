@@ -18,8 +18,8 @@ public class PromoPreviewController {
     private final OrderCreationService checkout;
 
     @PostMapping("/api/v1/cart/promo-code/preview")
-    public PromoPreviewResponse previewPromo(@AuthenticationPrincipal CustomerPrincipal customer,
-                                            @Valid @RequestBody PromoPreviewRequest request) {
+    public PromoPreviewResponse previewPromo(
+            @AuthenticationPrincipal CustomerPrincipal customer, @Valid @RequestBody PromoPreviewRequest request) {
         var price = checkout.previewPromo(customer.userId(), request.promoCode());
         return new PromoPreviewResponse(price.subtotalAmount(), price.discountAmount(), price.totalAmount());
     }

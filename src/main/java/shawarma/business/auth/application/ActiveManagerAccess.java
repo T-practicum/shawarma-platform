@@ -14,27 +14,28 @@ import shawarma.common.error.ErrorCode;
 @RequiredArgsConstructor
 public class ActiveManagerAccess {
 
-	private final PlaceAccessGuard access;
-	private final EmployeeRepository employees;
+    private final PlaceAccessGuard access;
+    private final EmployeeRepository employees;
 
-	public long check(long placeId) {
-		return requireManager(placeId, false);
-	}
+    public long check(long placeId) {
+        return requireManager(placeId, false);
+    }
 
-	@Transactional(propagation = Propagation.MANDATORY)
-	public long lock(long placeId) {
-		return requireManager(placeId, true);
-	}
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long lock(long placeId) {
+        return requireManager(placeId, true);
+    }
 
-	private long requireManager(long placeId, boolean lock) {
-		access.checkAccess(placeId);
-		long employeeId = access.currentEmployee().employeeId();
-		var actor = (lock ? employees.findByIdForShare(employeeId) : employees.findById(employeeId))
-				.filter(employee -> employee.isActive())
-				.orElseThrow(() -> new ApiException(ErrorCode.AUTHENTICATION_FAILED, "Учётная запись сотрудника недоступна"));
-		if (actor.getRole() != EmployeeRole.MANAGER || actor.getPlaceId() != placeId) {
-			throw new AccessDeniedException("Операция доступна только действующему менеджеру своей точки");
-		}
-		return employeeId;
-	}
+    private long requireManager(long placeId, boolean lock) {
+        access.checkAccess(placeId);
+        long employeeId = access.currentEmployee().employeeId();
+        var actor = (lock ? employees.findByIdForShare(employeeId) : employees.findById(employeeId))
+                .filter(employee -> employee.isActive())
+                .orElseThrow(() ->
+                        new ApiException(ErrorCode.AUTHENTICATION_FAILED, "Учётная запись сотрудника недоступна"));
+        if (actor.getRole() != EmployeeRole.MANAGER || actor.getPlaceId() != placeId) {
+            throw new AccessDeniedException("Операция доступна только действующему менеджеру своей точки");
+        }
+        return employeeId;
+    }
 }

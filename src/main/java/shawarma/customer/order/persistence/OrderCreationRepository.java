@@ -18,8 +18,15 @@ public class OrderCreationRepository {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
 
-    public long insert(long userId, String customerName, long placeId, BigDecimal totalAmount,
-            BigDecimal discountAmount, Long promoCodeId, Instant createdAt, List<OrderItemSnapshot> items) {
+    public long insert(
+            long userId,
+            String customerName,
+            long placeId,
+            BigDecimal totalAmount,
+            BigDecimal discountAmount,
+            Long promoCodeId,
+            Instant createdAt,
+            List<OrderItemSnapshot> items) {
         long orderId = jdbc.sql("""
                 INSERT INTO orders (user_id, customer_name, place_id, total_amount, discount_amount,
                                     promo_code_id, created_at, status, order_type)
@@ -34,7 +41,8 @@ public class OrderCreationRepository {
                 .param("discountAmount", discountAmount)
                 .param("promoCodeId", promoCodeId, Types.BIGINT)
                 .param("createdAt", createdAt.atOffset(ZoneOffset.UTC))
-                .query(Long.class).single();
+                .query(Long.class)
+                .single();
 
         for (var item : items) {
             insertItem(orderId, item);

@@ -8,9 +8,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 public class ShawarmaApplication {
 
-	public static void main(String[] args) {
-		System.out.println("Project is run");
-		SpringApplication.run(ShawarmaApplication.class, args);
-	}
-
+    public static void main(String[] args) {
+        System.out.println("Project is run");
+        SpringApplication.run(ShawarmaApplication.class, args);
+    }
 }

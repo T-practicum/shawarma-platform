@@ -22,66 +22,70 @@ import shawarma.shared.order.OrderStatus;
 @RequiredArgsConstructor
 public class KitchenOrderStatusService {
 
-	/** Максимум кодовых точек Unicode, как описано в контракте. */
-	public static final int MAX_CANCELLATION_COMMENT_LENGTH = 500;
+    /** Максимум кодовых точек Unicode, как описано в контракте. */
+    public static final int MAX_CANCELLATION_COMMENT_LENGTH = 500;
 
-	private final PlaceAccessGuard access;
-	private final KitchenOrderRepository orders;
-	private final KitchenOrderItemRepository items;
-	private final Clock clock;
-	private final BusinessMetrics metrics;
+    private final PlaceAccessGuard access;
+    private final KitchenOrderRepository orders;
+    private final KitchenOrderItemRepository items;
+    private final Clock clock;
+    private final BusinessMetrics metrics;
 
-	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
-	@Transactional
-	public KitchenOrderView updateStatus(long orderId, OrderStatus target, CancellationReason reason, String comment) {
-		validateRequest(target, reason, comment);
+    @PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
+    @Transactional
+    public KitchenOrderView updateStatus(long orderId, OrderStatus target, CancellationReason reason, String comment) {
+        validateRequest(target, reason, comment);
 
-		long placeId = access.currentPlaceId();
-		var current = orders.lock(orderId, placeId).orElseThrow(() -> checkAccessOrNotFound(orderId));
+        long placeId = access.currentPlaceId();
+        var current = orders.lock(orderId, placeId).orElseThrow(() -> checkAccessOrNotFound(orderId));
 
-		Instant now = clock.instant();
-		if (!OrderStatusRules.canTransition(current.status(), target)) {
-			throw new ApiException(ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED,
-					"Невозможно перевести заказ из " + current.status() + " в " + target);
-		}
-		if (target == OrderStatus.CANCELLED && !OrderStatusRules.canCancel(current.status(), reason, current.readyAt(), now)) {
-			throw new ApiException(ErrorCode.CANCELLATION_NOT_ALLOWED,
-					"Причина отмены не подходит статусу или сроку заказа");
-		}
+        Instant now = clock.instant();
+        if (!OrderStatusRules.canTransition(current.status(), target)) {
+            throw new ApiException(
+                    ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED,
+                    "Невозможно перевести заказ из " + current.status() + " в " + target);
+        }
+        if (target == OrderStatus.CANCELLED
+                && !OrderStatusRules.canCancel(current.status(), reason, current.readyAt(), now)) {
+            throw new ApiException(
+                    ErrorCode.CANCELLATION_NOT_ALLOWED, "Причина отмены не подходит статусу или сроку заказа");
+        }
 
-		var updated = target == OrderStatus.CANCELLED
-				? orders.cancel(orderId, placeId, current.status(), reason, comment, now)
-				: orders.transition(orderId, placeId, current.status(), target, now);
-		var order = updated.orElseThrow(() ->
-				new ApiException(ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED, "Статус заказа изменился"));
-		var snapshots = items.findAllByPlaceIdAndOrderIds(placeId, List.of(orderId)).stream()
-				.map(OrderItemRow::snapshot)
-				.toList();
-		KitchenOrderView view = KitchenOrderView.from(order, snapshots);
-		metrics.recordOrderStatusTransition(
-				placeId, target, reason, view.createdAt(), view.cookingStartedAt(), view.readyAt());
-		return view;
-	}
+        var updated = target == OrderStatus.CANCELLED
+                ? orders.cancel(orderId, placeId, current.status(), reason, comment, now)
+                : orders.transition(orderId, placeId, current.status(), target, now);
+        var order = updated.orElseThrow(
+                () -> new ApiException(ErrorCode.ORDER_STATUS_TRANSITION_NOT_ALLOWED, "Статус заказа изменился"));
+        var snapshots = items.findAllByPlaceIdAndOrderIds(placeId, List.of(orderId)).stream()
+                .map(OrderItemRow::snapshot)
+                .toList();
+        KitchenOrderView view = KitchenOrderView.from(order, snapshots);
+        metrics.recordOrderStatusTransition(
+                placeId, target, reason, view.createdAt(), view.cookingStartedAt(), view.readyAt());
+        return view;
+    }
 
-	private static void validateRequest(OrderStatus target, CancellationReason reason, String comment) {
-		// нельзя перевести заказ в начальные статусы CREATED или ACCEPTED, для возвращения 400 вместо 409 на canTransition()
-		boolean isInvalidTarget = target == null || target == OrderStatus.CREATED || target == OrderStatus.ACCEPTED;
-		// при отмене причина обязательна, при обычных статусах причину и комментарий передавать нельзя
-		boolean isMissingCancelReason = target == OrderStatus.CANCELLED && reason == null;
-		boolean hasUnexpectedCancelDetails = target != OrderStatus.CANCELLED && (reason != null || comment != null);
+    private static void validateRequest(OrderStatus target, CancellationReason reason, String comment) {
+        // нельзя перевести заказ в начальные статусы CREATED или ACCEPTED, для возвращения 400 вместо 409 на
+        // canTransition()
+        boolean isInvalidTarget = target == null || target == OrderStatus.CREATED || target == OrderStatus.ACCEPTED;
+        // при отмене причина обязательна, при обычных статусах причину и комментарий передавать нельзя
+        boolean isMissingCancelReason = target == OrderStatus.CANCELLED && reason == null;
+        boolean hasUnexpectedCancelDetails = target != OrderStatus.CANCELLED && (reason != null || comment != null);
 
-		if (isInvalidTarget || isMissingCancelReason || hasUnexpectedCancelDetails) {
-			throw new ApiException(ErrorCode.VALIDATION_ERROR, "Недопустимый статус или сведения об отмене");
-		}
-		if (comment != null && comment.codePointCount(0, comment.length()) > MAX_CANCELLATION_COMMENT_LENGTH) {
-			throw new ApiException(ErrorCode.VALIDATION_ERROR,
-					"Комментарий отмены не должен превышать " + MAX_CANCELLATION_COMMENT_LENGTH + " символов Unicode");
-		}
-	}
+        if (isInvalidTarget || isMissingCancelReason || hasUnexpectedCancelDetails) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Недопустимый статус или сведения об отмене");
+        }
+        if (comment != null && comment.codePointCount(0, comment.length()) > MAX_CANCELLATION_COMMENT_LENGTH) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Комментарий отмены не должен превышать " + MAX_CANCELLATION_COMMENT_LENGTH + " символов Unicode");
+        }
+    }
 
-	private ApiException checkAccessOrNotFound(long orderId) {
-		// чужой заказ - выбросит 403, отсутствующий - вернёт 404
-		orders.findPlaceId(orderId).ifPresent(access::checkAccess);
-		return new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден");
-	}
+    private ApiException checkAccessOrNotFound(long orderId) {
+        // чужой заказ - выбросит 403, отсутствующий - вернёт 404
+        orders.findPlaceId(orderId).ifPresent(access::checkAccess);
+        return new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Заказ не найден");
+    }
 }

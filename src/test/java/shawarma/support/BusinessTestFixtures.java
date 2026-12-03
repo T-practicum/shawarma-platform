@@ -19,38 +19,53 @@ import shawarma.shared.order.OrderType;
 /** Объекты с ID для unit-тестов сервисов; сохранение в БД не требуется. */
 public final class BusinessTestFixtures {
 
-	public static final Instant NOW = Instant.parse("2026-11-08T12:00:00Z");
+    public static final Instant NOW = Instant.parse("2026-11-08T12:00:00Z");
 
-	private BusinessTestFixtures() {
-	}
+    private BusinessTestFixtures() {}
 
-	public static MenuItemEntity menuItem(long id, long placeId) {
-		var item = new MenuItemEntity(placeId, "Шаурма", "Описание", new BigDecimal("250.00"), MenuCategory.SHAWARMA, 4);
-		ReflectionTestUtils.setField(item, "id", id);
-		return item;
-	}
+    public static MenuItemEntity menuItem(long id, long placeId) {
+        var item =
+                new MenuItemEntity(placeId, "Шаурма", "Описание", new BigDecimal("250.00"), MenuCategory.SHAWARMA, 4);
+        ReflectionTestUtils.setField(item, "id", id);
+        return item;
+    }
 
-	public static ModifierEntity modifier(long id, long itemId) {
-		var modifier = new ModifierEntity(itemId, "Соус", new BigDecimal("0.10"), ModifierType.ADDON, true);
-		ReflectionTestUtils.setField(modifier, "id", id);
-		return modifier;
-	}
+    public static ModifierEntity modifier(long id, long itemId) {
+        var modifier = new ModifierEntity(itemId, "Соус", new BigDecimal("0.10"), ModifierType.ADDON, true);
+        ReflectionTestUtils.setField(modifier, "id", id);
+        return modifier;
+    }
 
-	public static OrderRow order(long id, long placeId, OrderStatus status) {
-		return order(id, placeId, status, null, null);
-	}
+    public static OrderRow order(long id, long placeId, OrderStatus status) {
+        return order(id, placeId, status, null, null);
+    }
 
-	public static OrderRow order(long id, long placeId, OrderStatus status, CancellationReason reason, String comment) {
-		return new OrderRow(id, placeId, NOW.minusSeconds(60), status == OrderStatus.COOKING ? NOW : null,
-				status == OrderStatus.READY ? NOW : null, status == OrderStatus.COMPLETED ? NOW : null,
-				status == OrderStatus.CANCELLED ? NOW : null, reason, comment, status, OrderType.PICKUP,
-				"Имя из заказа", new BigDecimal("500.20"));
-	}
+    public static OrderRow order(long id, long placeId, OrderStatus status, CancellationReason reason, String comment) {
+        return new OrderRow(
+                id,
+                placeId,
+                NOW.minusSeconds(60),
+                status == OrderStatus.COOKING ? NOW : null,
+                status == OrderStatus.READY ? NOW : null,
+                status == OrderStatus.COMPLETED ? NOW : null,
+                status == OrderStatus.CANCELLED ? NOW : null,
+                reason,
+                comment,
+                status,
+                OrderType.PICKUP,
+                "Имя из заказа",
+                new BigDecimal("500.20"));
+    }
 
-	public static OrderItemRow orderItem(long orderId) {
-		return new OrderItemRow(orderId,
-				new OrderItemSnapshot(null, "Снимок заказа " + orderId, new BigDecimal("250.00"), 2,
-						new BigDecimal("500.20"),
-						List.of(new ModifierSnapshot(ModifierType.ADDON, "Соус", new BigDecimal("0.10")))));
-	}
+    public static OrderItemRow orderItem(long orderId) {
+        return new OrderItemRow(
+                orderId,
+                new OrderItemSnapshot(
+                        null,
+                        "Снимок заказа " + orderId,
+                        new BigDecimal("250.00"),
+                        2,
+                        new BigDecimal("500.20"),
+                        List.of(new ModifierSnapshot(ModifierType.ADDON, "Соус", new BigDecimal("0.10")))));
+    }
 }

@@ -1,5 +1,12 @@
 package shawarma.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.sql.Connection;
@@ -59,381 +66,499 @@ import shawarma.shared.place.PlaceStatus;
 import shawarma.support.MutableClock;
 import shawarma.support.PostgresTestConfiguration;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import({PostgresTestConfiguration.class, KitchenOrderStatusIntegrationTest.TestConfig.class})
 class KitchenOrderStatusIntegrationTest {
 
-	private static final Instant NOW = Instant.parse("2026-11-08T12:00:00Z");
-	private static final Instant CREATED = NOW.minusSeconds(3600);
-	@Autowired private MockMvc mvc;
-	@Autowired private JdbcTemplate jdbc;
-	@Autowired private DataSource dataSource;
-	@Autowired private JwtTokenIssuer tokens;
-	@Autowired private MutableClock clock;
-	@Autowired private KitchenOrderStatusService service;
-	@Autowired private KitchenOrderRepository orders;
-	@Autowired private EntityManager entityManager;
-	@Autowired private EntityManagerFactory entityManagerFactory;
-	@Autowired private PlatformTransactionManager transactionManager;
-	private final List<Long> createdOrders = new ArrayList<>();
-	private final List<Long> createdPlaces = new ArrayList<>();
-	private long own;
-	private long foreign;
-	private long user;
+    private static final Instant NOW = Instant.parse("2026-11-08T12:00:00Z");
+    private static final Instant CREATED = NOW.minusSeconds(3600);
 
-	@BeforeEach
-	void fixtures() {
-		clock.set(NOW);
-		own = insertPlace();
-		foreign = insertPlace();
-		user = jdbc.queryForObject("SELECT id FROM users WHERE phone = '+79000000001'", Long.class);
-	}
+    @Autowired
+    private MockMvc mvc;
 
-	@AfterEach
-	void cleanup() {
-		SecurityContextHolder.clearContext();
-		for (long id : createdOrders) {
-			jdbc.update("DELETE FROM orders WHERE id = ?", id);
-		}
-		for (long id : createdPlaces) {
-			jdbc.update("DELETE FROM places WHERE id = ?", id);
-		}
-	}
+    @Autowired
+    private JdbcTemplate jdbc;
 
-	@Test
-	void fullChainPersistsServerTimesAndReturnsUnchangedOrderSnapshot() throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		String itemsBefore = itemsSnapshot(id);
-		Instant cooking = NOW.plusNanos(123456000);
-		clock.set(NOW.plusNanos(123456789));
-		update(id, "{\"status\":\"COOKING\"}").andExpect(status().isOk())
-				.andExpect(content().json(expectedOrder(id, OrderStatus.COOKING, cooking, null, null), JsonCompareMode.STRICT));
-		assertThat(time(id, "cooking_started_at")).isEqualTo(cooking);
+    @Autowired
+    private DataSource dataSource;
 
-		Instant ready = NOW.plusSeconds(300).plusNanos(654321000);
-		clock.set(ready.plusNanos(789));
-		update(id, "{\"status\":\"READY\"}").andExpect(status().isOk())
-				.andExpect(content().json(expectedOrder(id, OrderStatus.READY, cooking, ready, null), JsonCompareMode.STRICT));
-		assertThat(time(id, "ready_at")).isEqualTo(ready);
+    @Autowired
+    private JwtTokenIssuer tokens;
 
-		Instant completed = NOW.plusSeconds(600);
-		clock.set(completed);
-		update(id, "{\"status\":\"COMPLETED\"}").andExpect(status().isOk())
-				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-				.andExpect(content().json(expectedOrder(id, OrderStatus.COMPLETED, cooking, ready, completed), JsonCompareMode.STRICT));
-		assertThat(time(id, "cooking_started_at")).isEqualTo(cooking);
-		assertThat(time(id, "ready_at")).isEqualTo(ready);
-		assertThat(time(id, "completed_at")).isEqualTo(completed);
-		assertThat(time(id, "created_at")).isEqualTo(CREATED);
-		assertThat(itemsSnapshot(id)).isEqualTo(itemsBefore);
-	}
+    @Autowired
+    private MutableClock clock;
 
-	@ParameterizedTest
-	@CsvSource({"ACCEPTED,OUT_OF_STOCK", "COOKING,OUT_OF_STOCK", "READY,OUT_OF_STOCK",
-			"ACCEPTED,KITCHEN_OVERLOADED", "COOKING,KITCHEN_OVERLOADED", "READY,KITCHEN_OVERLOADED",
-			"ACCEPTED,TECHNICAL_FAILURE", "COOKING,TECHNICAL_FAILURE", "READY,TECHNICAL_FAILURE",
-			"ACCEPTED,CLIENT_CANCELLED"})
-	void cancellationPersistsReasonCommentAndOnlyCancellationTime(OrderStatus current, CancellationReason reason) throws Exception {
-		long id = insertOrder(own, current);
-		Instant cooking = time(id, "cooking_started_at");
-		Instant ready = time(id, "ready_at");
-		String itemsBefore = itemsSnapshot(id);
-		update(id, "{\"cancellation_comment\":\"Закончился лаваш\",\"cancellation_reason\":\""
-				+ reason + "\",\"status\":\"CANCELLED\"}")
-				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
-				.andExpect(jsonPath("$.cancellation_reason").value(reason.name()))
-				.andExpect(jsonPath("$.cancellation_comment").value("Закончился лаваш"))
-				.andExpect(jsonPath("$.cancelled_at").value(NOW.toString()));
-		assertThat(time(id, "cancelled_at")).isEqualTo(NOW);
-		assertThat(time(id, "cooking_started_at")).isEqualTo(cooking);
-		assertThat(time(id, "ready_at")).isEqualTo(ready);
-		assertThat(time(id, "completed_at")).isNull();
-		assertThat(jdbc.queryForObject("SELECT cancellation_reason FROM orders WHERE id = ?", String.class, id)).isEqualTo(reason.name());
-		assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id)).isEqualTo("Закончился лаваш");
-		assertThat(itemsSnapshot(id)).isEqualTo(itemsBefore);
-	}
+    @Autowired
+    private KitchenOrderStatusService service;
 
-	@ParameterizedTest
-	@CsvSource({"ACCEPTED,CLIENT_NO_SHOW", "COOKING,CLIENT_NO_SHOW", "COOKING,CLIENT_CANCELLED", "READY,CLIENT_CANCELLED"})
-	void knownReasonForWrongStageReturnsConflictWithoutChanges(OrderStatus current, CancellationReason reason) throws Exception {
-		long id = insertOrder(own, current);
-		String before = orderSnapshot(id);
-		update(id, cancellation(reason)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CANCELLATION_NOT_ALLOWED"));
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-	}
+    @Autowired
+    private KitchenOrderRepository orders;
 
-	@Test
-	void noShowRequiresReadyTimestampAndExactThirtyMinutes() throws Exception {
-		long id = insertOrder(own, OrderStatus.READY);
-		jdbc.update("UPDATE orders SET ready_at = NULL WHERE id = ?", id);
-		String before = orderSnapshot(id);
-		update(id, cancellation(CancellationReason.CLIENT_NO_SHOW)).andExpect(status().isConflict());
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-		jdbc.update("UPDATE orders SET ready_at = ? WHERE id = ?", Timestamp.from(NOW), id);
-		clock.set(NOW.plusSeconds(1800).minusNanos(1000));
-		before = orderSnapshot(id);
-		update(id, cancellation(CancellationReason.CLIENT_NO_SHOW)).andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("CANCELLATION_NOT_ALLOWED"));
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-		clock.set(NOW.plusSeconds(1800));
-		update(id, cancellation(CancellationReason.CLIENT_NO_SHOW)).andExpect(status().isOk())
-				.andExpect(jsonPath("$.cancellation_comment").value((Object) null));
-		assertThat(time(id, "cancelled_at")).isEqualTo(NOW.plusSeconds(1800));
-	}
+    @Autowired
+    private EntityManager entityManager;
 
-	@ParameterizedTest
-	@CsvSource({"ACCEPTED,READY", "ACCEPTED,COMPLETED", "COOKING,COMPLETED", "READY,COOKING",
-			"COOKING,COOKING", "COMPLETED,COMPLETED", "CANCELLED,COOKING", "CREATED,COOKING"})
-	void forbiddenTransitionReturnsConflictWithoutChanges(OrderStatus current, OrderStatus target) throws Exception {
-		long id = insertOrder(own, current);
-		String before = orderSnapshot(id);
-		update(id, "{\"status\":\"" + target + "\"}").andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("ORDER_STATUS_TRANSITION_NOT_ALLOWED"));
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-	}
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
-	@ParameterizedTest
-	@ValueSource(strings = {"", "{", "[]", "null", "{}", "{\"status\":null}", "{\"status\":\"UNKNOWN\"}",
-			"{\"status\":\"ACCEPTED\"}", "{\"status\":\"CREATED\"}", "{\"status\":2}", "{\"status\":true}",
-			"{\"status\":\"CANCELLED\"}", "{\"status\":\"CANCELLED\",\"cancellation_reason\":null}",
-			"{\"status\":\"CANCELLED\",\"cancellation_reason\":\"UNKNOWN\"}",
-			"{\"status\":\"CANCELLED\",\"cancellation_reason\":0}",
-			"{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":5}",
-			"{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":{}}",
-			"{\"status\":\"COOKING\",\"cancellation_reason\":null}",
-			"{\"cancellation_comment\":null,\"status\":\"COOKING\"}",
-			"{\"status\":\"COOKING\",\"cancellation_comment\":null}",
-			"{\"status\":\"COOKING\",\"cancellation_reason\":\"OUT_OF_STOCK\"}"})
-	void invalidBodyReturnsValidationErrorWithoutChanges(String body) throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		String before = orderSnapshot(id);
-		update(id, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-	}
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
-	@Test
-	void clientCannotChooseTransitionTime() throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		update(id, "{\"status\":\"COOKING\",\"cooking_started_at\":\"2000-01-01T00:00:00Z\"}").andExpect(status().isOk());
-		assertThat(time(id, "cooking_started_at")).isEqualTo(NOW);
-	}
+    private final List<Long> createdOrders = new ArrayList<>();
+    private final List<Long> createdPlaces = new ArrayList<>();
+    private long own;
+    private long foreign;
+    private long user;
 
-	@Test
-	void statusResponseUsesNoHibernateStatements() throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-		statistics.setStatisticsEnabled(true);
-		statistics.clear();
-		try {
-			update(id, "{\"status\":\"COOKING\"}").andExpect(status().isOk())
-					.andExpect(content().json(expectedOrder(id, OrderStatus.COOKING, NOW, null, null), JsonCompareMode.STRICT));
-			assertThat(statistics.getPrepareStatementCount()).isZero();
-		} finally {
-			statistics.setStatisticsEnabled(false);
-			statistics.clear();
-		}
-	}
+    @BeforeEach
+    void fixtures() {
+        clock.set(NOW);
+        own = insertPlace();
+        foreign = insertPlace();
+        user = jdbc.queryForObject("SELECT id FROM users WHERE phone = '+79000000001'", Long.class);
+    }
 
-	@ParameterizedTest
-	@CsvSource({"a,500,true", "a,501,false", "😀,500,true", "😀,501,false"})
-	void cancellationCommentLimitCountsUnicodeCodePoints(String character, int length, boolean allowed) throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		String before = orderSnapshot(id);
-		String comment = character.repeat(length);
-		String body = "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":\"" + comment + "\"}";
-		if (allowed) {
-			update(id, body).andExpect(status().isOk()).andExpect(jsonPath("$.cancellation_comment").value(comment));
-			assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id)).isEqualTo(comment);
-		} else {
-			update(id, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-			assertThat(orderSnapshot(id)).isEqualTo(before);
-		}
-	}
+    @AfterEach
+    void cleanup() {
+        SecurityContextHolder.clearContext();
+        for (long id : createdOrders) {
+            jdbc.update("DELETE FROM orders WHERE id = ?", id);
+        }
+        for (long id : createdPlaces) {
+            jdbc.update("DELETE FROM places WHERE id = ?", id);
+        }
+    }
 
-	@ParameterizedTest
-	@NullSource
-	@ValueSource(strings = {"", "  "})
-	void optionalCancellationCommentIsSavedWithoutTrimming(String comment) throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		String value = comment == null ? "null" : "\"" + comment + "\"";
-		update(id, "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":" + value + "}")
-				.andExpect(status().isOk()).andExpect(jsonPath("$.cancellation_comment").value(comment));
-		assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id)).isEqualTo(comment);
-	}
+    @Test
+    void fullChainPersistsServerTimesAndReturnsUnchangedOrderSnapshot() throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        String itemsBefore = itemsSnapshot(id);
+        Instant cooking = NOW.plusNanos(123456000);
+        clock.set(NOW.plusNanos(123456789));
+        update(id, "{\"status\":\"COOKING\"}")
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .json(expectedOrder(id, OrderStatus.COOKING, cooking, null, null), JsonCompareMode.STRICT));
+        assertThat(time(id, "cooking_started_at")).isEqualTo(cooking);
 
-	@ParameterizedTest
-	@EnumSource(EmployeeRole.class)
-	void cookAndManagerCanOperateOnlyTheirPlace(EmployeeRole role) throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		long other = insertOrder(foreign, OrderStatus.ACCEPTED);
-		String foreignBefore = orderSnapshot(other);
-		mvc.perform(employeeRequest(id, "{\"status\":\"COOKING\"}", role)).andExpect(status().isOk());
-		mvc.perform(employeeRequest(other, "{\"status\":\"COOKING\"}", role)).andExpect(status().isForbidden())
-				.andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-		mvc.perform(employeeRequest(Long.MAX_VALUE, "{\"status\":\"COOKING\"}", role)).andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
-		assertThat(orderSnapshot(other)).isEqualTo(foreignBefore);
-	}
+        Instant ready = NOW.plusSeconds(300).plusNanos(654321000);
+        clock.set(ready.plusNanos(789));
+        update(id, "{\"status\":\"READY\"}")
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .json(expectedOrder(id, OrderStatus.READY, cooking, ready, null), JsonCompareMode.STRICT));
+        assertThat(time(id, "ready_at")).isEqualTo(ready);
 
-	@Test
-	void endpointRequiresEmployeeJwtAndServiceAlsoChecksAccess() throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		String before = orderSnapshot(id);
-		mvc.perform(request(id, "{\"status\":\"COOKING\"}")).andExpect(status().isUnauthorized());
-		mvc.perform(request(id, "{\"status\":\"COOKING\"}").header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
-				.andExpect(status().isUnauthorized());
-		String customer = tokens.issue("customer", Map.of("role", "ROLE_CUSTOMER", "user_id", user, "name", "Клиент"));
-		mvc.perform(request(id, "{\"status\":\"COOKING\"}").header(HttpHeaders.AUTHORIZATION, "Bearer " + customer))
-				.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-		assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.COOKING, null, null))
-				.isInstanceOf(AuthenticationCredentialsNotFoundException.class);
-		authenticate(EmployeeRole.COOK, foreign);
-		assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.COOKING, null, null)).isInstanceOf(AccessDeniedException.class);
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-	}
+        Instant completed = NOW.plusSeconds(600);
+        clock.set(completed);
+        update(id, "{\"status\":\"COMPLETED\"}")
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content()
+                        .json(
+                                expectedOrder(id, OrderStatus.COMPLETED, cooking, ready, completed),
+                                JsonCompareMode.STRICT));
+        assertThat(time(id, "cooking_started_at")).isEqualTo(cooking);
+        assertThat(time(id, "ready_at")).isEqualTo(ready);
+        assertThat(time(id, "completed_at")).isEqualTo(completed);
+        assertThat(time(id, "created_at")).isEqualTo(CREATED);
+        assertThat(itemsSnapshot(id)).isEqualTo(itemsBefore);
+    }
 
-	@Test
-	void rollbackDoesNotLeaveStatusOrTimestampChanges() {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		String before = orderSnapshot(id);
-		authenticate(EmployeeRole.COOK, own);
-		new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-			assertThat(service.updateStatus(id, OrderStatus.COOKING, null, null).status()).isEqualTo(OrderStatus.COOKING);
-			assertThat(time(id, "cooking_started_at")).isEqualTo(NOW);
-			transaction.setRollbackOnly();
-		});
-		assertThat(orderSnapshot(id)).isEqualTo(before);
-	}
+    @ParameterizedTest
+    @CsvSource({
+        "ACCEPTED,OUT_OF_STOCK",
+        "COOKING,OUT_OF_STOCK",
+        "READY,OUT_OF_STOCK",
+        "ACCEPTED,KITCHEN_OVERLOADED",
+        "COOKING,KITCHEN_OVERLOADED",
+        "READY,KITCHEN_OVERLOADED",
+        "ACCEPTED,TECHNICAL_FAILURE",
+        "COOKING,TECHNICAL_FAILURE",
+        "READY,TECHNICAL_FAILURE",
+        "ACCEPTED,CLIENT_CANCELLED"
+    })
+    void cancellationPersistsReasonCommentAndOnlyCancellationTime(OrderStatus current, CancellationReason reason)
+            throws Exception {
+        long id = insertOrder(own, current);
+        Instant cooking = time(id, "cooking_started_at");
+        Instant ready = time(id, "ready_at");
+        String itemsBefore = itemsSnapshot(id);
+        update(
+                        id,
+                        "{\"cancellation_comment\":\"Закончился лаваш\",\"cancellation_reason\":\"" + reason
+                                + "\",\"status\":\"CANCELLED\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancellation_reason").value(reason.name()))
+                .andExpect(jsonPath("$.cancellation_comment").value("Закончился лаваш"))
+                .andExpect(jsonPath("$.cancelled_at").value(NOW.toString()));
+        assertThat(time(id, "cancelled_at")).isEqualTo(NOW);
+        assertThat(time(id, "cooking_started_at")).isEqualTo(cooking);
+        assertThat(time(id, "ready_at")).isEqualTo(ready);
+        assertThat(time(id, "completed_at")).isNull();
+        assertThat(jdbc.queryForObject("SELECT cancellation_reason FROM orders WHERE id = ?", String.class, id))
+                .isEqualTo(reason.name());
+        assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id))
+                .isEqualTo("Закончился лаваш");
+        assertThat(itemsSnapshot(id)).isEqualTo(itemsBefore);
+    }
 
-	@Test
-	void repeatedReadSeesTransitionAndUnrelatedManagedEntityStillFlushes() {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		authenticate(EmployeeRole.COOK, own);
-		new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-			var previous = orders.findByIdAndPlaceId(id, own).orElseThrow();
-			var place = entityManager.find(PlaceEntity.class, own);
-			var result = service.updateStatus(id, OrderStatus.COOKING, null, null);
-			assertThat(result.status()).isEqualTo(OrderStatus.COOKING);
-			assertThat(previous.status()).isEqualTo(OrderStatus.ACCEPTED);
-			assertThat(orders.findByIdAndPlaceId(id, own)).hasValueSatisfying(order -> {
-				assertThat(order.status()).isEqualTo(OrderStatus.COOKING);
-				assertThat(order.cookingStartedAt()).isEqualTo(NOW);
-			});
-			assertThat(entityManager.contains(place)).isTrue();
-			place.applyState(new PlaceState(PlaceStatus.PAUSED, NOW.plusSeconds(60), NOW));
-		});
-		assertThat(jdbc.queryForObject("SELECT status FROM places WHERE id = ?", String.class, own)).isEqualTo("PAUSED");
-	}
+    @ParameterizedTest
+    @CsvSource({
+        "ACCEPTED,CLIENT_NO_SHOW",
+        "COOKING,CLIENT_NO_SHOW",
+        "COOKING,CLIENT_CANCELLED",
+        "READY,CLIENT_CANCELLED"
+    })
+    void knownReasonForWrongStageReturnsConflictWithoutChanges(OrderStatus current, CancellationReason reason)
+            throws Exception {
+        long id = insertOrder(own, current);
+        String before = orderSnapshot(id);
+        update(id, cancellation(reason))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANCELLATION_NOT_ALLOWED"));
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+    }
 
-	@Test
-	void validatesLockedDatabaseStateAfterAnEarlierReadInSameTransaction() {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		authenticate(EmployeeRole.COOK, own);
-		new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-			assertThat(orders.findByIdAndPlaceId(id, own)).hasValueSatisfying(order ->
-					assertThat(order.status()).isEqualTo(OrderStatus.ACCEPTED));
-			jdbc.update("UPDATE orders SET status = 'COOKING', cooking_started_at = ? WHERE id = ?", Timestamp.from(NOW), id);
-			assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.CANCELLED, CancellationReason.CLIENT_CANCELLED, null))
-					.isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode()).isEqualTo(ErrorCode.CANCELLATION_NOT_ALLOWED));
-			assertThat(time(id, "cancelled_at")).isNull();
-			transaction.setRollbackOnly();
-		});
-		assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, id)).isEqualTo("ACCEPTED");
-	}
+    @Test
+    void noShowRequiresReadyTimestampAndExactThirtyMinutes() throws Exception {
+        long id = insertOrder(own, OrderStatus.READY);
+        jdbc.update("UPDATE orders SET ready_at = NULL WHERE id = ?", id);
+        String before = orderSnapshot(id);
+        update(id, cancellation(CancellationReason.CLIENT_NO_SHOW)).andExpect(status().isConflict());
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+        jdbc.update("UPDATE orders SET ready_at = ? WHERE id = ?", Timestamp.from(NOW), id);
+        clock.set(NOW.plusSeconds(1800).minusNanos(1000));
+        before = orderSnapshot(id);
+        update(id, cancellation(CancellationReason.CLIENT_NO_SHOW))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANCELLATION_NOT_ALLOWED"));
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+        clock.set(NOW.plusSeconds(1800));
+        update(id, cancellation(CancellationReason.CLIENT_NO_SHOW))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellation_comment").value((Object) null));
+        assertThat(time(id, "cancelled_at")).isEqualTo(NOW.plusSeconds(1800));
+    }
 
-	@Test
-	void duplicateConcurrentTransitionHasOnlyOneSuccess() throws Exception {
-		long id = insertOrder(own, OrderStatus.ACCEPTED);
-		try (var executor = Executors.newFixedThreadPool(2); var connection = dataSource.getConnection()) {
-			lock(connection, id);
-			var firstRequest = employeeRequest(id, "{\"status\":\"COOKING\"}", EmployeeRole.COOK);
-			var secondRequest = employeeRequest(id, "{\"status\":\"COOKING\"}", EmployeeRole.MANAGER);
-			var first = executor.submit(() -> mvc.perform(firstRequest).andReturn().getResponse().getStatus());
-			var second = executor.submit(() -> mvc.perform(secondRequest).andReturn().getResponse().getStatus());
-			awaitBlocked(2);
-			connection.commit();
-			assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS))).containsExactlyInAnyOrder(200, 409);
-			assertThat(time(id, "cooking_started_at")).isEqualTo(NOW);
-		}
-	}
+    @ParameterizedTest
+    @CsvSource({
+        "ACCEPTED,READY",
+        "ACCEPTED,COMPLETED",
+        "COOKING,COMPLETED",
+        "READY,COOKING",
+        "COOKING,COOKING",
+        "COMPLETED,COMPLETED",
+        "CANCELLED,COOKING",
+        "CREATED,COOKING"
+    })
+    void forbiddenTransitionReturnsConflictWithoutChanges(OrderStatus current, OrderStatus target) throws Exception {
+        long id = insertOrder(own, current);
+        String before = orderSnapshot(id);
+        update(id, "{\"status\":\"" + target + "\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_STATUS_TRANSITION_NOT_ALLOWED"));
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+    }
 
-	@Test
-	void concurrentCompletionAndCancellationCannotBothSucceed() throws Exception {
-		long id = insertOrder(own, OrderStatus.READY);
-		try (var executor = Executors.newFixedThreadPool(2); var connection = dataSource.getConnection()) {
-			lock(connection, id);
-			var completeRequest = employeeRequest(id, "{\"status\":\"COMPLETED\"}", EmployeeRole.COOK);
-			var cancelRequest = employeeRequest(id, cancellation(CancellationReason.TECHNICAL_FAILURE), EmployeeRole.MANAGER);
-			var complete = executor.submit(() -> mvc.perform(completeRequest).andReturn().getResponse().getStatus());
-			var cancel = executor.submit(() -> mvc.perform(cancelRequest).andReturn().getResponse().getStatus());
-			awaitBlocked(2);
-			connection.commit();
-			assertThat(List.of(complete.get(10, TimeUnit.SECONDS), cancel.get(10, TimeUnit.SECONDS))).containsExactlyInAnyOrder(200, 409);
-			assertThat(List.of(time(id, "completed_at") == null, time(id, "cancelled_at") == null))
-					.containsExactlyInAnyOrder(true, false);
-		}
-	}
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "{",
+                "[]",
+                "null",
+                "{}",
+                "{\"status\":null}",
+                "{\"status\":\"UNKNOWN\"}",
+                "{\"status\":\"ACCEPTED\"}",
+                "{\"status\":\"CREATED\"}",
+                "{\"status\":2}",
+                "{\"status\":true}",
+                "{\"status\":\"CANCELLED\"}",
+                "{\"status\":\"CANCELLED\",\"cancellation_reason\":null}",
+                "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"UNKNOWN\"}",
+                "{\"status\":\"CANCELLED\",\"cancellation_reason\":0}",
+                "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":5}",
+                "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":{}}",
+                "{\"status\":\"COOKING\",\"cancellation_reason\":null}",
+                "{\"cancellation_comment\":null,\"status\":\"COOKING\"}",
+                "{\"status\":\"COOKING\",\"cancellation_comment\":null}",
+                "{\"status\":\"COOKING\",\"cancellation_reason\":\"OUT_OF_STOCK\"}"
+            })
+    void invalidBodyReturnsValidationErrorWithoutChanges(String body) throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        String before = orderSnapshot(id);
+        update(id, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+    }
 
-	@Test
-	void noShowUsesTimeAfterWaitingForOrderLock() throws Exception {
-		long id = insertOrder(own, OrderStatus.READY);
-		jdbc.update("UPDATE orders SET ready_at = ? WHERE id = ?", Timestamp.from(NOW), id);
-		clock.set(NOW.plusSeconds(1799));
-		try (var executor = Executors.newSingleThreadExecutor(); var connection = dataSource.getConnection()) {
-			lock(connection, id);
-			var request = employeeRequest(id, cancellation(CancellationReason.CLIENT_NO_SHOW), EmployeeRole.COOK);
-			var result = executor.submit(() -> mvc.perform(request).andReturn().getResponse().getStatus());
-			awaitBlocked(1);
-			clock.set(NOW.plusSeconds(1800));
-			connection.commit();
-			assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(200);
-			assertThat(time(id, "cancelled_at")).isEqualTo(NOW.plusSeconds(1800));
-		}
-	}
+    @Test
+    void clientCannotChooseTransitionTime() throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        update(id, "{\"status\":\"COOKING\",\"cooking_started_at\":\"2000-01-01T00:00:00Z\"}")
+                .andExpect(status().isOk());
+        assertThat(time(id, "cooking_started_at")).isEqualTo(NOW);
+    }
 
-	private long insertPlace() {
-		long id = jdbc.queryForObject("""
+    @Test
+    void statusResponseUsesNoHibernateStatements() throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            update(id, "{\"status\":\"COOKING\"}")
+                    .andExpect(status().isOk())
+                    .andExpect(content()
+                            .json(expectedOrder(id, OrderStatus.COOKING, NOW, null, null), JsonCompareMode.STRICT));
+            assertThat(statistics.getPrepareStatementCount()).isZero();
+        } finally {
+            statistics.setStatisticsEnabled(false);
+            statistics.clear();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"a,500,true", "a,501,false", "😀,500,true", "😀,501,false"})
+    void cancellationCommentLimitCountsUnicodeCodePoints(String character, int length, boolean allowed)
+            throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        String before = orderSnapshot(id);
+        String comment = character.repeat(length);
+        String body = "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":\""
+                + comment + "\"}";
+        if (allowed) {
+            update(id, body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.cancellation_comment").value(comment));
+            assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id))
+                    .isEqualTo(comment);
+        } else {
+            update(id, body)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            assertThat(orderSnapshot(id)).isEqualTo(before);
+        }
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "  "})
+    void optionalCancellationCommentIsSavedWithoutTrimming(String comment) throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        String value = comment == null ? "null" : "\"" + comment + "\"";
+        update(
+                        id,
+                        "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"OUT_OF_STOCK\",\"cancellation_comment\":"
+                                + value + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellation_comment").value(comment));
+        assertThat(jdbc.queryForObject("SELECT cancellation_comment FROM orders WHERE id = ?", String.class, id))
+                .isEqualTo(comment);
+    }
+
+    @ParameterizedTest
+    @EnumSource(EmployeeRole.class)
+    void cookAndManagerCanOperateOnlyTheirPlace(EmployeeRole role) throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        long other = insertOrder(foreign, OrderStatus.ACCEPTED);
+        String foreignBefore = orderSnapshot(other);
+        mvc.perform(employeeRequest(id, "{\"status\":\"COOKING\"}", role)).andExpect(status().isOk());
+        mvc.perform(employeeRequest(other, "{\"status\":\"COOKING\"}", role))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(employeeRequest(Long.MAX_VALUE, "{\"status\":\"COOKING\"}", role))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        assertThat(orderSnapshot(other)).isEqualTo(foreignBefore);
+    }
+
+    @Test
+    void endpointRequiresEmployeeJwtAndServiceAlsoChecksAccess() throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        String before = orderSnapshot(id);
+        mvc.perform(request(id, "{\"status\":\"COOKING\"}")).andExpect(status().isUnauthorized());
+        mvc.perform(request(id, "{\"status\":\"COOKING\"}").header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
+                .andExpect(status().isUnauthorized());
+        String customer = tokens.issue("customer", Map.of("role", "ROLE_CUSTOMER", "user_id", user, "name", "Клиент"));
+        mvc.perform(request(id, "{\"status\":\"COOKING\"}").header(HttpHeaders.AUTHORIZATION, "Bearer " + customer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.COOKING, null, null))
+                .isInstanceOf(AuthenticationCredentialsNotFoundException.class);
+        authenticate(EmployeeRole.COOK, foreign);
+        assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.COOKING, null, null))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+    }
+
+    @Test
+    void rollbackDoesNotLeaveStatusOrTimestampChanges() {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        String before = orderSnapshot(id);
+        authenticate(EmployeeRole.COOK, own);
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            assertThat(service.updateStatus(id, OrderStatus.COOKING, null, null).status())
+                    .isEqualTo(OrderStatus.COOKING);
+            assertThat(time(id, "cooking_started_at")).isEqualTo(NOW);
+            transaction.setRollbackOnly();
+        });
+        assertThat(orderSnapshot(id)).isEqualTo(before);
+    }
+
+    @Test
+    void repeatedReadSeesTransitionAndUnrelatedManagedEntityStillFlushes() {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        authenticate(EmployeeRole.COOK, own);
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            var previous = orders.findByIdAndPlaceId(id, own).orElseThrow();
+            var place = entityManager.find(PlaceEntity.class, own);
+            var result = service.updateStatus(id, OrderStatus.COOKING, null, null);
+            assertThat(result.status()).isEqualTo(OrderStatus.COOKING);
+            assertThat(previous.status()).isEqualTo(OrderStatus.ACCEPTED);
+            assertThat(orders.findByIdAndPlaceId(id, own)).hasValueSatisfying(order -> {
+                assertThat(order.status()).isEqualTo(OrderStatus.COOKING);
+                assertThat(order.cookingStartedAt()).isEqualTo(NOW);
+            });
+            assertThat(entityManager.contains(place)).isTrue();
+            place.applyState(new PlaceState(PlaceStatus.PAUSED, NOW.plusSeconds(60), NOW));
+        });
+        assertThat(jdbc.queryForObject("SELECT status FROM places WHERE id = ?", String.class, own))
+                .isEqualTo("PAUSED");
+    }
+
+    @Test
+    void validatesLockedDatabaseStateAfterAnEarlierReadInSameTransaction() {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        authenticate(EmployeeRole.COOK, own);
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            assertThat(orders.findByIdAndPlaceId(id, own))
+                    .hasValueSatisfying(order -> assertThat(order.status()).isEqualTo(OrderStatus.ACCEPTED));
+            jdbc.update(
+                    "UPDATE orders SET status = 'COOKING', cooking_started_at = ? WHERE id = ?",
+                    Timestamp.from(NOW),
+                    id);
+            assertThatThrownBy(() ->
+                            service.updateStatus(id, OrderStatus.CANCELLED, CancellationReason.CLIENT_CANCELLED, null))
+                    .isInstanceOfSatisfying(
+                            ApiException.class,
+                            error -> assertThat(error.getCode()).isEqualTo(ErrorCode.CANCELLATION_NOT_ALLOWED));
+            assertThat(time(id, "cancelled_at")).isNull();
+            transaction.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, id))
+                .isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void duplicateConcurrentTransitionHasOnlyOneSuccess() throws Exception {
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        try (var executor = Executors.newFixedThreadPool(2);
+                var connection = dataSource.getConnection()) {
+            lock(connection, id);
+            var firstRequest = employeeRequest(id, "{\"status\":\"COOKING\"}", EmployeeRole.COOK);
+            var secondRequest = employeeRequest(id, "{\"status\":\"COOKING\"}", EmployeeRole.MANAGER);
+            var first = executor.submit(
+                    () -> mvc.perform(firstRequest).andReturn().getResponse().getStatus());
+            var second = executor.submit(
+                    () -> mvc.perform(secondRequest).andReturn().getResponse().getStatus());
+            awaitBlocked(2);
+            connection.commit();
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+            assertThat(time(id, "cooking_started_at")).isEqualTo(NOW);
+        }
+    }
+
+    @Test
+    void concurrentCompletionAndCancellationCannotBothSucceed() throws Exception {
+        long id = insertOrder(own, OrderStatus.READY);
+        try (var executor = Executors.newFixedThreadPool(2);
+                var connection = dataSource.getConnection()) {
+            lock(connection, id);
+            var completeRequest = employeeRequest(id, "{\"status\":\"COMPLETED\"}", EmployeeRole.COOK);
+            var cancelRequest =
+                    employeeRequest(id, cancellation(CancellationReason.TECHNICAL_FAILURE), EmployeeRole.MANAGER);
+            var complete = executor.submit(
+                    () -> mvc.perform(completeRequest).andReturn().getResponse().getStatus());
+            var cancel = executor.submit(
+                    () -> mvc.perform(cancelRequest).andReturn().getResponse().getStatus());
+            awaitBlocked(2);
+            connection.commit();
+            assertThat(List.of(complete.get(10, TimeUnit.SECONDS), cancel.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+            assertThat(List.of(time(id, "completed_at") == null, time(id, "cancelled_at") == null))
+                    .containsExactlyInAnyOrder(true, false);
+        }
+    }
+
+    @Test
+    void noShowUsesTimeAfterWaitingForOrderLock() throws Exception {
+        long id = insertOrder(own, OrderStatus.READY);
+        jdbc.update("UPDATE orders SET ready_at = ? WHERE id = ?", Timestamp.from(NOW), id);
+        clock.set(NOW.plusSeconds(1799));
+        try (var executor = Executors.newSingleThreadExecutor();
+                var connection = dataSource.getConnection()) {
+            lock(connection, id);
+            var request = employeeRequest(id, cancellation(CancellationReason.CLIENT_NO_SHOW), EmployeeRole.COOK);
+            var result = executor.submit(
+                    () -> mvc.perform(request).andReturn().getResponse().getStatus());
+            awaitBlocked(1);
+            clock.set(NOW.plusSeconds(1800));
+            connection.commit();
+            assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(time(id, "cancelled_at")).isEqualTo(NOW.plusSeconds(1800));
+        }
+    }
+
+    private long insertPlace() {
+        long id = jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
 				VALUES ('Тест статуса заказа', 'Тестовый адрес', 'CLOSED', '10:00', '22:00', ?) RETURNING id
 				""", Long.class, Timestamp.from(CREATED));
-		createdPlaces.add(id);
-		return id;
-	}
+        createdPlaces.add(id);
+        return id;
+    }
 
-	private long insertOrder(long placeId, OrderStatus initial) {
-		boolean started = initial == OrderStatus.COOKING || initial == OrderStatus.READY
-				|| initial == OrderStatus.COMPLETED || initial == OrderStatus.CANCELLED;
-		boolean ready = initial == OrderStatus.READY || initial == OrderStatus.COMPLETED || initial == OrderStatus.CANCELLED;
-		long id = jdbc.queryForObject("""
+    private long insertOrder(long placeId, OrderStatus initial) {
+        boolean started = initial == OrderStatus.COOKING
+                || initial == OrderStatus.READY
+                || initial == OrderStatus.COMPLETED
+                || initial == OrderStatus.CANCELLED;
+        boolean ready =
+                initial == OrderStatus.READY || initial == OrderStatus.COMPLETED || initial == OrderStatus.CANCELLED;
+        long id = jdbc.queryForObject(
+                """
 				INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, order_type, created_at,
 				                    cooking_started_at, ready_at, completed_at, cancelled_at, cancellation_reason)
 				VALUES (?, 'Имя из заказа', ?, 500.20, ?, 'PICKUP', ?, ?, ?, ?, ?, ?) RETURNING id
-				""", Long.class, user, placeId, initial.name(), Timestamp.from(CREATED),
-				started ? Timestamp.from(NOW.minusSeconds(1200)) : null,
-				ready ? Timestamp.from(NOW.minusSeconds(600)) : null,
-				initial == OrderStatus.COMPLETED ? Timestamp.from(NOW.minusSeconds(60)) : null,
-				initial == OrderStatus.CANCELLED ? Timestamp.from(NOW.minusSeconds(60)) : null,
-				initial == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null);
-		createdOrders.add(id);
-		jdbc.update("""
+				""",
+                Long.class,
+                user,
+                placeId,
+                initial.name(),
+                Timestamp.from(CREATED),
+                started ? Timestamp.from(NOW.minusSeconds(1200)) : null,
+                ready ? Timestamp.from(NOW.minusSeconds(600)) : null,
+                initial == OrderStatus.COMPLETED ? Timestamp.from(NOW.minusSeconds(60)) : null,
+                initial == OrderStatus.CANCELLED ? Timestamp.from(NOW.minusSeconds(60)) : null,
+                initial == OrderStatus.CANCELLED ? "OUT_OF_STOCK" : null);
+        createdOrders.add(id);
+        jdbc.update("""
 				INSERT INTO order_items (order_id, menu_item_id, dish_name, base_price, quantity, subtotal, modifiers_snapshot)
 				VALUES (?, NULL, 'Снимок шаурмы', 250.00, 2, 500.20,
 				        '[{"type":"ADDON","name":"Соус","price":0.10},{"type":"EXCLUSION","name":"Без лука","price":0.00}]'::jsonb)
 				""", id);
-		return id;
-	}
+        return id;
+    }
 
-	private String expectedOrder(long id, OrderStatus status, Instant cooking, Instant ready, Instant completed) {
-		return """
+    private String expectedOrder(long id, OrderStatus status, Instant cooking, Instant ready, Instant completed) {
+        return """
 				{"order_id":%d,"place_id":%d,"created_at":"%s","cooking_started_at":%s,
 				 "ready_at":%s,"completed_at":%s,"cancelled_at":null,"cancellation_reason":null,"cancellation_comment":null,
 				 "status":"%s","order_type":"PICKUP","customer_name":"Имя из заказа","total_amount":500.20,
@@ -441,78 +566,94 @@ class KitchenOrderStatusIntegrationTest {
 				           "modifiers_snapshot":[{"type":"ADDON","name":"Соус","price":0.10},
 				                                 {"type":"EXCLUSION","name":"Без лука","price":0.00}]}]}
 				""".formatted(id, own, CREATED, jsonTime(cooking), jsonTime(ready), jsonTime(completed), status);
-	}
+    }
 
-	private String jsonTime(Instant time) {
-		return time == null ? "null" : "\"" + time + "\"";
-	}
+    private String jsonTime(Instant time) {
+        return time == null ? "null" : "\"" + time + "\"";
+    }
 
-	private Instant time(long orderId, String column) {
-		Timestamp value = jdbc.queryForObject("SELECT " + column + " FROM orders WHERE id = ?", Timestamp.class, orderId);
-		return value == null ? null : value.toInstant();
-	}
+    private Instant time(long orderId, String column) {
+        Timestamp value =
+                jdbc.queryForObject("SELECT " + column + " FROM orders WHERE id = ?", Timestamp.class, orderId);
+        return value == null ? null : value.toInstant();
+    }
 
-	private String orderSnapshot(long id) {
-		return jdbc.queryForObject("SELECT to_jsonb(o)::text FROM orders o WHERE id = ?", String.class, id);
-	}
+    private String orderSnapshot(long id) {
+        return jdbc.queryForObject("SELECT to_jsonb(o)::text FROM orders o WHERE id = ?", String.class, id);
+    }
 
-	private String itemsSnapshot(long id) {
-		return jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(i) ORDER BY id)::text FROM order_items i WHERE order_id = ?", String.class, id);
-	}
+    private String itemsSnapshot(long id) {
+        return jdbc.queryForObject(
+                "SELECT jsonb_agg(to_jsonb(i) ORDER BY id)::text FROM order_items i WHERE order_id = ?",
+                String.class,
+                id);
+    }
 
-	private String cancellation(CancellationReason reason) {
-		return "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"" + reason + "\"}";
-	}
+    private String cancellation(CancellationReason reason) {
+        return "{\"status\":\"CANCELLED\",\"cancellation_reason\":\"" + reason + "\"}";
+    }
 
-	private ResultActions update(long id, String body) throws Exception {
-		return mvc.perform(employeeRequest(id, body, EmployeeRole.COOK));
-	}
+    private ResultActions update(long id, String body) throws Exception {
+        return mvc.perform(employeeRequest(id, body, EmployeeRole.COOK));
+    }
 
-	private MockHttpServletRequestBuilder request(long id, String body) {
-		return patch("/api/v1/kitchen/orders/{id}/status", id).contentType(MediaType.APPLICATION_JSON).content(body);
-	}
+    private MockHttpServletRequestBuilder request(long id, String body) {
+        return patch("/api/v1/kitchen/orders/{id}/status", id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
 
-	private MockHttpServletRequestBuilder employeeRequest(long id, String body, EmployeeRole role) {
-		String token = tokens.issue("test-employee", Map.of("employee_id", 1L, "role", role.name(), "place_id", own, "full_name", "Сотрудник"));
-		return request(id, body).header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
-	}
+    private MockHttpServletRequestBuilder employeeRequest(long id, String body, EmployeeRole role) {
+        String token = tokens.issue(
+                "test-employee",
+                Map.of("employee_id", 1L, "role", role.name(), "place_id", own, "full_name", "Сотрудник"));
+        return request(id, body).header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+    }
 
-	private void authenticate(EmployeeRole role, long placeId) {
-		SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-				new EmployeePrincipal(1L, role, placeId, "Сотрудник"), null,
-				List.of(new SimpleGrantedAuthority("ROLE_" + role.name()))));
-	}
+    private void authenticate(EmployeeRole role, long placeId) {
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        new EmployeePrincipal(1L, role, placeId, "Сотрудник"),
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_" + role.name()))));
+    }
 
-	private void lock(Connection connection, long id) throws Exception {
-		connection.setAutoCommit(false);
-		try (var statement = connection.prepareStatement("SELECT id FROM orders WHERE id = ? FOR UPDATE")) {
-			statement.setLong(1, id);
-			try (var rows = statement.executeQuery()) {
-				assertThat(rows.next()).isTrue();
-			}
-		}
-	}
+    private void lock(Connection connection, long id) throws Exception {
+        connection.setAutoCommit(false);
+        try (var statement = connection.prepareStatement("SELECT id FROM orders WHERE id = ? FOR UPDATE")) {
+            statement.setLong(1, id);
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+            }
+        }
+    }
 
-	private void awaitBlocked(int count) throws Exception {
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-		while (System.nanoTime() < deadline) {
-			int blocked = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-					+ "AND wait_event_type = 'Lock' AND query ILIKE '%orders%' AND query ILIKE '%FOR UPDATE%'", Integer.class);
-			if (blocked >= count) {
-				return;
-			}
-			Thread.sleep(10);
-		}
-		throw new AssertionError("Операции не дождались блокировки заказа");
-	}
+    private void awaitBlocked(int count) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        while (System.nanoTime() < deadline) {
+            int blocked = jdbc.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                            + "AND wait_event_type = 'Lock' AND query ILIKE '%orders%' AND query ILIKE '%FOR UPDATE%'",
+                    Integer.class);
+            if (blocked >= count) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError("Операции не дождались блокировки заказа");
+    }
 
-	@TestConfiguration(proxyBeanMethods = false)
-	static class TestConfig {
-		@Bean
-		MutableClock mutableClock() { return new MutableClock(NOW); }
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestConfig {
+        @Bean
+        MutableClock mutableClock() {
+            return new MutableClock(NOW);
+        }
 
-		@Bean
-		@Primary
-		Clock testClock(MutableClock mutableClock) { return Clock.tick(mutableClock, Duration.ofNanos(1_000)); }
-	}
+        @Bean
+        @Primary
+        Clock testClock(MutableClock mutableClock) {
+            return Clock.tick(mutableClock, Duration.ofNanos(1_000));
+        }
+    }
 }

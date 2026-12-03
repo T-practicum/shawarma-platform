@@ -9,10 +9,18 @@ import shawarma.shared.menu.ModifierType;
 
 @Getter
 public class ModifierCreateRequest {
-	@NotNull @JsonSetter private String name;
-	@NotNull @JsonSetter private BigDecimal price;
-	@NotNull @JsonSetter private ModifierType type;
+    @NotNull
+    @JsonSetter
+    private String name;
 
-	@JsonSetter(value = "is_available", nulls = Nulls.FAIL)
-	private boolean available = true;
+    @NotNull
+    @JsonSetter
+    private BigDecimal price;
+
+    @NotNull
+    @JsonSetter
+    private ModifierType type;
+
+    @JsonSetter(value = "is_available", nulls = Nulls.FAIL)
+    private boolean available = true;
 }
