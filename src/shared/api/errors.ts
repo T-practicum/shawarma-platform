@@ -45,6 +45,7 @@ const codeMessages: Record<string, string> = {
   CANCELLATION_NOT_ALLOWED:
     'Эта причина отмены сейчас недоступна. Проверьте статус заказа и время готовности.',
   PLACE_PAUSE_NOT_ALLOWED: 'Сейчас нельзя приостановить приём заказов. Обновим состояние точки.',
+  PROMO_CODE_ALREADY_EXISTS: 'Такой промокод уже существует. Придумайте другой код.',
   PHOTO_TOO_LARGE:
     'Фотография слишком большая. Выберите JPEG или PNG до 8 МБ (не более 24 Мп и 12 000 px по длинной стороне).',
   PHOTO_UNSUPPORTED_FORMAT: 'Поддерживаются только изображения JPEG или PNG.',
@@ -55,7 +56,7 @@ const codeMessages: Record<string, string> = {
 
 export function errorMessage(
   error: unknown,
-  context?: 'order' | 'place' | 'employee' | 'password' | 'login' | 'menu' | 'photo',
+  context?: 'order' | 'place' | 'employee' | 'password' | 'login' | 'menu' | 'photo' | 'promo',
 ): string {
   if (!(error instanceof ApiError)) return 'Что-то пошло не так. Попробуйте обновить данные.'
   if (error.outcomeUnknown) {
@@ -67,6 +68,8 @@ export function errorMessage(
       return 'Не удалось подтвердить сохранение. Проверим актуальные данные сотрудника.'
     if (context === 'menu')
       return 'Не удалось подтвердить сохранение. Проверим актуальное меню точки.'
+    if (context === 'promo')
+      return 'Не удалось подтвердить действие с промокодом. Проверим актуальный список промокодов.'
     if (context === 'photo')
       return 'Не удалось подтвердить изменение фотографии. Обновим карточку для проверки.'
     if (context === 'order')
@@ -105,6 +108,7 @@ const documentedStatuses: Record<string, readonly number[]> = {
   ORDER_STATUS_TRANSITION_NOT_ALLOWED: [409],
   CANCELLATION_NOT_ALLOWED: [409],
   PLACE_PAUSE_NOT_ALLOWED: [409],
+  PROMO_CODE_ALREADY_EXISTS: [409],
   PHOTO_TOO_LARGE: [413],
   PHOTO_UNSUPPORTED_FORMAT: [415],
   PHOTO_STORAGE_UNAVAILABLE: [503],

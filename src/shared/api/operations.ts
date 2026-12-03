@@ -22,6 +22,9 @@ import {
   placeScheduleUpdateSchema,
   placePauseSchema,
   placeStatusResponseSchema,
+  placePromoCodesPageSchema,
+  promoCodeCreateSchema,
+  promoCodeCreatedSchema,
   kitchenOrderSchema,
   placeSchema,
   queueSchema,
@@ -45,6 +48,9 @@ import {
   type PlaceScheduleUpdate,
   type PlacePause,
   type PlaceStatusResponse,
+  type PlacePromoCodesPage,
+  type PromoCodeCreate,
+  type PromoCodeCreated,
   type UploadedPhoto,
 } from './models'
 
@@ -530,6 +536,72 @@ export async function removeMenuItemPhoto(
       apiClient.DELETE('/business/places/{placeId}/menu/{itemId}/photo', {
         ...context,
         params: { path: { placeId, itemId } },
+      }),
+    z.undefined(),
+    { mutation: true, manager: true, expectedStatus: 204, signal },
+  )
+}
+
+export async function getPlacePromoCodes(
+  placeId: number,
+  options: { limit?: number; cursor?: string } = {},
+  signal?: AbortSignal,
+): Promise<PlacePromoCodesPage> {
+  requirePlace(placeId)
+  if (
+    options.limit !== undefined &&
+    (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100)
+  ) {
+    throw new ApiError('Некорректный размер страницы промокодов.', { kind: 'validation' })
+  }
+  if (options.cursor !== undefined && !options.cursor.trim()) {
+    throw new ApiError('Некорректный курсор списка промокодов.', { kind: 'validation' })
+  }
+  const query: { limit?: number; cursor?: string } = {}
+  if (options.limit !== undefined) query.limit = options.limit
+  if (options.cursor !== undefined) query.cursor = options.cursor
+  return apiRequest<PlacePromoCodesPage>(
+    (context) =>
+      apiClient.GET('/business/places/{placeId}/promo-codes', {
+        ...context,
+        params: { path: { placeId }, query },
+      }),
+    placePromoCodesPageSchema,
+    { manager: true, signal },
+  )
+}
+
+export async function createPlacePromoCode(
+  placeId: number,
+  request: PromoCodeCreate,
+  signal?: AbortSignal,
+): Promise<PromoCodeCreated> {
+  requirePlace(placeId)
+  const body = requestBody<PromoCodeCreate>(promoCodeCreateSchema, request)
+  return apiRequest<PromoCodeCreated>(
+    (context) =>
+      apiClient.POST('/business/places/{placeId}/promo-codes', {
+        ...context,
+        params: { path: { placeId } },
+        body,
+      }),
+    promoCodeCreatedSchema.refine((created) => created.code === body.code),
+    { mutation: true, manager: true, expectedStatus: 201, signal },
+  )
+}
+
+export async function disablePlacePromoCode(
+  placeId: number,
+  promoId: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  requirePlace(placeId)
+  requireId(promoId)
+  await apiRequest<undefined>(
+    (context) =>
+      apiClient.DELETE('/business/places/{placeId}/promo-codes/{promoId}', {
+        ...context,
+        params: { path: { placeId, promoId } },
       }),
     z.undefined(),
     { mutation: true, manager: true, expectedStatus: 204, signal },

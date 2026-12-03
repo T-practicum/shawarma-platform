@@ -1068,6 +1068,54 @@ paths:
           $ref: '#/components/responses/PhotoNotFound'
 
   /business/places/{placeId}/promo-codes:
+    get:
+      tags: [PromoManagement]
+      summary: Список промокодов своей точки
+      operationId: listPlacePromoCodes
+      description: |
+        Доступно действующему менеджеру указанной точки. Список включает все коды точки,
+        в том числе отключённые, просроченные и исчерпанные. Глобальные коды в список не входят.
+        Порядок — `created_at DESC, id DESC`.
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+        - name: limit
+          in: query
+          description: Максимальное количество промокодов на странице.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница промокодов. На пустой странице `items` равен `[]`, на последней `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacePromoCodesResponse'
+        '400':
+          description: Некорректный формат `placeId`, недопустимый лимит или некорректный курсор (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT либо текущая учётная запись отсутствует или отключена (`AUTHENTICATION_FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет прав менеджера по JWT или текущей записи сотрудника либо точка не совпадает (`ACCESS_DENIED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
     post:
       tags: [PromoManagement]
       summary: Выпуск промокода для своей точки
@@ -1612,6 +1660,71 @@ components:
           type: integer
           minimum: 1
           maximum: 1600
+    PlacePromoCodesResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlacePromoCodeResponse'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы, если остались промокоды.
+    PlacePromoCodeResponse:
+      type: object
+      required: [promo_code_id, code, discount_type, discount_value, user_id, starts_at, expires_at,
+                 max_uses, used_count, created_at, disabled_at]
+      properties:
+        promo_code_id:
+          type: integer
+          format: int64
+        code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
+        discount_type:
+          type: string
+          enum: [FIXED, PERCENT]
+        discount_value:
+          type: number
+          minimum: 0.01
+          maximum: 99999999.99
+          multipleOf: 0.01
+          description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Идентификатор адресата. `null` означает, что код доступен всем клиентам.
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Начало действия включительно. `null` означает отсутствие нижней границы.
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Окончание действия исключительно. `null` означает отсутствие верхней границы.
+        max_uses:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Лимит использований. `null` означает отсутствие лимита.
+        used_count:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        disabled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Время отключения. Для кодов, которые не отключали, возвращается `null`.
     PlaceReviewsResponse:
       type: object
       required: [items, next_cursor]
@@ -2004,7 +2117,9 @@ components:
     # ---------- Меню ----------
     MenuItem:
       type: object
-      description: Блюдо с модификаторами. Доступность и архивация независимы.
+      description: |
+        Блюдо с модификаторами. Доступность и архивация независимы.
+        Для архивного блюда `photo` равно `null`. При восстановлении снова выдаётся привязанная обложка.
       required: [id, place_id, name, base_price, category, is_available, is_archived, cooking_time, modifiers, photo]
       properties:
         photo:

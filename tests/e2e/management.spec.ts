@@ -23,6 +23,7 @@ async function fixture(
   const place = { ...demoPlaces[0]! }
   const managed = () => ({
     place_id: place.id,
+    photo: place.photo,
     name: place.name,
     opening_time: place.opening_time,
     closing_time: place.closing_time,

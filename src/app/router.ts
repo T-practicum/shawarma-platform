@@ -3,7 +3,7 @@ import type { useSessionStore } from '../modules/auth/session'
 
 export function safeRedirect(value: unknown): string {
   if (typeof value !== 'string') return '/kitchen'
-  return /^\/(?:kitchen(?:\/orders\/[1-9]\d*)?|place|menu(?:\/(?:new|[1-9]\d*))?|employees(?:\/(?:new|[1-9]\d*))?)$/.test(
+  return /^\/(?:kitchen(?:\/orders\/[1-9]\d*)?|place|menu(?:\/(?:new|[1-9]\d*))?|promos(?:\/new)?|employees(?:\/(?:new|[1-9]\d*))?)$/.test(
     value,
   )
     ? value
@@ -39,6 +39,16 @@ export function createAppRouter(session: ReturnType<typeof useSessionStore>) {
       {
         path: '/menu/:itemId',
         component: () => import('../modules/menu/MenuItemFormPage.vue'),
+        meta: { manager: true },
+      },
+      {
+        path: '/promos',
+        component: () => import('../modules/promos/PromoListPage.vue'),
+        meta: { manager: true },
+      },
+      {
+        path: '/promos/new',
+        component: () => import('../modules/promos/PromoCreatePage.vue'),
         meta: { manager: true },
       },
       {

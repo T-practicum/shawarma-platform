@@ -1711,9 +1711,9 @@ a.order-title:hover {
     gap: 4px;
   }
   .navigation a {
-    padding: 4px 6px;
-    font-size: 12px;
-    line-height: 16px;
+    padding: 4px 2px;
+    font-size: 11px;
+    line-height: 15px;
   }
   .page-heading > .button {
     width: 100%;
