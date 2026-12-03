@@ -1,10 +1,17 @@
 import { http, HttpResponse } from 'msw'
 import type { components } from '../shared/api/generated/business'
-import { createDemoMenu, demoAccounts, demoPlaces } from './fixtures'
+import {
+  createDemoMenu,
+  createDemoPromoCodes,
+  demoAccounts,
+  demoPlaces,
+  type StoredPromoCode,
+} from './fixtures'
 
 type Employee = components['schemas']['EmployeeDTO']
 type MenuItem = components['schemas']['MenuItem']
 type MenuModifier = components['schemas']['MenuModifier']
+type PlacePromoCode = components['schemas']['PlacePromoCodeResponse']
 type Place = (typeof demoPlaces)[number]
 type StoredEmployee = Employee & { password: string }
 export type MockClaims = {
@@ -63,6 +70,8 @@ export function createManagementMock(deps: Dependencies) {
   let employees = makeEmployees()
   let places = structuredClone(demoPlaces)
   let menu = createDemoMenu()
+  let promoCodes = createDemoPromoCodes(now())
+  const reservedGlobalPromoCodes = new Set(['GLOBAL10'])
   const pausedOn = new Map<number, string>()
   const media = new Map<string, { bytes: Uint8Array; contentType: string; width: number; height: number }>()
   let photoSerial = 0
@@ -118,6 +127,25 @@ export function createManagementMock(deps: Dependencies) {
       },
     }
   }
+  const promoView = (promo: StoredPromoCode): PlacePromoCode => ({
+    promo_code_id: promo.promo_code_id,
+    code: promo.code,
+    discount_type: promo.discount_type,
+    discount_value: promo.discount_value,
+    user_id: promo.user_id,
+    starts_at: promo.starts_at,
+    expires_at: promo.expires_at,
+    max_uses: promo.max_uses,
+    used_count: promo.used_count,
+    created_at: promo.created_at,
+    disabled_at: promo.disabled_at,
+  })
+  const isIsoDateTime = (value: unknown): value is string =>
+    typeof value === 'string' &&
+    /(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  const hasTwoDecimals = (value: number) =>
+    Math.abs(value * 100 - Math.round(value * 100)) < 1e-8
   const invalid = (request: Request) =>
     error(request, 400, 'VALIDATION_ERROR', 'Проверьте данные запроса.')
   const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))
@@ -654,6 +682,159 @@ export function createManagementMock(deps: Dependencies) {
         },
       })
     }),
+    http.get('*/api/v1/business/places/:placeId/promo-codes', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId)
+      if (scope instanceof Response) return scope
+      const url = new URL(request.url)
+      const rawLimit = url.searchParams.get('limit')
+      const limit = rawLimit === null ? 20 : Number(rawLimit)
+      if (rawLimit !== null && (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 100)) {
+        return invalid(request)
+      }
+      const rawCursor = url.searchParams.get('cursor')
+      let cursorTime: number | null = null
+      let cursorId: number | null = null
+      if (rawCursor !== null) {
+        const slash = rawCursor.lastIndexOf('/')
+        if (slash <= 0 || slash === rawCursor.length - 1) return invalid(request)
+        const timeText = rawCursor.slice(0, slash)
+        const idText = rawCursor.slice(slash + 1)
+        const parsedTime = Date.parse(timeText)
+        const parsedId = Number(idText)
+        if (!Number.isFinite(parsedTime) || !/^\d+$/.test(idText) || parsedId < 1) {
+          return invalid(request)
+        }
+        cursorTime = parsedTime
+        cursorId = parsedId
+      }
+      const sorted = promoCodes
+        .filter((entry) => entry.place_id === scope.place.id)
+        .sort(
+          (a, b) =>
+            Date.parse(b.created_at) - Date.parse(a.created_at) ||
+            b.promo_code_id - a.promo_code_id,
+        )
+        .filter((entry) => {
+          if (cursorTime === null || cursorId === null) return true
+          const created = Date.parse(entry.created_at)
+          return created < cursorTime || (created === cursorTime && entry.promo_code_id < cursorId)
+        })
+      const items = sorted.slice(0, limit).map(promoView)
+      const last = sorted.length > limit ? items[items.length - 1] : undefined
+      return HttpResponse.json({
+        items,
+        next_cursor: last ? `${last.created_at}/${last.promo_code_id}` : null,
+      })
+    }),
+    http.post('*/api/v1/business/places/:placeId/promo-codes', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true)
+      if (scope instanceof Response) return scope
+      const body: unknown = await request.json().catch(() => null)
+      const allowedKeys = [
+        'code',
+        'discount_type',
+        'discount_value',
+        'user_id',
+        'starts_at',
+        'expires_at',
+        'max_uses',
+      ]
+      if (
+        !record(body) ||
+        Object.keys(body).some((key) => !allowedKeys.includes(key)) ||
+        typeof body.code !== 'string'
+      ) {
+        return invalid(request)
+      }
+      const normalizedCode = body.code.trim().toUpperCase()
+      if (!/^[A-Za-z0-9_-]{3,32}$/.test(normalizedCode)) return invalid(request)
+      if (!['FIXED', 'PERCENT'].includes(String(body.discount_type))) return invalid(request)
+      if (
+        typeof body.discount_value !== 'number' ||
+        !Number.isFinite(body.discount_value) ||
+        body.discount_value < 0.01 ||
+        body.discount_value > 99999999.99 ||
+        !hasTwoDecimals(body.discount_value) ||
+        (body.discount_type === 'PERCENT' && body.discount_value > 100)
+      ) {
+        return invalid(request)
+      }
+      if (
+        'user_id' in body &&
+        body.user_id !== null &&
+        (typeof body.user_id !== 'number' || !Number.isSafeInteger(body.user_id) || body.user_id < 1)
+      ) {
+        return invalid(request)
+      }
+      if (
+        'max_uses' in body &&
+        body.max_uses !== null &&
+        (typeof body.max_uses !== 'number' ||
+          !Number.isSafeInteger(body.max_uses) ||
+          body.max_uses < 1)
+      ) {
+        return invalid(request)
+      }
+      if ('starts_at' in body && body.starts_at !== null && !isIsoDateTime(body.starts_at)) {
+        return invalid(request)
+      }
+      if ('expires_at' in body && body.expires_at !== null && !isIsoDateTime(body.expires_at)) {
+        return invalid(request)
+      }
+      const startsAt =
+        typeof body.starts_at === 'string' ? new Date(body.starts_at).toISOString() : null
+      const expiresAt =
+        typeof body.expires_at === 'string' ? new Date(body.expires_at).toISOString() : null
+      if (startsAt && expiresAt && Date.parse(startsAt) >= Date.parse(expiresAt)) {
+        return invalid(request)
+      }
+      if (
+        reservedGlobalPromoCodes.has(normalizedCode) ||
+        promoCodes.some((entry) => entry.code === normalizedCode)
+      ) {
+        return error(request, 409, 'PROMO_CODE_ALREADY_EXISTS', 'Такой промокод уже существует.')
+      }
+      const nextId = promoCodes.length
+        ? Math.max(...promoCodes.map((entry) => entry.promo_code_id)) + 1
+        : 1
+      const created: StoredPromoCode = {
+        promo_code_id: nextId,
+        place_id: scope.place.id,
+        code: normalizedCode,
+        discount_type: body.discount_type as PlacePromoCode['discount_type'],
+        discount_value: body.discount_value,
+        user_id: typeof body.user_id === 'number' ? body.user_id : null,
+        starts_at: startsAt,
+        expires_at: expiresAt,
+        max_uses: typeof body.max_uses === 'number' ? body.max_uses : null,
+        used_count: 0,
+        created_at: new Date(now()).toISOString(),
+        disabled_at: null,
+      }
+      promoCodes.push(created)
+      return complete({ promo_code_id: created.promo_code_id, code: created.code }, 201)
+    }),
+    http.delete(
+      '*/api/v1/business/places/:placeId/promo-codes/:promoId',
+      async ({ request, params }) => {
+        const failure = await beforeResponse(request)
+        if (failure) return failure
+        const scope = guard(request, params.placeId, true)
+        if (scope instanceof Response) return scope
+        const promoId = Number(params.promoId)
+        if (!Number.isSafeInteger(promoId) || promoId < 1) return invalid(request)
+        const promo = promoCodes.find(
+          (entry) => entry.promo_code_id === promoId && entry.place_id === scope.place.id,
+        )
+        if (!promo) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Промокод не найден.')
+        if (promo.disabled_at === null) promo.disabled_at = new Date(now()).toISOString()
+        return new HttpResponse(null, { status: 204 })
+      },
+    ),
   ]
   return {
     handlers,
@@ -679,6 +860,7 @@ export function createManagementMock(deps: Dependencies) {
       employees = makeEmployees()
       places = structuredClone(demoPlaces)
       menu = createDemoMenu()
+      promoCodes = createDemoPromoCodes(now())
       pausedOn.clear()
       media.clear()
       photoSerial = 0

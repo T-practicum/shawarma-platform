@@ -125,13 +125,17 @@ async function fixture(
   return { getCreatePosts: () => createPosts }
 }
 
+async function login(page: Page, username = 'manager') {
+  await page.goto('/login')
+  await page.getByLabel('Логин', { exact: true }).fill(username)
+  await page.getByLabel('Пароль', { exact: true }).fill('demo1234')
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+}
+
 test('manager creates a new dish and adds addon and exclusion modifiers', async ({ page }) => {
   await fixture(page)
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/login')
-  await page.getByLabel('Логин').fill('manager')
-  await page.getByLabel('Пароль').fill('demo1234')
-  await page.getByRole('button', { name: 'Войти' }).click()
+  await login(page)
 
   await page.getByRole('link', { name: 'Меню', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Меню', exact: true })).toBeVisible()
@@ -152,7 +156,7 @@ test('manager creates a new dish and adds addon and exclusion modifiers', async 
   await page.getByLabel('Название модификатора').fill('Халапеньо')
   await page.locator('#modifier-price').fill('35')
   await page.getByRole('button', { name: 'Добавить модификатор' }).click()
-  await expect(page.getByText('Халапеньо')).toBeVisible()
+  await expect(page.getByText('Халапеньо', { exact: true })).toBeVisible()
 
   // Add exclusion (price locked to 0)
   await page.locator('.type-pill', { hasText: 'Исключение' }).click()
@@ -160,7 +164,7 @@ test('manager creates a new dish and adds addon and exclusion modifiers', async 
   await expect(page.locator('#modifier-price')).toHaveValue('0')
   await page.getByLabel('Название модификатора').fill('Без лука')
   await page.getByRole('button', { name: 'Добавить модификатор' }).click()
-  await expect(page.getByText('Без лука')).toBeVisible()
+  await expect(page.getByText('Без лука', { exact: true })).toBeVisible()
 
   // Check mobile layout overflow
   await page.setViewportSize({ width: 360, height: 740 })
@@ -171,10 +175,7 @@ test('manager creates a new dish and adds addon and exclusion modifiers', async 
 
 test('lost create response checks menu without duplicating POST', async ({ page }) => {
   const { getCreatePosts } = await fixture(page, { loseCreate: true })
-  await page.goto('/login')
-  await page.getByLabel('Логин').fill('manager')
-  await page.getByLabel('Пароль').fill('demo1234')
-  await page.getByRole('button', { name: 'Войти' }).click()
+  await login(page)
 
   await page.goto('/menu/new')
   await page.getByLabel('Название блюда').fill('Шаурма Неизвестная')
@@ -189,10 +190,7 @@ test('lost create response checks menu without duplicating POST', async ({ page 
 
 test('cook cannot see menu navigation or open /menu', async ({ page }) => {
   await fixture(page, { role: 'COOK' })
-  await page.goto('/login')
-  await page.getByLabel('Логин').fill('cook')
-  await page.getByLabel('Пароль').fill('demo1234')
-  await page.getByRole('button', { name: 'Войти' }).click()
+  await login(page, 'cook')
 
   await expect(page.getByRole('link', { name: 'Меню', exact: true })).toHaveCount(0)
   await page.goto('/menu/new')
