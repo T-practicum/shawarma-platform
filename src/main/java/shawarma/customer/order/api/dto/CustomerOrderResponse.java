@@ -17,6 +17,8 @@ import shawarma.shared.order.OrderType;
 public record CustomerOrderResponse(@JsonProperty("order_id") Long orderId, @JsonProperty("place_id") Long placeId,
 		OrderStatus status, @JsonProperty("order_type") OrderType orderType,
 		@JsonProperty("customer_name") String customerName, @JsonProperty("total_amount") BigDecimal totalAmount,
+		@JsonProperty("subtotal_amount") BigDecimal subtotalAmount,
+		@JsonProperty("discount_amount") BigDecimal discountAmount,
 		@JsonProperty("cancellation_reason") CancellationReason cancellationReason,
 		@JsonProperty("cancellation_comment") String cancellationComment,
 		@JsonProperty("created_at") Instant createdAt,
@@ -28,7 +30,8 @@ public record CustomerOrderResponse(@JsonProperty("order_id") Long orderId, @Jso
 
 	public static CustomerOrderResponse from(CustomerOrderView order) {
 		return new CustomerOrderResponse(order.orderId(), order.placeId(), order.status(), order.orderType(),
-				order.customerName(), order.totalAmount(), order.cancellationReason(), order.cancellationComment(),
+				order.customerName(), order.totalAmount(), order.totalAmount().add(order.discountAmount()),
+				order.discountAmount(), order.cancellationReason(), order.cancellationComment(),
 				order.createdAt(), order.cookingStartedAt(), order.readyAt(), order.completedAt(), order.cancelledAt(),
 				OrderReviewResponse.from(order.review()),
 				order.items().stream().map(ItemResponse::from).toList());

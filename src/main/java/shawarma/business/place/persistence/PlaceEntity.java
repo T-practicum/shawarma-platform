@@ -7,6 +7,9 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -14,6 +17,7 @@ import java.time.LocalTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import shawarma.business.media.persistence.MediaAssetEntity;
 import shawarma.business.place.domain.PlaceSchedule;
 import shawarma.business.place.domain.PlaceState;
 import shawarma.shared.place.PlaceStatus;
@@ -55,6 +59,10 @@ public class PlaceEntity {
 
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
+
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "photo_id", insertable = false, updatable = false)
+	private MediaAssetEntity photo;
 
 	public PlaceSchedule schedule() {
 		return new PlaceSchedule(openingTime, closingTime);

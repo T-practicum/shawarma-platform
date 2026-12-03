@@ -96,7 +96,8 @@ class PlaceScheduleOperationsIntegrationTest {
 				.andExpect(jsonPath("$.closing_time").value("22:00"))
 				.andReturn().getResponse();
 		var body = json.readTree(response.getContentAsString());
-		assertThat(body.size()).isEqualTo(6);
+		assertThat(body.size()).isEqualTo(7);
+		assertThat(body.get("photo").isNull()).isTrue();
 		assertThat(body.has("paused_until")).isTrue();
 		assertThat(body.get("paused_until").isNull()).isTrue();
 		assertPauseCleared("OPEN");

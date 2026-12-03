@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, MapPin, Clock, MessageSquareText, ShoppingBag, Plus, Check, LoaderCircle } from '@lucide/vue'
+import { ArrowLeft, MapPin, Clock, MessageSquareText, ShoppingBag, Plus, Check, LoaderCircle, Store } from '@lucide/vue'
 import { api, errorMessage } from '@/shared/api/client'
 import type { MenuItem } from '@/shared/api/schemas'
 import { cartKey } from '@/shared/api/cache'
@@ -12,6 +12,7 @@ import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import AppDialog from '@/shared/ui/AppDialog.vue'
 import { useSelectionActions } from '@/shared/ui/useSelectionActions'
+import CatalogPhoto from './CatalogPhoto.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import { useFavorites } from './favorites'
 const route = useRoute()
@@ -42,8 +43,6 @@ const unitCount = computed(() => cart.value?.items.reduce((sum,item) => sum + it
 const { commands, blocked, dialogOpen, saving, error, addedItemId, oldPlaceName, pending, requestAdd, replaceCart } = useSelectionActions()
 const money = (value: number) => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value)
 const cartLabel = computed(() => cart.value?.total_amount === null ? 'Проверить корзину' : `Корзина · ${unitCount.value} шт. · ${money(cart.value?.total_amount ?? 0)}`)
-const art = (value: string) => `/images/menu/${({ SHAWARMA: 'shawarma', DRINKS: 'drinks', SNACKS: 'snacks' } as Record<string,string>)[value] ?? 'fallback'}.svg`
-function imageError(event: Event) { const target = event.target as HTMLImageElement; if (!target.src.endsWith('/fallback.svg')) target.src = '/images/menu/fallback.svg' }
 async function refresh() { await Promise.all([placeQuery.refetch(), menuQuery.refetch()]) }
 function addItem(item: MenuItem) { if (placeId.value !== null) void requestAdd(placeId.value,item) }
 function selectCategory(value: string) { void router.replace({ query: { ...route.query, category: value === 'ALL' ? undefined : value } }) }
@@ -59,7 +58,10 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
     <template v-else-if="placeQuery.data.value">
       <div v-if="placeQuery.isError.value || menuQuery.isError.value" class="stale-notice" role="status"><span>Данные не обновились. Цены и наличие проверим при добавлении.</span><button class="text-link" @click="refresh">Обновить</button></div>
       <section class="surface place-intro">
-        <div class="place-intro__copy"><span class="eyebrow">Место получения</span><h1>{{ placeQuery.data.value.name }}</h1><div class="place-intro__meta"><span><MapPin :size="16" aria-hidden="true" />{{ placeQuery.data.value.address }}</span><span><Clock :size="16" aria-hidden="true" />{{ placeQuery.data.value.opening_time.slice(0,5) }}–{{ placeQuery.data.value.closing_time.slice(0,5) }}</span></div><StatusBadge :status="placeQuery.data.value.status" /></div>
+        <div class="place-intro__main">
+          <span v-if="placeQuery.data.value.photo" class="place-card__symbol"><CatalogPhoto :photo="placeQuery.data.value.photo" eager><Store :size="28" aria-hidden="true" /></CatalogPhoto></span>
+          <div class="place-intro__copy"><span class="eyebrow">Место получения</span><h1>{{ placeQuery.data.value.name }}</h1><div class="place-intro__meta"><span><MapPin :size="16" aria-hidden="true" />{{ placeQuery.data.value.address }}</span><span><Clock :size="16" aria-hidden="true" />{{ placeQuery.data.value.opening_time.slice(0,5) }}–{{ placeQuery.data.value.closing_time.slice(0,5) }}</span></div><StatusBadge :status="placeQuery.data.value.status" /></div>
+        </div>
         <div class="place-intro__actions row">
           <RouterLink :to="{ name: 'place-reviews', params: { placeId }, query: category === 'ALL' ? {} : { category } }" class="button button--secondary"><MessageSquareText :size="18" aria-hidden="true" />Отзывы</RouterLink>
           <RouterLink to="/" class="button button--secondary">Сменить точку</RouterLink>
@@ -76,7 +78,7 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
       <div v-else class="menu-layout">
         <div class="menu-grid">
           <article v-for="item in visibleItems" :key="item.id" class="surface menu-card" :class="{ 'menu-card--unavailable': !item.is_available }">
-            <RouterLink :to="itemPath(item.id)" class="menu-card__art" tabindex="-1" aria-hidden="true"><img :src="art(item.category)" alt="" width="152" height="132" loading="lazy" @error="imageError" /></RouterLink>
+            <RouterLink :to="itemPath(item.id)" class="menu-card__art" tabindex="-1" aria-hidden="true"><CatalogPhoto :photo="item.photo" :category="item.category" /></RouterLink>
             <div class="menu-card__body"><h3><RouterLink :to="itemPath(item.id)" class="menu-card__title">{{ item.name }}</RouterLink></h3><p v-if="item.description" class="menu-card__description">{{ item.description }}</p><p v-if="!item.is_available" class="menu-card__unavailable">Закончилось</p><div class="menu-card__footer"><span class="money menu-card__price">{{ money(item.base_price) }}</span><RouterLink v-if="item.modifiers?.length && item.is_available" :to="itemPath(item.id)" class="button button--secondary"><Plus :size="18" aria-hidden="true" />Добавить</RouterLink><button v-else class="button button--secondary" :disabled="!item.is_available || saving || commands.busy || blocked" :aria-label="`Добавить ${item.name}`" @click="addItem(item)"><LoaderCircle v-if="saving && pending?.item.id === item.id" class="spin" :size="18" aria-hidden="true" /><Check v-else-if="addedItemId === item.id" :size="18" aria-hidden="true" /><Plus v-else :size="18" aria-hidden="true" />{{ addedItemId === item.id ? 'Добавлено' : 'Добавить' }}</button></div></div>
           </article>
         </div>
@@ -90,5 +92,7 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
 </template>
 
 <style scoped>
+.place-intro__main { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
+.place-intro__copy { min-width: 0; overflow-wrap: anywhere; }
 .place-intro__actions { flex: none; flex-wrap: wrap; max-width: 100%; }
 </style>

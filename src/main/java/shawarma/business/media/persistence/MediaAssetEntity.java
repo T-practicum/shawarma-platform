@@ -1,0 +1,27 @@
+package shawarma.business.media.persistence;
+
+import java.util.UUID;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.Immutable;
+import shawarma.shared.media.PhotoView;
+
+@Entity
+@Table(name = "media_assets")
+@Immutable
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class MediaAssetEntity {
+
+    @Id
+    private UUID id;
+    private int width;
+    private int height;
+    private String status;
+
+    public PhotoView publishedPhoto() {
+        return "READY".equals(status) ? PhotoView.from(id, width, height) : null;
+    }
+}

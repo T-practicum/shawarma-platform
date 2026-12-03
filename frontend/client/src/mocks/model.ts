@@ -1,18 +1,18 @@
-import { dateSchema, idSchema, orderReviewRequestSchema, type Cart, type CompletedOrder, type MenuItem, type Order, type Place } from '@/shared/api/schemas'
+import { dateSchema, idSchema, orderReviewRequestSchema, promoPreviewRequestSchema, type Cart, type CompletedOrder, type MenuItem, type Order, type Place } from '@/shared/api/schemas'
 
 export const demoPhone = '+79000000001'
 export const demoPassword = 'shawarma-dev'
 export const places: Place[] = [
-  { id: 1, name: 'Шаурма у Вуза', address: 'Уфа, ул. Заки Валиди, 32', status: 'OPEN', opening_time: '09:00', closing_time: '23:00' },
-  { id: 2, name: 'Шаурма у Парка', address: 'Уфа, ул. Ленина, 45', status: 'OPEN', opening_time: '10:00', closing_time: '22:00' },
+  { id: 1, name: 'Шаурма у Вуза', address: 'Уфа, ул. Заки Валиди, 32', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null },
+  { id: 2, name: 'Шаурма у Парка', address: 'Уфа, ул. Ленина, 45', status: 'OPEN', opening_time: '10:00', closing_time: '22:00', photo: null },
 ]
 export const menu: MenuItem[] = [
-  { id: 12, name: 'Шаурма классическая', description: 'Куриное филе, свежие овощи и чесночный соус в тонком лаваше.', base_price: 270, category: 'SHAWARMA', is_available: true, modifiers: [{ id: 102, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }, { id: 103, name: 'Сыр', price: 40, type: 'ADDON', is_available: true }, { id: 104, name: 'Лук', price: 0, type: 'EXCLUSION', is_available: true }] },
-  { id: 13, name: 'Шаурма сырная', description: 'Нежная курица, два вида сыра, овощи и сливочный соус.', base_price: 320, category: 'SHAWARMA', is_available: true, modifiers: [{ id: 105, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }] },
-  { id: 14, name: 'Шаурма овощная', description: 'Овощи, хрустящий салат и фирменный соус.', base_price: 240, category: 'SHAWARMA', is_available: false, modifiers: [] },
-  { id: 15, name: 'Картофель фри', description: 'Золотистый картофель с хрустящей корочкой.', base_price: 150, category: 'SNACKS', is_available: true, modifiers: [{ id: 106, name: 'Сырный соус', price: 30, type: 'ADDON', is_available: true }] },
-  { id: 16, name: 'Чёрный чай', description: 'Горячий чай к вашему заказу.', base_price: 70, category: 'DRINKS', is_available: true, modifiers: [] },
-  { id: 17, name: 'Лимонад', description: 'Освежающий напиток с лимоном.', base_price: 120, category: 'DRINKS', is_available: true, modifiers: [] },
+  { id: 12, name: 'Шаурма классическая', description: 'Куриное филе, свежие овощи и чесночный соус в тонком лаваше.', base_price: 270, category: 'SHAWARMA', is_available: true, photo: null, modifiers: [{ id: 102, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }, { id: 103, name: 'Сыр', price: 40, type: 'ADDON', is_available: true }, { id: 104, name: 'Лук', price: 0, type: 'EXCLUSION', is_available: true }] },
+  { id: 13, name: 'Шаурма сырная', description: 'Нежная курица, два вида сыра, овощи и сливочный соус.', base_price: 320, category: 'SHAWARMA', is_available: true, photo: null, modifiers: [{ id: 105, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }] },
+  { id: 14, name: 'Шаурма овощная', description: 'Овощи, хрустящий салат и фирменный соус.', base_price: 240, category: 'SHAWARMA', is_available: false, photo: null, modifiers: [] },
+  { id: 15, name: 'Картофель фри', description: 'Золотистый картофель с хрустящей корочкой.', base_price: 150, category: 'SNACKS', is_available: true, photo: null, modifiers: [{ id: 106, name: 'Сырный соус', price: 30, type: 'ADDON', is_available: true }] },
+  { id: 16, name: 'Чёрный чай', description: 'Горячий чай к вашему заказу.', base_price: 70, category: 'DRINKS', is_available: true, photo: null, modifiers: [] },
+  { id: 17, name: 'Лимонад', description: 'Освежающий напиток с лимоном.', base_price: 120, category: 'DRINKS', is_available: true, photo: null, modifiers: [] },
 ]
 type Account = { user_id: number; name: string; phone: string }
 type State = { accounts: Account[]; carts: Record<number, Cart>; orders: Record<number, Order[]>; favorites: Record<number, number[]>; reviewIds: Record<number, number>; nextItem: number; nextOrder: number }
@@ -28,6 +28,7 @@ export class FixtureBackend {
   state: State = { accounts: [{ user_id: 7, name: 'Иван', phone: demoPhone }], carts: {}, orders: {}, favorites: {}, reviewIds: {}, nextItem: 21, nextOrder: 105 }
   menus = new Map<number, MenuItem[]>([[1, structuredClone(menu)], [2, structuredClone(menu).map(item => ({ ...item, id: item.id + 100, modifiers: item.modifiers.map(mod => ({ ...mod, id: mod.id + 100 })) }))]])
   places = structuredClone(places)
+  promoDiscounts = new Map([['SHAWARMA10', 10]])
   createCount = 0
   postCommitStatus: number | null = null
   postCommitMalformed = false
@@ -184,13 +185,26 @@ export class FixtureBackend {
       cart.updated_at = new Date().toISOString(); this.state.carts[userId] = cart.items.length ? cart : emptyCart(); this.save()
       return this.response(this.readCart(userId))
     }
-    if (pathname === '/orders' && method === 'POST') {
-      this.createCount++
+    const previewingPromo = pathname === '/cart/promo-code/preview'
+    if ((pathname === '/orders' || previewingPromo) && method === 'POST') {
+      if (!previewingPromo) this.createCount++
+      let discountPercent = 0
+      if (previewingPromo || body.promo_code != null) {
+        const parsed = promoPreviewRequestSchema.safeParse(body)
+        if (!parsed.success) return this.error('VALIDATION_ERROR', 400)
+        const percent = this.promoDiscounts.get(parsed.data.promo_code)
+        if (percent === undefined) return this.error('PROMO_CODE_NOT_APPLICABLE', 409)
+        discountPercent = percent
+      }
       const cart = this.readCart(userId), currentMenu = this.menus.get(cart.place_id || 0) || []
       if (!cart.items.length) return this.error('CART_EMPTY', 400)
       if (this.places.find(place => place.id === cart.place_id)?.status !== 'OPEN') return this.error('PLACE_NOT_ACCEPTING_ORDERS', 409)
       if (cart.total_amount === null) return this.error('ITEM_UNAVAILABLE', 409)
-      const order: Order = { order_id: this.state.nextOrder++, place_id: cart.place_id!, status: 'ACCEPTED', order_type: 'PICKUP', customer_name: this.state.accounts.find(account => account.user_id === userId)?.name || 'Иван', total_amount: cart.total_amount, created_at: new Date().toISOString(), review: null, items: cart.items.map(item => ({ dish_name: item.dish_name, base_price: currentMenu.find(dish => dish.id === item.menu_item_id)!.base_price, quantity: item.quantity, subtotal: item.subtotal!, modifiers_snapshot: (item.selected_modifiers || []).map(mod => ({ type: mod.type, name: mod.name, price: mod.price })) })) }
+      const subtotalCents = Math.round(cart.total_amount * 100)
+      const discountCents = Math.round(subtotalCents * discountPercent / 100)
+      const amounts = { subtotal_amount: cart.total_amount, discount_amount: discountCents / 100, total_amount: (subtotalCents - discountCents) / 100 }
+      if (previewingPromo) return this.response(amounts)
+      const order: Order = { order_id: this.state.nextOrder++, place_id: cart.place_id!, status: 'ACCEPTED', order_type: 'PICKUP', customer_name: this.state.accounts.find(account => account.user_id === userId)?.name || 'Иван', ...amounts, created_at: new Date().toISOString(), review: null, items: cart.items.map(item => ({ dish_name: item.dish_name, base_price: currentMenu.find(dish => dish.id === item.menu_item_id)!.base_price, quantity: item.quantity, subtotal: item.subtotal!, modifiers_snapshot: (item.selected_modifiers || []).map(mod => ({ type: mod.type, name: mod.name, price: mod.price })) })) }
       this.state.orders[userId] = [order, ...(this.state.orders[userId] || [])]; delete this.state.carts[userId]; this.save()
       if (this.postCommitStatus) return this.error(this.postCommitStatus === 404 ? 'RESOURCE_NOT_FOUND' : 'INTERNAL_ERROR', this.postCommitStatus)
       if (this.postCommitMalformed) return new Response('<html>Error</html>', { status: 201, headers: { 'content-type': 'text/html' } })

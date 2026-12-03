@@ -1,10 +1,12 @@
 package shawarma.customer.catalog.persistence;
 
 import java.util.List;
+import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import shawarma.shared.media.PhotoView;
 import shawarma.shared.menu.MenuCategory;
 import shawarma.shared.menu.ModifierType;
 
@@ -29,16 +31,12 @@ public class CatalogRepository {
 
     public List<CatalogMenuItem> findMenuItems(long placeId) {
         return jdbc.sql("""
-                SELECT id,
-                       name,
-                       description,
-                       base_price,
-                       category,
-                       is_available
-                FROM menu_items
-                WHERE place_id = :placeId
-                  AND is_archived = false
-                ORDER BY id
+                SELECT item.id, item.name, item.description, item.base_price, item.category, item.is_available,
+                       asset.id AS photo_id, asset.width, asset.height
+                FROM menu_items item
+                LEFT JOIN media_assets asset ON asset.id = item.photo_id AND asset.status = 'READY'
+                WHERE item.place_id = :placeId AND item.is_archived = false
+                ORDER BY item.id
                 """)
                 .param("placeId", placeId)
                 .query((result, rowNumber) -> new CatalogMenuItem(
@@ -47,7 +45,9 @@ public class CatalogRepository {
                         result.getString("description"),
                         result.getBigDecimal("base_price"),
                         MenuCategory.valueOf(result.getString("category")),
-                        result.getBoolean("is_available")))
+                        result.getBoolean("is_available"),
+                        PhotoView.from(result.getObject("photo_id", UUID.class),
+                                result.getInt("width"), result.getInt("height"))))
                 .list();
     }
 

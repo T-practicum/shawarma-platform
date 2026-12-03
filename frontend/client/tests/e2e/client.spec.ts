@@ -17,7 +17,7 @@ async function login(page: Page) {
 function completedOrder(orderId: number): Order {
   return {
     order_id: orderId, place_id: 1, status: 'COMPLETED', order_type: 'PICKUP', customer_name: 'Иван',
-    total_amount: 270, created_at: '2026-11-18T12:00:00Z', completed_at: '2026-11-18T12:20:00Z', review: null,
+    subtotal_amount: 270, discount_amount: 0, total_amount: 270, created_at: '2026-11-18T12:00:00Z', completed_at: '2026-11-18T12:20:00Z', review: null,
     items: [{ dish_name: 'Шаурма классическая', quantity: 1, base_price: 270, subtotal: 270 }],
   }
 }
@@ -32,6 +32,110 @@ async function addClassic(page: Page) {
   await page.goto('/cart')
   await expect(page.getByRole('button', { name: /Заказать ·/ })).toBeEnabled()
 }
+
+test('catalog loads published photos and falls back when a dish photo is unavailable', async ({ page }) => {
+  const backend = new FixtureBackend()
+  const published = '/api/v1/media/58c656af-778f-4c21-940b-fc5645f18e98'
+  const missing = '/api/v1/media/9a6f93a0-2ec9-4d95-96ff-0997407629f9'
+  backend.places[0]!.photo = { url: published, width: 152, height: 132 }
+  const dishes = backend.menus.get(1)!
+  dishes[0]!.photo = { url: published, width: 152, height: 132 }
+  dishes[1]!.photo = { url: missing, width: 152, height: 132 }
+  await installBackend(page, backend)
+  await page.route(`**${published}`, route => route.fulfill({ path: 'public/images/menu/shawarma.svg' }))
+  await page.route(`**${missing}`, route => route.fulfill({ status: 404 }))
+
+  await page.goto('/')
+  const placeImage = page.locator('.place-card img')
+  await expect(placeImage).toHaveAttribute('src', new RegExp(`${published}$`))
+  await expect.poll(() => placeImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await page.goto('/places/1')
+  await expect(page.locator('.place-intro img')).toHaveAttribute('src', new RegExp(`${published}$`))
+  const menuImages = page.locator('.menu-card__art img')
+  await expect(menuImages.first()).toHaveAttribute('src', new RegExp(`${published}$`))
+  await menuImages.nth(1).scrollIntoViewIfNeeded()
+  await expect(menuImages.nth(1)).toHaveAttribute('src', '/images/menu/shawarma.svg')
+  await page.goto('/places/1/items/12')
+  const dishImage = page.locator('.item-overview__art img')
+  await expect(dishImage).toHaveAttribute('alt', '')
+  await expect.poll(() => dishImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+})
+
+test('promo validation leaves the cart intact and a full discount reaches checkout', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.promoDiscounts.set('FREE100', 100)
+  await installBackend(page, backend)
+  await addClassic(page)
+  await page.setViewportSize({ width: 320, height: 800 })
+  const input = page.getByLabel('Промокод', { exact: true })
+  const apply = page.getByRole('button', { name: 'Применить', exact: true })
+  const orderButton = page.getByRole('button', { name: /Заказать ·/ })
+  await input.fill('Неверно')
+  await apply.click()
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
+  await input.fill('unknown')
+  await apply.click()
+  await expect(page.getByText('Промокод не подходит к этому заказу или больше не действует')).toBeVisible()
+  await expect(orderButton).toBeDisabled()
+
+  await input.fill('  free100  ')
+  await input.press('Enter')
+  await expect(input).toHaveValue('FREE100')
+  await expect(orderButton).toHaveText(/0\s*₽/)
+  await page.getByRole('button', { name: /Увеличить количество/ }).click()
+  await expect(page.getByText('Корзина обновилась. Примените промокод ещё раз')).toBeVisible()
+  await expect(orderButton).toBeDisabled()
+  await apply.click()
+  await expect(orderButton).toBeEnabled()
+  await expect(page.getByText('К оплате 0 ₽. Заказ выдадут без оплаты')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(backend.state.carts[7]?.items[0]?.quantity).toBe(2)
+  expect(backend.createCount).toBe(0)
+
+  await orderButton.click()
+  await expect(page).toHaveURL('/orders/105')
+  await expect(page.getByText('Самовывоз. Без оплаты.')).toBeVisible()
+  await expect(page.getByText('Скидка по промокоду')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Самовывоз. Без оплаты.')).toBeVisible()
+  expect(backend.state.orders[7]?.[0]).toMatchObject({ subtotal_amount: 540, discount_amount: 540, total_amount: 0 })
+  expect(backend.createCount).toBe(1)
+})
+
+test('changed promo price and final promo refusal require the customer to confirm again', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await addClassic(page)
+  const input = page.getByLabel('Промокод', { exact: true })
+  const apply = page.getByRole('button', { name: 'Применить', exact: true })
+  const orderButton = page.getByRole('button', { name: /Заказать ·/ })
+  await input.fill('SHAWARMA10')
+  await apply.click()
+  await expect(orderButton).toHaveText(/243\s*₽/)
+  backend.promoDiscounts.set('SHAWARMA10', 20)
+  await orderButton.click()
+  await expect(page.getByText('Сумма со скидкой изменилась. Примените промокод ещё раз')).toBeVisible()
+  await expect(orderButton).toBeDisabled()
+  expect(backend.createCount).toBe(0)
+  await apply.click()
+  await expect(orderButton).toHaveText(/216\s*₽/)
+
+  await page.route('**/api/v1/orders', async route => {
+    expect(route.request().postDataJSON()).toEqual({ promo_code: 'SHAWARMA10' })
+    backend.promoDiscounts.delete('SHAWARMA10')
+    await route.fallback()
+  }, { times: 1 })
+  await orderButton.click()
+  await expect(page.getByText('Промокод не подходит к этому заказу или больше не действует')).toBeVisible()
+  await expect(page.getByText('Проверяем, оформился ли заказ')).toHaveCount(0)
+  await expect(orderButton).toBeDisabled()
+  expect(backend.state.carts[7]?.items).toHaveLength(1)
+  await page.getByRole('button', { name: 'Убрать промокод' }).click()
+  await expect(orderButton).toHaveText(/270\s*₽/)
+  await orderButton.click()
+  await expect(page).toHaveURL('/orders/105')
+  expect(backend.state.orders[7]?.[0]?.total_amount).toBe(270)
+})
 
 test('guest selection survives login; explicit add creates one order; kitchen status is readable', async ({ page }) => {
   const backend = new FixtureBackend(); await installBackend(page, backend)

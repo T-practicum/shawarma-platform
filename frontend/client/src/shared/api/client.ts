@@ -4,7 +4,7 @@ import type { paths } from './generated/client'
 import { useSessionStore, type SessionContext } from '../../modules/auth/session'
 import { ApiError, documentedRefusal } from './errors'
 import { recordDiagnostic } from './diagnostics'
-import { cartSchema, completedOrdersSchema, errorResponseSchema, menuItemSchema, orderReviewSchema, orderSchema, placeReviewsSchema, placeSchema, registerResponseSchema, tokenResponseSchema, type AddCartItemRequest, type LoginRequest, type OrderReviewRequest, type RegisterRequest } from './schemas'
+import { cartSchema, completedOrdersSchema, errorResponseSchema, menuItemSchema, orderReviewSchema, orderSchema, placeReviewsSchema, placeSchema, promoPreviewResponseSchema, registerResponseSchema, tokenResponseSchema, type AddCartItemRequest, type CreateOrderRequest, type LoginRequest, type OrderReviewRequest, type PromoPreviewRequest, type RegisterRequest } from './schemas'
 export { ApiError, errorMessage } from './errors'
 
 const origin = typeof location === 'undefined' ? 'http://localhost' : location.origin
@@ -76,7 +76,11 @@ export const api = {
   updateCartItem: (itemId: number, quantity: number, signal?: AbortSignal) => request((ctx) => client.PATCH('/cart/items/{itemId}', { ...ctx, params: { path: { itemId } }, body: { quantity }, parseAs: 'text' }), cartSchema, { operation: 'updateCartItem', mutation: true, expected: [200], signal }),
   removeCartItem: (itemId: number, signal?: AbortSignal) => request((ctx) => client.DELETE('/cart/items/{itemId}', { ...ctx, params: { path: { itemId } }, parseAs: 'text' }), cartSchema, { operation: 'removeCartItem', mutation: true, expected: [200], signal }),
   clearCart: (signal?: AbortSignal) => request((ctx) => client.DELETE('/cart', { ...ctx, parseAs: 'text' }), null, { operation: 'clearCart', mutation: true, expected: [204], signal }),
-  createOrder: (signal?: AbortSignal) => request((ctx) => client.POST('/orders', { ...ctx, body: {}, parseAs: 'text' }), orderSchema, { operation: 'createOrder', mutation: true, expected: [201], signal }),
+  previewPromoCode: (body: PromoPreviewRequest, signal?: AbortSignal) => request(
+    (ctx) => client.POST('/cart/promo-code/preview', { ...ctx, body, parseAs: 'text' }), promoPreviewResponseSchema,
+    { operation: 'previewPromoCode', expected: [200], signal },
+  ),
+  createOrder: (body: CreateOrderRequest = {}, signal?: AbortSignal) => request((ctx) => client.POST('/orders', { ...ctx, body, parseAs: 'text' }), orderSchema, { operation: 'createOrder', mutation: true, expected: [201], signal }),
   getActiveOrders: (signal?: AbortSignal) => request((ctx) => client.GET('/orders/active', { ...ctx, parseAs: 'text' }), z.array(orderSchema), { operation: 'getActiveOrders', expected: [200], signal }),
   getCompletedOrders: (query: { limit?: number; cursor?: string } = {}, signal?: AbortSignal) => request(
     (ctx) => client.GET('/orders/completed', { ...ctx, params: { query }, parseAs: 'text' }), completedOrdersSchema,
@@ -89,4 +93,4 @@ export const api = {
     { operation: 'submitOrderReview', mutation: true, expected: [200, 201], signal, captured },
   ),
 }
-export const createOrderCaptured = (captured: SessionContext, signal?: AbortSignal) => request((ctx) => client.POST('/orders', { ...ctx, body: {}, parseAs: 'text' }), orderSchema, { operation: 'createOrder', mutation: true, expected: [201], captured, acceptLate: true, signal })
+export const createOrderCaptured = (captured: SessionContext, body: CreateOrderRequest = {}, signal?: AbortSignal) => request((ctx) => client.POST('/orders', { ...ctx, body, parseAs: 'text' }), orderSchema, { operation: 'createOrder', mutation: true, expected: [201], captured, acceptLate: true, signal })

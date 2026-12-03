@@ -11,6 +11,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import shawarma.shared.media.PhotoView;
 
 /** проверка JWT и доступ к маршрутам */
 @Configuration(proxyBeanMethods = false)
@@ -66,7 +67,8 @@ public class SecurityConfiguration {
 								"/actuator/prometheus",
 								"/api/v1/business/places",
 								"/api/v1/business/places/{placeId}",
-								"/api/v1/places/{placeId}/menu").permitAll()
+								"/api/v1/places/{placeId}/menu",
+								PhotoView.PATH + "/{id}").permitAll()
 
 						// профиль, кухня и стоп-лист - повар или менеджер
 						.requestMatchers(HttpMethod.GET,
@@ -82,6 +84,7 @@ public class SecurityConfiguration {
 						// управление точкой, меню и персоналом - только менеджер
 						.requestMatchers(HttpMethod.POST,
 								"/api/v1/business/places/{placeId}/employees",
+								"/api/v1/business/places/{placeId}/promo-codes",
 								"/api/v1/business/places/{placeId}/pause",
 								"/api/v1/business/places/{placeId}/resume",
 								"/api/v1/business/places/{placeId}/menu",
@@ -97,7 +100,13 @@ public class SecurityConfiguration {
 								"/api/v1/business/places/{placeId}/menu/{itemId}",
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.DELETE,
+								"/api/v1/business/places/{placeId}/promo-codes/{promoId}",
+								"/api/v1/business/places/{placeId}/photo",
+								"/api/v1/business/places/{placeId}/menu/{itemId}/photo",
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
+						.requestMatchers(HttpMethod.PUT,
+									"/api/v1/business/places/{placeId}/photo",
+									"/api/v1/business/places/{placeId}/menu/{itemId}/photo").hasRole("MANAGER")
 
 						// корзина, заказы, отзывы и избранное - покупатель
 						.requestMatchers(HttpMethod.GET,
@@ -110,6 +119,7 @@ public class SecurityConfiguration {
 								"/api/v1/orders/{orderId}").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.POST,
 								"/api/v1/cart/items",
+								"/api/v1/cart/promo-code/preview",
 								"/api/v1/orders",
 								"/api/v1/orders/{orderId}/review").hasAuthority("ROLE_CUSTOMER")
 						.requestMatchers(HttpMethod.PATCH,

@@ -1,12 +1,14 @@
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useQueryClient } from '@tanstack/vue-query'
 import { ApiError, errorMessage } from '../../shared/api/errors'
 import {
   getManagedPlace,
   pausePlace,
+  removePlacePhoto,
   resumePlace,
   updatePlaceSchedule,
+  uploadPlacePhoto,
 } from '../../shared/api/operations'
 import type { ManagedPlace } from '../../shared/api/models'
 import { useSessionStore } from '../auth/session'
@@ -193,6 +195,89 @@ export function usePlaceActions() {
   onMounted(recover)
   watch(() => session.canManage, recover)
 
+  const photoBusy = ref(false)
+  const photoError = ref('')
+  const photoNotice = ref('')
+
+  watch(
+    () => [session.generation, session.accessGeneration] as const,
+    () => {
+      photoBusy.value = false
+      photoError.value = ''
+      photoNotice.value = ''
+    },
+  )
+
+  async function refreshPlacePhotoState(generation: number, access: number, placeId: number) {
+    try {
+      const current = await getManagedPlace(placeId)
+      if (!sameScope(generation, access)) return
+      apply(current)
+    } catch {
+      void cache.invalidateQueries({ queryKey: key() })
+      void cache.invalidateQueries({ queryKey: ['session', generation, 'place', placeId] })
+    }
+  }
+
+  async function uploadPhoto(file: File): Promise<boolean> {
+    if (photoBusy.value || !session.canManage || !navigator.onLine) return false
+    const generation = session.generation
+    const access = session.accessGeneration
+    const placeId = session.employee!.place_id
+    photoBusy.value = true
+    photoError.value = ''
+    photoNotice.value = ''
+    try {
+      const uploaded = await uploadPlacePhoto(placeId, file)
+      if (!sameScope(generation, access)) return false
+      const photo = {
+        url: `/api/v1/media/${uploaded.photo_id}`,
+        width: uploaded.width,
+        height: uploaded.height,
+      }
+      cache.setQueryData<ManagedPlace>(key(), (data) => (data ? { ...data, photo } : data))
+      void refreshPlacePhotoState(generation, access, placeId)
+      photoNotice.value = 'Фотография точки обновлена.'
+      return true
+    } catch (error) {
+      if (!sameScope(generation, access)) return false
+      photoError.value = errorMessage(error, 'photo')
+      if (error instanceof ApiError && error.outcomeUnknown) {
+        void refreshPlacePhotoState(generation, access, placeId)
+      }
+      return false
+    } finally {
+      if (sameScope(generation, access)) photoBusy.value = false
+    }
+  }
+
+  async function removePhoto(): Promise<boolean> {
+    if (photoBusy.value || !session.canManage || !navigator.onLine) return false
+    const generation = session.generation
+    const access = session.accessGeneration
+    const placeId = session.employee!.place_id
+    photoBusy.value = true
+    photoError.value = ''
+    photoNotice.value = ''
+    try {
+      await removePlacePhoto(placeId)
+      if (!sameScope(generation, access)) return false
+      cache.setQueryData<ManagedPlace>(key(), (data) => (data ? { ...data, photo: null } : data))
+      void refreshPlacePhotoState(generation, access, placeId)
+      photoNotice.value = 'Фотография точки удалена.'
+      return true
+    } catch (error) {
+      if (!sameScope(generation, access)) return false
+      photoError.value = errorMessage(error, 'photo')
+      if (error instanceof ApiError && error.outcomeUnknown) {
+        void refreshPlacePhotoState(generation, access, placeId)
+      }
+      return false
+    } finally {
+      if (sameScope(generation, access)) photoBusy.value = false
+    }
+  }
+
   return {
     pending,
     busy,
@@ -203,10 +288,15 @@ export function usePlaceActions() {
     lastVerified,
     verificationCount,
     blocked: computed(() => busy.value || pending.value !== null),
+    photoBusy,
+    photoError,
+    photoNotice,
     verify,
     acknowledge,
     saveSchedule,
     pause: (minutes: number | null) => execute({ kind: 'pause', minutes }),
     resume: () => execute({ kind: 'resume' }),
+    uploadPhoto,
+    removePhoto,
   }
 }

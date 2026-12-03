@@ -219,6 +219,11 @@ class OrderCreationRollbackIntegrationTest {
                 .single();
     }
 
+    private long promoUses() {
+        return jdbc.sql("SELECT used_count FROM promo_codes WHERE code = 'ROLLBACK-PROMO'")
+                .query(Long.class).single();
+    }
+
     @Test
     void failedItemSavingRollsBackEntireOrder()
             throws Exception {
@@ -236,6 +241,11 @@ class OrderCreationRollbackIntegrationTest {
         assertThat(countOrders(customer)).isZero();
         assertThat(countOrderItems(customer)).isZero();
         assertThat(countCartItems(customer)).isEqualTo(1);
+
+        jdbc.sql("""
+                INSERT INTO promo_codes (code, discount_type, discount_value, max_uses, created_at)
+                VALUES ('ROLLBACK-PROMO', 'FIXED', 0.01, 1, '2026-11-07T12:00:00Z')
+                """).update();
 
         String suffix = UUID.randomUUID()
                 .toString()
@@ -298,7 +308,7 @@ class OrderCreationRollbackIntegrationTest {
                                 )
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
-                                        "{\"order_type\":\"PICKUP\"}"
+                                        "{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"
                                 )
                 ).andReturn();
 
@@ -336,6 +346,7 @@ class OrderCreationRollbackIntegrationTest {
 
             // Корзина должна остаться без изменений.
             assertThat(countCartItems(customer)).isEqualTo(1);
+            assertThat(promoUses()).isZero();
 
             // Удаляем триггер.
             dropTestTrigger(triggerName, functionName);
@@ -351,13 +362,14 @@ class OrderCreationRollbackIntegrationTest {
                             )
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(
-                                    "{\"order_type\":\"PICKUP\"}"
+                                    "{\"order_type\":\"PICKUP\",\"promo_code\":\"ROLLBACK-PROMO\"}"
                             )
             ).andExpect(status().isCreated());
 
             assertThat(countOrders(customer)).isEqualTo(1);
             assertThat(countOrderItems(customer)).isEqualTo(1);
             assertThat(countCartItems(customer)).isZero();
+            assertThat(promoUses()).isEqualTo(1);
 
         } finally {
 

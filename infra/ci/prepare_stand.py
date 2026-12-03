@@ -30,6 +30,7 @@ def temporary_compose():
     # config разворачивает имена томов/сетей; убираем их привязку к рабочему проекту.
     config["volumes"] = {"postgres_data": {}}
     config["networks"] = {"default": {}}
+    config["services"]["app"]["networks"] = {"default": {}}
     for service in config["services"].values():
         service["restart"] = "no"
     config["services"]["db"]["ports"] = []

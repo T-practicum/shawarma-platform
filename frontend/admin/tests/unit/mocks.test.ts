@@ -312,8 +312,117 @@ describe('demo server contract', () => {
     ).toBe(409)
   })
 
+  it('creates menu items and modifiers with contract validation and role isolation', async () => {
+    const cook = await token('cook')
+    const manager = await token('manager')
+    expect((await request('/business/places/1/menu', cook)).status).toBe(403)
+    expect((await request('/business/places/2/menu', manager)).status).toBe(403)
+
+    const listResponse = await request('/business/places/1/menu', manager)
+    expect(listResponse.status).toBe(200)
+
+    const createResponse = await request(
+      '/business/places/1/menu',
+      manager,
+      {
+        name: 'Шаурма Тест',
+        description: null,
+        base_price: 340,
+        category: 'SHAWARMA',
+        cooking_time: 6,
+      },
+      'POST',
+    )
+    expect(createResponse.status).toBe(201)
+    const created = (await createResponse.json()) as components['schemas']['MenuItem']
+    expect(createResponse.headers.get('Location')).toBe(`/api/v1/business/places/1/menu/${created.id}`)
+    expect(created).toMatchObject({ is_available: true, is_archived: false, modifiers: [] })
+
+    expect(
+      (
+        await request(
+          `/business/places/1/menu/${created.id}/modifiers`,
+          manager,
+          { name: 'Без лука', type: 'EXCLUSION', price: 10 },
+          'POST',
+        )
+      ).status,
+    ).toBe(400)
+
+    const modResponse = await request(
+      `/business/places/1/menu/${created.id}/modifiers`,
+      manager,
+      { name: 'Без лука', type: 'EXCLUSION', price: 0 },
+      'POST',
+    )
+    expect(modResponse.status).toBe(201)
+  })
+
+  it('uploads, serves, replaces, and deletes place and menu item photos', async () => {
+    const cook = await token('cook')
+    const manager = await token('manager')
+    const jpegBytes = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]
+
+    const buildForm = (bytes: number[], name: string, type: string) => {
+      const form = new FormData()
+      form.append('file', new File([new Uint8Array(bytes)], name, { type }))
+      return form
+    }
+
+    const cookAttempt = await fetch(`${baseUrl}/business/places/1/photo`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${cook}` },
+      body: buildForm(jpegBytes, 'place.jpg', 'image/jpeg'),
+    })
+    expect(cookAttempt.status).toBe(403)
+
+    const badFormat = await fetch(`${baseUrl}/business/places/1/photo`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${manager}` },
+      body: buildForm([1, 2, 3, 4], 'bad.txt', 'text/plain'),
+    })
+    expect(badFormat.status).toBe(415)
+
+    const placeUpload = await fetch(`${baseUrl}/business/places/1/photo`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${manager}` },
+      body: buildForm(jpegBytes, 'place.jpg', 'image/jpeg'),
+    })
+    expect(placeUpload.status).toBe(200)
+    const uploadedPlacePhoto = (await placeUpload.json()) as components['schemas']['UploadedPhoto']
+    expect(uploadedPlacePhoto.content_type).toBe('image/jpeg')
+
+    const statusRes = (await (
+      await request('/business/places/1/status', manager)
+    ).json()) as ManagedPlace
+    expect(statusRes.photo?.url).toBe(`/api/v1/media/${uploadedPlacePhoto.photo_id}`)
+
+    const mediaRes = await fetch(`http://localhost${statusRes.photo!.url}`)
+    expect(mediaRes.status).toBe(200)
+    expect(mediaRes.headers.get('Content-Type')).toBe('image/jpeg')
+
+    const dishUpload = await fetch(`${baseUrl}/business/places/1/menu/1/photo`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${manager}` },
+      body: buildForm(jpegBytes, 'dish.jpg', 'image/jpeg'),
+    })
+    expect(dishUpload.status).toBe(200)
+    const uploadedDishPhoto = (await dishUpload.json()) as components['schemas']['UploadedPhoto']
+
+    const dishDelete = await request('/business/places/1/menu/1/photo', manager, undefined, 'DELETE')
+    expect(dishDelete.status).toBe(204)
+    expect(
+      (await fetch(`${baseUrl}/media/${uploadedDishPhoto.photo_id}`)).status,
+    ).toBe(404)
+
+    // Idempotent second DELETE returns 204
+    expect(
+      (await request('/business/places/1/menu/1/photo', manager, undefined, 'DELETE')).status,
+    ).toBe(204)
+  })
+
   it('fails closed for unimplemented API requests', async () => {
-    expect((await request('/business/places/1/menu', await token())).status).toBe(501)
+    expect((await request('/business/places/1/stoplist', await token())).status).toBe(501)
   })
 
   it('restores an issued demo session after a browser reload', async () => {

@@ -11,6 +11,9 @@ public interface EmployeeRepository extends Repository<EmployeeEntity, Long> {
 
 	Optional<EmployeeEntity> findById(long id);
 
+	@Query(value = "SELECT * FROM employees WHERE id = :id FOR SHARE", nativeQuery = true)
+	Optional<EmployeeEntity> findByIdForShare(long id);
+
 	List<EmployeeEntity> findAllByPlaceIdOrderByIdAsc(long placeId);
 
 	@Query(value = """

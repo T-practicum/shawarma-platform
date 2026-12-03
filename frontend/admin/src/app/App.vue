@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, RouterLink, RouterView } from 'vue-router'
-import { CookingPot, MapPin, LogOut, ArrowUpRight, Users } from '@lucide/vue'
+import { CookingPot, MapPin, LogOut, ArrowUpRight, Users, UtensilsCrossed } from '@lucide/vue'
 import { useSessionStore, isDemoMode } from '../modules/auth/session'
 import { usePlace, useManagedPlace, useProfile, useClock, placeStatusLabels } from './query'
 import { errorMessage } from '../shared/api/errors'
@@ -49,6 +49,12 @@ const initials = computed(() =>
         >
         <RouterLink to="/place" active-class="active"
           ><MapPin :size="21" /><span>Точка</span></RouterLink
+        >
+        <RouterLink
+          v-if="session.canManage"
+          to="/menu"
+          :class="{ active: route.path.startsWith('/menu') }"
+          ><UtensilsCrossed :size="21" /><span>Меню</span></RouterLink
         >
         <RouterLink
           v-if="session.canManage"

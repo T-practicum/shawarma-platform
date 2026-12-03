@@ -60,7 +60,8 @@ public class OrderController {
 
         Long orderId = creationService.createOrder(
                 customer.userId(),
-                customer.name()
+                customer.name(),
+                request.promoCode()
         );
 
         var order = queryService.getOrderById(

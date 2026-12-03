@@ -20,10 +20,15 @@ public class PlaceAccessGuard {
 	/** Точка из проверенного principal; позволяет сразу ограничить запрос к ресурсу. */
 	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
 	public long currentPlaceId() {
+		return currentEmployee().placeId();
+	}
+
+	@PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
+	public EmployeePrincipal currentEmployee() {
 		var authentication = SecurityContextHolder.getContext().getAuthentication();
 		if (authentication == null || !(authentication.getPrincipal() instanceof EmployeePrincipal employee)) {
 			throw new AccessDeniedException("Доступ разрешён только сотруднику точки");
 		}
-		return employee.placeId();
+		return employee;
 	}
 }

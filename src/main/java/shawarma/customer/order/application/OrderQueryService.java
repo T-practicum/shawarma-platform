@@ -129,6 +129,7 @@ public class OrderQueryService {
                 order.getOrderType(),
                 order.getCustomerName(),
                 order.getTotalAmount(),
+                order.getDiscountAmount(),
                 order.getCancellationReason(),
                 order.getCancellationComment(),
                 order.getCreatedAt(),

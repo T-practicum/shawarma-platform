@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import shawarma.shared.menu.MenuCategory;
+import shawarma.shared.media.PhotoView;
 
 public record PublicMenuItemView(
         long id,
@@ -12,5 +13,6 @@ public record PublicMenuItemView(
         BigDecimal basePrice,
         MenuCategory category,
         boolean available,
-        List<PublicModifierView> modifiers) {
+        List<PublicModifierView> modifiers,
+        PhotoView photo) {
 }

@@ -12,6 +12,16 @@ export type ManagedPlace = BusinessComponents['schemas']['ManagedPlaceResponse']
 export type PlaceScheduleUpdate = BusinessComponents['schemas']['PlaceScheduleUpdateRequest']
 export type PlaceStatusResponse = BusinessComponents['schemas']['PlaceStatusResponse']
 export type PlacePause = BusinessComponents['schemas']['PlacePauseRequest']
+export type MenuItem = BusinessComponents['schemas']['MenuItem']
+export type MenuModifier = BusinessComponents['schemas']['MenuModifier']
+export type MenuCategory = MenuItem['category']
+export type ModifierType = MenuModifier['type']
+export type MenuItemCreate = BusinessComponents['schemas']['MenuItemCreateRequest']
+export type MenuItemUpdate = BusinessComponents['schemas']['MenuItemUpdateRequest']
+export type MenuModifierCreate = BusinessComponents['schemas']['MenuModifierCreateRequest']
+export type MenuModifierUpdate = BusinessComponents['schemas']['MenuModifierUpdateRequest']
+export type Photo = BusinessComponents['schemas']['Photo']
+export type UploadedPhoto = BusinessComponents['schemas']['UploadedPhoto']
 export type OrderStatus = KitchenOrder['status']
 export type CancellationReason = NonNullable<KitchenOrder['cancellation_reason']>
 export type OrderStatusCommand =
@@ -103,8 +113,25 @@ export const queueSchema = z.array(kitchenOrderSchema).superRefine((orders, cont
   }
 })
 
+export const photoSchema = z
+  .object({
+    url: z.string().min(1),
+    width: z.number().int().min(1),
+    height: z.number().int().min(1),
+  })
+  .nullable()
+
+export const uploadedPhotoSchema = z.object({
+  photo_id: z.string().uuid(),
+  content_type: z.literal('image/jpeg'),
+  size_bytes: z.number().int().min(1),
+  width: z.number().int().min(1).max(1600),
+  height: z.number().int().min(1).max(1600),
+})
+
 export const placeSchema = z.object({
   id: safeIdSchema,
+  photo: photoSchema,
   name: textSchema,
   address: textSchema,
   status: z.enum(['OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED']),
@@ -198,6 +225,7 @@ export const placeStatusResponseSchema = z.object({
 })
 export const managedPlaceSchema = placeStatusResponseSchema
   .extend({
+    photo: photoSchema,
     name: unicodeText(150),
     opening_time: placeTimeSchema,
     closing_time: placeTimeSchema,
@@ -206,3 +234,124 @@ export const managedPlaceSchema = placeStatusResponseSchema
 export const placePauseSchema = z.strictObject({
   pause_minutes: z.number().int().min(1).max(2147483647).nullable().optional(),
 })
+
+function hasAtMostTwoDecimals(value: number) {
+  return Math.abs(value * 100 - Math.round(value * 100)) < 1e-8
+}
+
+function unicodeNonBlankText(maximum: number) {
+  return unicodeText(maximum).refine((value) => value.trim().length > 0, {
+    message: 'Название не может состоять только из пробелов.',
+  })
+}
+
+const optionalMenuDescriptionSchema = z
+  .string()
+  .refine(
+    (value) => isWellFormedUnicode(value) && !value.includes('\u0000'),
+    'Описание содержит недопустимый символ.',
+  )
+  .nullable()
+  .optional()
+
+export const menuCategorySchema = z.enum(['SHAWARMA', 'DRINKS', 'SNACKS'])
+export const modifierTypeSchema = z.enum(['ADDON', 'EXCLUSION'])
+export const menuItemNameSchema = unicodeNonBlankText(150)
+export const menuModifierNameSchema = unicodeNonBlankText(100)
+export const menuItemPriceSchema = z
+  .number()
+  .finite('Укажите корректную цену.')
+  .min(1, 'Введите цену от 1 до 99 999 999,99 ₽ с точностью до копеек.')
+  .max(99999999.99, 'Введите цену от 1 до 99 999 999,99 ₽ с точностью до копеек.')
+  .refine(hasAtMostTwoDecimals, 'Введите цену с точностью до копеек.')
+export const menuModifierPriceSchema = z
+  .number()
+  .finite('Укажите корректную цену.')
+  .min(0, 'Введите цену от 0 до 99 999 999,99 ₽ с точностью до копеек.')
+  .max(99999999.99, 'Введите цену от 0 до 99 999 999,99 ₽ с точностью до копеек.')
+  .refine(hasAtMostTwoDecimals, 'Введите цену с точностью до копеек.')
+export const menuCookingTimeSchema = z
+  .number()
+  .int('Введите целое количество минут.')
+  .min(1, 'Время приготовления должно быть не меньше 1 минуты.')
+  .max(2147483647, 'Слишком большое время приготовления.')
+
+export const menuModifierSchema = z
+  .object({
+    id: safeIdSchema,
+    name: menuModifierNameSchema,
+    price: menuModifierPriceSchema,
+    type: modifierTypeSchema,
+    is_available: z.boolean(),
+  })
+  .refine((modifier) => modifier.type !== 'EXCLUSION' || modifier.price === 0, {
+    message: 'Цена исключения должна быть 0 ₽.',
+  })
+
+export const menuItemSchema = z.object({
+  id: safeIdSchema,
+  place_id: safeIdSchema,
+  photo: photoSchema,
+  name: menuItemNameSchema,
+  description: optionalMenuDescriptionSchema,
+  base_price: menuItemPriceSchema,
+  category: menuCategorySchema,
+  is_available: z.boolean(),
+  is_archived: z.boolean(),
+  cooking_time: menuCookingTimeSchema,
+  modifiers: z.array(menuModifierSchema),
+})
+
+export const menuItemsSchema = z
+  .array(menuItemSchema)
+  .refine(
+    (items) => new Set(items.map((item) => item.id)).size === items.length,
+    'Меню содержит повторяющиеся идентификаторы блюд.',
+  )
+
+export const menuItemCreateSchema = z.strictObject({
+  name: menuItemNameSchema,
+  description: optionalMenuDescriptionSchema,
+  base_price: menuItemPriceSchema,
+  category: menuCategorySchema,
+  cooking_time: menuCookingTimeSchema,
+})
+
+export const menuItemUpdateSchema = z
+  .strictObject({
+    name: menuItemNameSchema.optional(),
+    description: optionalMenuDescriptionSchema,
+    base_price: menuItemPriceSchema.optional(),
+    category: menuCategorySchema.optional(),
+    cooking_time: menuCookingTimeSchema.optional(),
+    is_archived: z.boolean().optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Измените хотя бы одно поле.',
+  })
+
+export const menuModifierCreateSchema = z
+  .strictObject({
+    name: menuModifierNameSchema,
+    price: menuModifierPriceSchema,
+    type: modifierTypeSchema,
+    is_available: z.boolean().optional(),
+  })
+  .refine((modifier) => modifier.type !== 'EXCLUSION' || modifier.price === 0, {
+    path: ['price'],
+    message: 'Цена исключения должна быть 0 ₽.',
+  })
+
+export const menuModifierUpdateSchema = z
+  .strictObject({
+    name: menuModifierNameSchema.optional(),
+    price: menuModifierPriceSchema.optional(),
+    type: modifierTypeSchema.optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Измените хотя бы одно поле.',
+  })
+  .refine((modifier) => modifier.type !== 'EXCLUSION' || modifier.price === undefined || modifier.price === 0, {
+    path: ['price'],
+    message: 'Цена исключения должна быть 0 ₽.',
+  })

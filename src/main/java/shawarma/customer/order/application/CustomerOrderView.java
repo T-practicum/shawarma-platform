@@ -17,6 +17,7 @@ public record CustomerOrderView(
         OrderType orderType,
         String customerName,
         BigDecimal totalAmount,
+        BigDecimal discountAmount,
         CancellationReason cancellationReason,
         String cancellationComment,
         Instant createdAt,
