@@ -1,8 +1,5 @@
 package shawarma.common.error;
 
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -25,8 +22,6 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 @RestControllerAdvice
-@ApiResponse(responseCode = "default", description = "Ошибка обработки запроса",
-		content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
 @RequiredArgsConstructor
 @Slf4j
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {

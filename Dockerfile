@@ -8,6 +8,7 @@ COPY gradlew build.gradle settings.gradle ./
 COPY gradle ./gradle
 RUN chmod +x gradlew
 COPY src ./src
+COPY docs/api ./docs/api
 # bootJar собирает приложение в JAR; тесты запускаются отдельно через make test.
 RUN ./gradlew --no-daemon bootJar
 

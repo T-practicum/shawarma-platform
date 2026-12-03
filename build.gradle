@@ -43,6 +43,13 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+tasks.named('processResources') {
+	from('docs/api') {
+		include 'client_api.yaml', 'backend_api.yaml', '_common.yaml'
+		into 'openapi'
+	}
+}
+
 tasks.withType(Test).configureEach {
 	useJUnitPlatform()
 	systemProperty 'user.timezone', 'UTC'

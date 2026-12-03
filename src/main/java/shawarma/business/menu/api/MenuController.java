@@ -1,7 +1,5 @@
 package shawarma.business.menu.api;
 
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -38,7 +36,6 @@ public class MenuController {
 	}
 
 	@PostMapping
-	@ApiResponse(responseCode = "201", useReturnTypeSchema = true)
 	public ResponseEntity<MenuItemResponse> createItem(@PathVariable long placeId,
 			@Valid @RequestBody MenuItemCreateRequest request) {
 		var item = commands.createItem(placeId, request.getName(), request.getDescription(), request.getBasePrice(),
@@ -54,7 +51,6 @@ public class MenuController {
 	}
 
 	@PostMapping("/{itemId}/modifiers")
-	@ApiResponse(responseCode = "201", useReturnTypeSchema = true)
 	public ResponseEntity<MenuModifierResponse> createModifier(@PathVariable long placeId, @PathVariable long itemId,
 			@Valid @RequestBody ModifierCreateRequest request) {
 		var modifier = commands.createModifier(placeId, itemId, request.getName(), request.getPrice(), request.getType(),
@@ -69,7 +65,6 @@ public class MenuController {
 	}
 
 	@DeleteMapping("/{itemId}/modifiers/{modifierId}")
-	@ApiResponse(responseCode = "204", content = @Content)
 	public ResponseEntity<Void> deleteModifier(@PathVariable long placeId, @PathVariable long itemId,
 			@PathVariable long modifierId) {
 		commands.deleteModifier(placeId, itemId, modifierId);

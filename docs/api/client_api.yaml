@@ -26,8 +26,8 @@ info:
     Взаимодействие — только через БД, без межконтурных вызовов, HTTP-эндпоинтов,
     callback и событий (см. `../diagrams/c4_architecture.md` и `../diagrams/order_sequence.md`).
 servers:
-  - url: http://localhost:8080/api/v1
-    description: Локальная разработка
+  - url: /api/v1
+    description: Текущий сервер
 tags:
   - name: Auth
     description: Регистрация и вход клиента
@@ -338,6 +338,8 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
     delete:
       tags: [Cart]
       summary: Очистка корзины
@@ -351,6 +353,14 @@ paths:
           description: Корзина очищена.
         '401':
           description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
+        '404':
+          description: Клиент не найден (RESOURCE_NOT_FOUND).
           content:
             application/json:
               schema:
@@ -400,7 +410,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Cart'
         '400':
-          description: Некорректные данные, повтор `modifier_id` или модификатор другого блюда.
+          description: Некорректные данные или повтор `modifier_id` (VALIDATION_ERROR).
           content:
             application/json:
               schema:
@@ -411,16 +421,21 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
         '404':
-          description: Блюдо или модификатор не найден. Корзина не изменена.
+          description: Клиент не найден (RESOURCE_NOT_FOUND).
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '409':
           description: |
-            Корзина другой точки, архивное или недоступное блюдо, недоступный модификатор
-            либо количество после объединения больше `2147483647`. Корзина не изменена.
+            Корзина другой точки (`CART_PLACE_CONFLICT`), блюдо отсутствует, архивное или
+            недоступное, либо модификатор отсутствует, недоступен или относится к другому
+            блюду (`ITEM_UNAVAILABLE`). Также возвращается при количестве после объединения
+            свыше `2147483647` (`CART_QUANTITY_LIMIT_EXCEEDED`) или сумме корзины свыше
+            `99999999.99` (`ORDER_AMOUNT_LIMIT_EXCEEDED`). Корзина не изменена.
           content:
             application/json:
               schema:
@@ -460,8 +475,16 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
         '404':
-          description: Позиция не найдена.
+          description: Клиент, корзина или позиция не найдены (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Сумма корзины после изменения количества превышает `99999999.99` (ORDER_AMOUNT_LIMIT_EXCEEDED). Корзина не изменена.
           content:
             application/json:
               schema:
@@ -482,14 +505,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cart'
+        '400':
+          description: Некорректный идентификатор позиции корзины (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
           description: Клиент не аутентифицирован.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
         '404':
-          description: Позиция не найдена.
+          description: Клиент, корзина или позиция не найдены (RESOURCE_NOT_FOUND).
           content:
             application/json:
               schema:
@@ -798,6 +829,12 @@ components:
         Вариант `CUSTOMER` не принимается (401 AUTHENTICATION_FAILED).
         При проверке доступа используется та же Spring authority `ROLE_CUSTOMER` без изменения строки.
   responses:
+    CartForbidden:
+      description: Требуется роль клиента (ACCESS_DENIED).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
     FavoriteUnauthorized:
       description: Клиент не аутентифицирован (AUTHENTICATION_FAILED).
       content:

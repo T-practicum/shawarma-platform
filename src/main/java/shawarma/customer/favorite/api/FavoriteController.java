@@ -2,8 +2,6 @@ package shawarma.customer.favorite.api;
 
 import java.util.List;
 
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,13 +19,11 @@ import shawarma.customer.favorite.application.FavoriteService;
 @RestController
 @RequestMapping("/api/v1/favorites")
 @RequiredArgsConstructor
-@Tag(name = "Favorite", description = "Избранные точки клиента")
 public class FavoriteController {
 
     private final FavoriteService favorites;
 
     @GetMapping
-    @Operation(operationId = "listFavorites", summary = "Список избранных точек")
     public List<FavoritePlaceResponse> list(
             @AuthenticationPrincipal CustomerPrincipal customer) {
 
@@ -38,7 +34,6 @@ public class FavoriteController {
 
     @PutMapping("/{placeId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(operationId = "addFavorite", summary = "Добавление точки в избранное")
     public void add(
             @AuthenticationPrincipal CustomerPrincipal customer,
             @PathVariable long placeId) {
@@ -48,7 +43,6 @@ public class FavoriteController {
 
     @DeleteMapping("/{placeId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(operationId = "removeFavorite", summary = "Удаление точки из избранного")
     public void remove(
             @AuthenticationPrincipal CustomerPrincipal customer,
             @PathVariable long placeId) {

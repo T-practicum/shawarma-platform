@@ -1,6 +1,5 @@
 package shawarma.customer.auth.api;
 
-import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,7 +24,6 @@ public class CustomerAuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    @SecurityRequirements
     public RegisterResponse register(
             @Valid @RequestBody RegisterRequest request) {
 
@@ -42,7 +40,6 @@ public class CustomerAuthController {
     }
 
     @PostMapping("/login")
-    @SecurityRequirements
     public TokenResponse login(
             @Valid @RequestBody LoginRequest request) {
 

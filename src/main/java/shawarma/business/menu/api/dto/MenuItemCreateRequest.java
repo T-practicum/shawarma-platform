@@ -2,7 +2,6 @@ package shawarma.business.menu.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
-import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import lombok.Getter;
@@ -12,7 +11,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 @Getter
 public class MenuItemCreateRequest {
 	@NotNull private String name;
-	@Schema(nullable = true) private String description;
+	private String description;
 	@NotNull @JsonProperty("base_price") private BigDecimal basePrice;
 	@NotNull private MenuCategory category;
 	@NotNull private Integer cookingTime;

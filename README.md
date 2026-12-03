@@ -256,7 +256,9 @@ CI проверяет конфиг с тестовыми значениями; �
 `access_token` и вставьте его в **Authorize** без слова `Bearer`.
 С профилем `dev` можно войти как `dev_vuz_manager` с паролем `shawarma-dev`.
 
-Swagger показывает только реализованные методы. YAML-контракты из `docs/api/` в UI не загружаются.
+В списке **Select a definition** выберите **Client API** или **Backend API**.
+Swagger UI загружает контракты из `docs/api/`, которые Gradle упаковывает в JAR и публикует под `/v3/api-docs/`.
+Запросы через **Try it out** отправляются на `/api/v1` того же сервера.
 
 ## Данные для разработки
 

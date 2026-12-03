@@ -1,6 +1,5 @@
 package shawarma.business.auth.api;
 
-import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,7 +23,6 @@ public class EmployeeAuthController {
 	private final EmployeeService employees;
 
 	@PostMapping("/login")
-	@SecurityRequirements
 	public TokenResponse login(@Valid @RequestBody EmployeeLoginRequest request) {
 		return new TokenResponse(loginService.login(request.username(), request.password()),
 				"Bearer", JwtTokenIssuer.LIFETIME_SECONDS);

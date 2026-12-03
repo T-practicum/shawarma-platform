@@ -1,6 +1,5 @@
 package shawarma.business.auth.api;
 
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -31,7 +30,6 @@ public class StaffController {
 	}
 
 	@PostMapping
-	@ApiResponse(responseCode = "201", useReturnTypeSchema = true)
 	public ResponseEntity<EmployeeResponse> create(@PathVariable long placeId,
 			@Valid @RequestBody EmployeeCreateRequest request) {
 		var employee = employees.create(placeId, request.getUsername(), request.getPassword(),
