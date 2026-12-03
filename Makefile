@@ -14,12 +14,12 @@ help:
 	@printf '%s\n' \
 		'Локальный запуск' \
 		'init      Подготовить .env и установить npm-зависимости обоих фронтов на хосте' \
-		'backend   Spring Boot на хосте, PostgreSQL в Docker' \
+		'backend   Spring Boot на хосте, PostgreSQL и хранилище фото в Docker' \
 		'up        Полный стенд в Docker: приложение, БД, фронты, Caddy и мониторинг (8088, Grafana 8089)' \
 		'frontend  Vite на хосте с моками MSW, без Spring Boot и PostgreSQL' \
-		'dev       Spring Boot и Vite на хосте с реальным API, PostgreSQL в Docker' \
+		'dev       Spring Boot и Vite на хосте, PostgreSQL и хранилище фото в Docker' \
 		'run       Только Spring Boot на хосте через Gradle, нужна доступная PostgreSQL' \
-		'down      Остановить контейнеры с сохранением данных БД' \
+		'down      Остановить контейнеры с сохранением данных и фотографий' \
 		'          Для frontend и dev можно выбрать один фронт через APP=admin или APP=client' \
 		'' \
 		'Проверки и диагностика' \

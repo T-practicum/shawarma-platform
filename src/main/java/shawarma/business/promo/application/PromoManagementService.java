@@ -8,13 +8,10 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import shawarma.business.auth.application.PlaceAccessGuard;
-import shawarma.business.auth.domain.EmployeeRole;
-import shawarma.business.auth.persistence.EmployeeRepository;
+import shawarma.business.auth.application.ActiveManagerAccess;
 import shawarma.business.promo.persistence.PromoManagementRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
@@ -27,14 +24,13 @@ import shawarma.shared.promo.PromoCode;
 @Transactional
 public class PromoManagementService {
 
-    private final PlaceAccessGuard access;
-    private final EmployeeRepository employees;
+    private final ActiveManagerAccess managers;
     private final PromoManagementRepository promos;
     private final Clock clock;
 
     public CreatedPromo create(long placeId, PromoCode code, Long userId,
                                DiscountType type, BigDecimal value, Instant start, Instant expiry, Long maxUses) {
-        long employeeId = checkManager(placeId);
+        long employeeId = managers.lock(placeId);
         var startsAt = postgresTime(start);
         var expiresAt = postgresTime(expiry);
         if (startsAt != null && expiresAt != null && !startsAt.isBefore(expiresAt)) {
@@ -54,23 +50,11 @@ public class PromoManagementService {
     }
 
     public void disable(long placeId, long promoId) {
-        checkManager(placeId);
+        managers.lock(placeId);
         if (!promos.lock(placeId, promoId)) {
             throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Промокод не найден");
         }
         promos.disable(placeId, promoId, clock.instant().atOffset(ZoneOffset.UTC));
-    }
-
-    private long checkManager(long placeId) {
-        access.checkAccess(placeId);
-        long employeeId = access.currentEmployee().employeeId();
-        var actor = employees.findByIdForShare(employeeId)
-                .filter(employee -> employee.isActive())
-                .orElseThrow(() -> new ApiException(ErrorCode.AUTHENTICATION_FAILED, "Учётная запись сотрудника недоступна"));
-        if (actor.getRole() != EmployeeRole.MANAGER || actor.getPlaceId() != placeId) {
-            throw new AccessDeniedException("Управление промокодами доступно только менеджеру своей точки");
-        }
-        return employeeId;
     }
 
     private static OffsetDateTime postgresTime(Instant time) {

@@ -15,11 +15,15 @@ def init_env():
     original = source.read_text(encoding="utf-8")
     content = original
 
-    # Заполняем пустые и отсутствующие секреты, сохраняя остальные настройки и комментарии.
+    # Заполняем пустые и отсутствующие настройки, сохраняя существующие значения и комментарии.
     for key, value in {
         "DB_PASSWORD": secrets.token_hex(32),
         "JWT_SECRET": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
         "GRAFANA_PASSWORD": secrets.token_urlsafe(18),
+        "MEDIA_S3_COMPOSE_PROFILE": "local",
+        "MEDIA_S3_ENDPOINT": "http://photo-storage:8333",
+        "MEDIA_S3_ACCESS_KEY": "shawarma-" + secrets.token_hex(8),
+        "MEDIA_S3_SECRET_KEY": secrets.token_hex(32),
     }.items():
         assignment = rf"^([ \t]*(?:export[ \t]+)?{key}[ \t]*=)"
         if re.search(assignment, content, re.MULTILINE):
@@ -41,7 +45,7 @@ def init_env():
                 temporary.replace(DOTENV)
             finally:
                 temporary.unlink(missing_ok=True)
-        print("Окружение: .env готов, пустые локальные секреты заполнены.")
+        print("Окружение: .env готов, локальные настройки и секреты заполнены.")
     else:
         print("Окружение: используется существующий .env.")
 

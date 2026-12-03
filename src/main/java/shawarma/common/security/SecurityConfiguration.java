@@ -99,7 +99,12 @@ public class SecurityConfiguration {
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.DELETE,
 								"/api/v1/business/places/{placeId}/promo-codes/{promoId}",
+								"/api/v1/business/places/{placeId}/photo",
+								"/api/v1/business/places/{placeId}/menu/{itemId}/photo",
 								"/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}").hasRole("MANAGER")
+						.requestMatchers(HttpMethod.PUT,
+									"/api/v1/business/places/{placeId}/photo",
+									"/api/v1/business/places/{placeId}/menu/{itemId}/photo").hasRole("MANAGER")
 
 						// корзина, заказы, отзывы и избранное - покупатель
 						.requestMatchers(HttpMethod.GET,

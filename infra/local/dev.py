@@ -19,8 +19,10 @@ FRONTENDS = {"admin": ("Админка", 5173), "client": ("Клиентский
 COMPOSE = [
     "docker", "compose", "--env-file", str(DOTENV),
     "-f", str(ROOT / "compose.server.yaml"),
+    "--profile", "local",
 ]
 READINESS = "/actuator/health/readiness"
+COMPOSE_MEDIA_ENDPOINT = "http://photo-storage:8333"
 
 
 def compose(*args, capture_output=False):
@@ -61,9 +63,17 @@ def start_backend(children):
         if probe.connect_ex(("127.0.0.1", int(app_port))) == 0:
             raise RuntimeError(f"Порт {app_port} занят. Если запущен make up, сначала выполни make down.")
 
-    compose("up", "-d", "--wait", "--wait-timeout", "180", "db")
     env = {**os.environ, **app["environment"], "DB_HOST": "127.0.0.1", "DB_PORT": db_port,
            "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": app_port}
+    services = ["db"]
+    if env["MEDIA_S3_ENDPOINT"] == COMPOSE_MEDIA_ENDPOINT:
+        services.append("photo-storage")
+
+    compose("up", "-d", "--wait", "--wait-timeout", "180", *services)
+    if "photo-storage" in services:
+        media_address = compose("port", "photo-storage", "8333", capture_output=True).strip()
+        env["MEDIA_S3_ENDPOINT"] = f"http://{media_address}"
+
     url = f"http://127.0.0.1:{app_port}"
     profile = env["SPRING_PROFILES_ACTIVE"] or "default"
     print(f"Бэкенд: {url}. Spring: {profile}. Данные: PostgreSQL {env['DB_NAME']} в Docker.", flush=True)

@@ -217,6 +217,7 @@
 | `opening_time` | `TIME` | NO | Время планового открытия (например, `10:00`). |
 | `closing_time` | `TIME` | NO | Время закрытия (например, `22:00`). |
 | `created_at` | `TIMESTAMPTZ` | NO | Дата создания точки. |
+| `photo_id` | `UUID` | YES | Текущая обложка точки в `media_assets`. |
 
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
@@ -235,6 +236,7 @@
 | `is_available` | `BOOLEAN` | NO | Флаг доступности (стоп-лист). По умолчанию `true`. |
 | `is_archived` | `BOOLEAN` | NO | Мягкое удаление (архивация): блюда больше нет в меню. По умолчанию `false`. См. п. 3.3. |
 | `cooking_time` | `INT` | NO | Базовое время приготовления в минутах (для расчета очереди). |
+| `photo_id` | `UUID` | YES | Текущая обложка блюда в `media_assets`. При архивации сохраняется. |
 
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
@@ -279,6 +281,24 @@
   * `FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE RESTRICT` — запрет удаления точки питания при наличии привязанных сотрудников.
   * `INDEX idx_employees_place_id (place_id)` — индекс на `place_id` для быстрого поиска сотрудников заведения и ускорения валидации внешнего ключа.
   * `CHECK (role IN ('COOK', 'MANAGER'))` — допустимые значения `EmployeeRole` (п. 1.6).
+
+#### Таблица `media_assets` (Обложки точек и блюд)
+
+| Поле | Тип данных | Nullable | Описание |
+|---|---|---|---|
+| `id` | `UUID` | NO | Первичный ключ новой версии фотографии. |
+| `place_id` | `BIGINT` | NO | Точка-владелец. |
+| `menu_item_id` | `BIGINT` | YES | Блюдо этой точки. Для фото самой точки поле пустое. |
+| `cover_place_id` | `BIGINT` | YES | Вычисляемый столбец для внешнего ключа обложки точки. Равен `place_id` у записей без блюда. |
+| `uploaded_by_employee_id` | `BIGINT` | NO | Сотрудник, загрузивший фото. |
+| `object_key` | `VARCHAR(1024)` | NO | Уникальный ключ файла в приватном бакете. |
+| `content_type` | `VARCHAR(30)` | NO | Формат сохранённого файла (`image/jpeg` или `image/png`). |
+| `size_bytes` | `BIGINT` | NO | Размер сохранённого файла в байтах. |
+| `width`, `height` | `INTEGER` | NO | Размеры сохранённого изображения в пикселях. |
+| `status` | `VARCHAR(20)` | NO | `PENDING` при резервировании, `READY` после привязки, `DELETE_PENDING` после снятия обложки или отказа загрузки. |
+| `created_at`, `updated_at` | `TIMESTAMPTZ` | NO | Время резервирования и последней смены состояния. |
+
+Составные внешние ключи привязывают `photo_id` только к фотографии этой точки или блюда. Приложение обновляет привязку и состояния файлов одной транзакцией. Частичный индекс по `status` и `updated_at` покрывает записи для последующей очистки.
 
 ---
 
@@ -366,6 +386,7 @@
 | `favorites` (Post-MVP) | К1 | SELECT, INSERT, DELETE | — |
 | `places` | К2 | SELECT | SELECT, INSERT, UPDATE |
 | `menu_items` | К2 | SELECT | SELECT, INSERT, UPDATE |
+| `media_assets` | К2 | — | SELECT, INSERT, UPDATE |
 | `modifiers` | К2 | SELECT | SELECT, INSERT, UPDATE, DELETE |
 | `employees` | К2 | — | SELECT, INSERT, UPDATE |
 | `orders` | Сквозная | SELECT, INSERT | SELECT, UPDATE |

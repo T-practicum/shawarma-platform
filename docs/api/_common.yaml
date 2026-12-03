@@ -143,6 +143,9 @@ components:
         | PROMO_CODE_NOT_APPLICABLE | 409 | Код отсутствует, отключён, вне срока действия, исчерпан или не подходит клиенту, точке либо сумме. |
         | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
         | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
+        | PHOTO_TOO_LARGE | 413 | Файл фотографии или размер изображения превышает установленный лимит. |
+        | PHOTO_UNSUPPORTED_FORMAT | 415 | Файл не является изображением JPEG или PNG. |
+        | PHOTO_STORAGE_UNAVAILABLE | 503 | Запись фотографии в хранилище недоступна. |
         | REQUEST_ERROR | 4xx | Техническая ошибка запроса без подходящего бизнес-кода: например, неподдерживаемый метод (405), формат ответа (406) или тела запроса (415). Исходный HTTP-статус сохраняется. |
         | INTERNAL_ERROR | 5xx | Внутренняя ошибка сервера. |
 
@@ -170,6 +173,9 @@ components:
         - PROMO_CODE_NOT_APPLICABLE
         - CANCELLATION_NOT_ALLOWED
         - PLACE_PAUSE_NOT_ALLOWED
+        - PHOTO_TOO_LARGE
+        - PHOTO_UNSUPPORTED_FORMAT
+        - PHOTO_STORAGE_UNAVAILABLE
         - REQUEST_ERROR
         - INTERNAL_ERROR
     ErrorResponse:
