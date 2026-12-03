@@ -6,6 +6,8 @@ import Dialog from 'primevue/dialog'
 import { usePlace, useManagedPlace, useClock, placeStatusLabels } from '../../app/query'
 import { errorMessage } from '../../shared/api/errors'
 import { formatTime } from '../../shared/lib/format'
+import { resolvePhotoUrl } from '../../shared/lib/media'
+import PhotoUploader from '../../shared/ui/PhotoUploader.vue'
 import { useSessionStore } from '../auth/session'
 import { usePlaceActions } from './usePlaceActions'
 import { scheduleErrors, schedulePatch, type Schedule } from './schedule'
@@ -16,6 +18,11 @@ const managed = useManagedPlace()
 const actions = usePlaceActions()
 const { now, online } = useClock()
 const displayPlace = computed(() => (session.canManage ? managed.data.value : place.data.value))
+const placePhotoUrl = computed(() => resolvePhotoUrl(displayPlace.value?.photo))
+const placePhotoFailed = ref(false)
+watch(placePhotoUrl, () => {
+  placePhotoFailed.value = false
+})
 const statusError = computed(() => (session.canManage ? managed.error.value : place.error.value))
 const updatedAt = computed(() =>
   session.canManage ? managed.dataUpdatedAt.value : place.dataUpdatedAt.value,
@@ -159,7 +166,16 @@ const dialogPt = {
     {{ errorMessage(statusError, 'place') }}
   </div>
   <section v-if="displayPlace" class="place-card surface">
-    <div class="place-illustration"><Store :size="64" :stroke-width="1.3" /></div>
+    <div class="place-illustration">
+      <img
+        v-if="placePhotoUrl && !placePhotoFailed"
+        :src="placePhotoUrl"
+        :alt="`Фотография точки ${displayPlace.name}`"
+        class="place-cover"
+        @error="placePhotoFailed = true"
+      />
+      <Store v-else :size="64" :stroke-width="1.3" aria-hidden="true" />
+    </div>
     <div class="place-card-content">
       <span
         class="badge"
@@ -336,6 +352,24 @@ const dialogPt = {
       </form>
       <p v-else class="muted">Загружаем график работы…</p>
     </section>
+
+    <PhotoUploader
+      v-if="managed.data.value"
+      title="Фотография точки"
+      description="Обложка витрины для клиентов. Доступна для обновления в любой момент, в том числе когда точка закрыта."
+      :photo="managed.data.value.photo"
+      :busy="actions.photoBusy.value"
+      :disabled="!online || !session.canManage"
+      :error="actions.photoError.value"
+      :notice="actions.photoNotice.value"
+      :alt="`Обложка точки ${managed.data.value.name}`"
+      @upload="actions.uploadPhoto"
+      @remove="actions.removePhoto"
+    >
+      <template #fallback>
+        <Store :size="36" :stroke-width="1.4" aria-hidden="true" />
+      </template>
+    </PhotoUploader>
   </div>
   <Dialog
     :visible="pauseVisible"
@@ -399,6 +433,15 @@ const dialogPt = {
   gap: 20px;
   max-width: 1000px;
   margin-top: 24px;
+}
+.place-illustration {
+  overflow: hidden;
+}
+.place-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .management-block {
   display: grid;

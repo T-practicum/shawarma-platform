@@ -20,10 +20,13 @@ vi.mock('../../shared/api/operations', () => ({
   pausePlace: vi.fn(),
   resumePlace: vi.fn(),
   updatePlaceSchedule: vi.fn(),
+  uploadPlacePhoto: vi.fn(),
+  removePlacePhoto: vi.fn(),
 }))
 
 const placeFixture = (changes: Partial<ManagedPlace> = {}): ManagedPlace => ({
   place_id: 1,
+  photo: null,
   name: 'Точка у Вуза',
   opening_time: '10:00',
   closing_time: '22:00',

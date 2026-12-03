@@ -1704,6 +1704,17 @@ a.order-title:hover {
 }
 
 @media (max-width: 479px) {
+  .sidebar {
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+  .navigation {
+    gap: 4px;
+  }
+  .navigation a {
+    padding: 4px 6px;
+    font-size: 12px;
+    line-height: 16px;
+  }
   .page-heading > .button {
     width: 100%;
   }
