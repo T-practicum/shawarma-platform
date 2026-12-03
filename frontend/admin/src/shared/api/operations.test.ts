@@ -56,6 +56,7 @@ describe('API authentication and isolation', () => {
         if (request.url.endsWith('/places/1'))
           return jsonResponse({
             id: 1,
+            photo: null,
             name: 'Точка',
             address: 'Уфа',
             status: 'OPEN',
