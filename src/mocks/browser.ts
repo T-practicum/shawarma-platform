@@ -10,7 +10,7 @@ const backend = new FixtureBackend(saved || undefined)
 const demoAccount = backend.state.accounts.find(account => account.phone === demoPhone)
 const sampleOrder: Order = {
   order_id: 104, place_id: 1, status: 'COMPLETED', order_type: 'PICKUP', customer_name: 'Покупатель',
-  total_amount: 270, created_at: '2026-11-17T12:00:00Z', completed_at: '2026-11-17T12:15:00Z',
+  subtotal_amount: 270, discount_amount: 0, total_amount: 270, created_at: '2026-11-17T12:00:00Z', completed_at: '2026-11-17T12:15:00Z',
   items: [{ dish_name: 'Шаурма классическая', quantity: 1, base_price: 270, subtotal: 270 }], review: null,
 }
 if (demoAccount) {
