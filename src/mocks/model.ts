@@ -3,8 +3,8 @@ import { dateSchema, idSchema, orderReviewRequestSchema, promoPreviewRequestSche
 export const demoPhone = '+79000000001'
 export const demoPassword = 'shawarma-dev'
 export const places: Place[] = [
-  { id: 1, name: 'Шаурма у Вуза', address: 'Уфа, ул. Заки Валиди, 32', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null },
-  { id: 2, name: 'Шаурма у Парка', address: 'Уфа, ул. Ленина, 45', status: 'OPEN', opening_time: '10:00', closing_time: '22:00', photo: null },
+  { id: 1, name: 'Шаурма у Вуза', address: 'Уфа, ул. Заки Валиди, 32', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null, coordinates: { latitude: 54.726138, longitude: 55.943269 } },
+  { id: 2, name: 'Шаурма у Парка', address: 'Уфа, ул. Ленина, 45', status: 'OPEN', opening_time: '10:00', closing_time: '22:00', photo: null, coordinates: null },
 ]
 export const menu: MenuItem[] = [
   { id: 12, name: 'Шаурма классическая', description: 'Куриное филе, свежие овощи и чесночный соус в тонком лаваше.', base_price: 270, category: 'SHAWARMA', is_available: true, photo: null, modifiers: [{ id: 102, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }, { id: 103, name: 'Сыр', price: 40, type: 'ADDON', is_available: true }, { id: 104, name: 'Лук', price: 0, type: 'EXCLUSION', is_available: true }] },
@@ -15,13 +15,29 @@ export const menu: MenuItem[] = [
   { id: 17, name: 'Лимонад', description: 'Освежающий напиток с лимоном.', base_price: 120, category: 'DRINKS', is_available: true, photo: null, modifiers: [] },
 ]
 type Account = { user_id: number; name: string; phone: string }
-type State = { accounts: Account[]; carts: Record<number, Cart>; orders: Record<number, Order[]>; favorites: Record<number, number[]>; reviewIds: Record<number, number>; nextItem: number; nextOrder: number }
+type RefreshSessionState = { id: string; userId: number; currentToken: string; usedTokens: string[]; expiresAt: number; absoluteExpiresAt: number; revoked: boolean }
+type State = { accounts: Account[]; carts: Record<number, Cart>; orders: Record<number, Order[]>; favorites: Record<number, number[]>; reviewIds: Record<number, number>; refreshSessions?: RefreshSessionState[]; activeRefreshToken?: string | null; nextItem: number; nextOrder: number }
 type Cursor = { time: bigint; id: bigint }
+const ACCESS_LIFETIME_SECONDS = 900
+const REFRESH_IDLE_MS = 7 * 24 * 3600_000
+const REFRESH_ABSOLUTE_MS = 30 * 24 * 3600_000
+const REFRESH_COOKIE_NAME = 'shawarma_customer_refresh'
+let tokenSerial = 0
 const emptyCart = (): Cart => ({ cart_id: null, place_id: null, items: [], total_amount: 0, updated_at: null })
 const base64 = (value: string) => btoa(unescape(encodeURIComponent(value))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
-export function tokenFor(account: Account) {
-  const claims = { ...account, role: 'ROLE_CUSTOMER', exp: Math.floor(Date.now() / 1000) + 3600 }
+export function tokenFor(account: Account, now = Date.now()) {
+  const iat = Math.floor(now / 1000)
+  const claims = { ...account, role: 'ROLE_CUSTOMER', iat, exp: iat + ACCESS_LIFETIME_SECONDS, jti: `demo-${++tokenSerial}` }
   return `${base64('{"alg":"none"}')}.${base64(JSON.stringify(claims))}.demo-signature`
+}
+function readCookie(request: Request, names: string[]): string | null {
+  const header = request.headers.get('cookie')
+  if (!header) return null
+  for (const part of header.split(';')) {
+    const [rawName, ...rest] = part.trim().split('=')
+    if (rawName && names.includes(rawName)) return rest.join('=')
+  }
+  return null
 }
 
 export class FixtureBackend {
@@ -37,10 +53,32 @@ export class FixtureBackend {
   persist?: (state: State) => void
 
   constructor(saved?: Omit<State, 'favorites' | 'reviewIds'> & Partial<Pick<State, 'favorites' | 'reviewIds'>>) {
-    if (saved) this.state = { ...saved, favorites: saved.favorites ?? {}, reviewIds: saved.reviewIds ?? {} }
+    if (saved) this.state = { ...saved, favorites: saved.favorites ?? {}, reviewIds: saved.reviewIds ?? {}, refreshSessions: saved.refreshSessions ?? [], activeRefreshToken: saved.activeRefreshToken ?? null }
   }
-  private response(data: unknown, status = 200) { return status === 204 ? new Response(null, { status }) : Response.json(data, { status }) }
-  private error(code: string, status: number) { return this.response({ code, status, message: code, timestamp: new Date().toISOString(), path: '/api/v1' }, status) }
+  private response(data: unknown, status = 200, extraHeaders?: Record<string, string>) {
+    return status === 204
+      ? new Response(null, { status, headers: extraHeaders })
+      : Response.json(data, { status, headers: extraHeaders })
+  }
+  private error(code: string, status: number, extraHeaders?: Record<string, string>) {
+    return this.response({ code, status, message: code, timestamp: new Date().toISOString(), path: '/api/v1' }, status, extraHeaders)
+  }
+  private cookieHeaders(value: string, maxAgeSeconds: number): Record<string, string> {
+    return {
+      'Set-Cookie': `${REFRESH_COOKIE_NAME}=${value}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Strict`,
+      'Cache-Control': 'no-store',
+    }
+  }
+  private nextRefreshToken(): string {
+    return `demo_refresh_${++tokenSerial}_${Math.random().toString(36).slice(2, 12)}`.padEnd(43, '0')
+  }
+  private findRefreshSession(token: string | null): RefreshSessionState | undefined {
+    if (!token) return undefined
+    return (this.state.refreshSessions ?? []).find(entry => entry.currentToken === token || entry.usedTokens.includes(token))
+  }
+  private presentedRefreshToken(request: Request): string | null {
+    return readCookie(request, [REFRESH_COOKIE_NAME, `__Host-${REFRESH_COOKIE_NAME}`]) ?? this.state.activeRefreshToken ?? null
+  }
   private save() { this.persist?.(this.state) }
   private readCart(userId: number): Cart {
     const cart = structuredClone(this.state.carts[userId] || emptyCart())
@@ -96,6 +134,49 @@ export class FixtureBackend {
     const url = new URL(request.url)
     const pathname = url.pathname.replace(/^\/api\/v1/, '')
     const method = request.method
+    if (this.delayMs) await new Promise(resolve => setTimeout(resolve, this.delayMs))
+    if (pathname === '/auth/refresh' && method === 'POST') {
+      if (request.headers.get('x-auth-request') !== '1') return this.error('ACCESS_DENIED', 403)
+      const now = Date.now()
+      const presented = this.presentedRefreshToken(request)
+      const session = this.findRefreshSession(presented)
+      if (!session || session.revoked || session.expiresAt <= now) {
+        this.state.activeRefreshToken = null
+        this.save()
+        return this.error('AUTHENTICATION_FAILED', 401, this.cookieHeaders('', 0))
+      }
+      if (session.currentToken !== presented) {
+        session.revoked = true
+        this.state.activeRefreshToken = null
+        this.save()
+        return this.error('AUTHENTICATION_FAILED', 401, this.cookieHeaders('', 0))
+      }
+      const account = this.state.accounts.find(candidate => candidate.user_id === session.userId)
+      if (!account) {
+        session.revoked = true
+        this.state.activeRefreshToken = null
+        this.save()
+        return this.error('AUTHENTICATION_FAILED', 401, this.cookieHeaders('', 0))
+      }
+      session.usedTokens.push(session.currentToken)
+      session.currentToken = this.nextRefreshToken()
+      session.expiresAt = Math.min(now + REFRESH_IDLE_MS, session.absoluteExpiresAt)
+      this.state.activeRefreshToken = session.currentToken
+      this.save()
+      return this.response(
+        { access_token: tokenFor(account, now), token_type: 'Bearer', expires_in: ACCESS_LIFETIME_SECONDS },
+        200,
+        this.cookieHeaders(session.currentToken, Math.max(1, Math.floor((session.expiresAt - now) / 1000))),
+      )
+    }
+    if (pathname === '/auth/logout' && method === 'POST') {
+      if (request.headers.get('x-auth-request') !== '1') return this.error('ACCESS_DENIED', 403)
+      const session = this.findRefreshSession(this.presentedRefreshToken(request))
+      if (session) session.revoked = true
+      this.state.activeRefreshToken = null
+      this.save()
+      return this.response(null, 204, this.cookieHeaders('', 0))
+    }
     let body: Record<string, unknown> = {}
     if (method === 'POST' || method === 'PATCH') {
       try {
@@ -103,7 +184,6 @@ export class FixtureBackend {
         if (body === null || typeof body !== 'object') return this.error('VALIDATION_ERROR', 400)
       } catch { return this.error('VALIDATION_ERROR', 400) }
     }
-    if (this.delayMs) await new Promise(resolve => setTimeout(resolve, this.delayMs))
     if (pathname === '/business/places') return this.response(this.places)
     const placeMatch = pathname.match(/^\/business\/places\/(\d+)$/)
     if (placeMatch) return this.places.find(place => place.id === Number(placeMatch[1])) ? this.response(this.places.find(place => place.id === Number(placeMatch[1]))) : this.error('RESOURCE_NOT_FOUND', 404)
@@ -118,7 +198,21 @@ export class FixtureBackend {
     if (pathname === '/auth/login') {
       const account = this.state.accounts.find(account => account.phone === body.phone)
       if (!account || this.passwords.get(account.phone) !== body.password) return this.error('AUTHENTICATION_FAILED', 401)
-      return this.response({ access_token: tokenFor(account), token_type: 'Bearer', expires_in: 3600 })
+      const now = Date.now()
+      const previous = this.findRefreshSession(this.presentedRefreshToken(request))
+      if (previous) previous.revoked = true
+      const refreshToken = this.nextRefreshToken()
+      this.state.refreshSessions = [
+        ...(this.state.refreshSessions ?? []).filter(entry => !entry.revoked && entry.expiresAt > now),
+        { id: `demo-session-${++tokenSerial}`, userId: account.user_id, currentToken: refreshToken, usedTokens: [], expiresAt: now + REFRESH_IDLE_MS, absoluteExpiresAt: now + REFRESH_ABSOLUTE_MS, revoked: false },
+      ]
+      this.state.activeRefreshToken = refreshToken
+      this.save()
+      return this.response(
+        { access_token: tokenFor(account, now), token_type: 'Bearer', expires_in: ACCESS_LIFETIME_SECONDS },
+        200,
+        this.cookieHeaders(refreshToken, Math.floor(REFRESH_IDLE_MS / 1000)),
+      )
     }
     let userId = 0
     let role: string | undefined

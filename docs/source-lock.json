@@ -30,25 +30,25 @@
       "repository": "shawarma-platform",
       "sourcePath": "docs/api/_common.yaml",
       "destinationPath": "docs/api/_common.yaml",
-      "sourceCommit": "9ed421800d12c3359610cca2dbe5cf82e3564329",
-      "bytes": 15089,
-      "sha256": "85ef9074d22324ef1135bf59136bab96e2b434219d9235319774b309538d173d"
+      "sourceCommit": "adac2825716b70bd6e83fd105dc3480be1c95de3",
+      "bytes": 17747,
+      "sha256": "d9f1b03cd27aff1dc8c123da28ee3a4da66b624dff508cbc18e994c68ad8be43"
     },
     {
       "repository": "shawarma-platform",
       "sourcePath": "docs/api/backend_api.yaml",
       "destinationPath": "docs/api/backend_api.yaml",
-      "sourceCommit": "9ed421800d12c3359610cca2dbe5cf82e3564329",
-      "bytes": 116178,
-      "sha256": "dcd6073695f3b466cad83364374bba9973572ee09e64c13daeb9c0f5af5d0036"
+      "sourceCommit": "adac2825716b70bd6e83fd105dc3480be1c95de3",
+      "bytes": 136841,
+      "sha256": "b5ad66f0716523c34b5fc0556ca8276d856672f4b0214b50c6a600fe36c20b4c"
     },
     {
       "repository": "shawarma-platform",
       "sourcePath": "docs/api/client_api.yaml",
       "destinationPath": "docs/api/client_api.yaml",
-      "sourceCommit": "9ed421800d12c3359610cca2dbe5cf82e3564329",
-      "bytes": 74161,
-      "sha256": "640298cc96d5f71a4963e7fc5e79ec9cf4948ead023b6821459d98eab169dab6"
+      "sourceCommit": "adac2825716b70bd6e83fd105dc3480be1c95de3",
+      "bytes": 77236,
+      "sha256": "e5c616a6efc2de7f7df45c50ec6b2e22ddb8798016b5ce6c1dc1b54cbff89494"
     },
     {
       "repository": "shawarma-platform",
