@@ -119,7 +119,7 @@ const initials = computed(() =>
             class="icon-button logout"
             aria-label="Выйти из аккаунта"
             title="Выйти из аккаунта"
-            @click="session.logout()"
+            @click="void session.signOut()"
           >
             <LogOut :size="20" /><span>Выйти</span>
           </button>
@@ -144,7 +144,7 @@ const initials = computed(() =>
                 : 'Доступ к управлению не подтверждён. Войдите снова.'
             }}
           </p>
-          <button class="button secondary" @click="session.logout()">Войти снова</button>
+          <button class="button secondary" @click="void session.signOut()">Войти снова</button>
         </div>
         <div v-else-if="session.profileError" class="notice warning session-notice" role="alert">
           <p>

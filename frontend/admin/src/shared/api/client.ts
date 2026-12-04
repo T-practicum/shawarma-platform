@@ -19,8 +19,15 @@ const configuredTimeout = Number(import.meta.env.VITE_API_TIMEOUT_MS || 10000)
 const timeoutMs =
   Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 10000
 
+const nonCommandAuthPaths = new Set([
+  '/business/auth/login',
+  '/business/auth/refresh',
+  '/business/auth/logout',
+])
+
 export const apiClient = createClient<ApiPaths>({
   baseUrl: apiBaseUrl,
+  credentials: 'same-origin',
   // Resolve fetch at request time so the dev worker and test transport can start
   // after modules load without retaining a reference to the real network.
   fetch: (request) => globalThis.fetch(request),
@@ -28,7 +35,7 @@ export const apiClient = createClient<ApiPaths>({
 
 apiClient.use({
   async onResponse({ request, response, schemaPath }) {
-    const command = request.method !== 'GET' && schemaPath !== '/business/auth/login'
+    const command = request.method !== 'GET' && !nonCommandAuthPaths.has(schemaPath)
     if (response.status === 204) return response
     let body: unknown
     try {
@@ -60,7 +67,7 @@ apiClient.use({
   },
 })
 
-/** No retries: callers decide when to read again; commands must never be replayed. */
+/** No silent command retries: reads recover from 401 via refresh; mutations never replay. */
 export async function apiRequest<T>(
   execute: (context: RequestContext) => Promise<ApiResult>,
   schema: z.ZodTypeAny,
@@ -73,8 +80,11 @@ export async function apiRequest<T>(
   } = {},
 ): Promise<T> {
   const session = useSessionStore()
-  if (!options.public && !session.ensureCurrent()) {
-    throw new ApiError('Authentication required', { status: 401, kind: 'http' })
+  if (!options.public) {
+    await session.ensureFreshToken(options.mutation ? 30_000 : 5_000)
+    if (!session.ensureCurrent()) {
+      throw new ApiError('Authentication required', { status: 401, kind: 'http' })
+    }
   }
   // A failed profile read happens before any command is sent, so its outcome is known.
   const startingGeneration = session.generation
@@ -109,10 +119,10 @@ export async function apiRequest<T>(
     timedOut = true
     controller.abort()
   }, timeoutMs)
-  const headers: Record<string, string> = {}
-  if (!options.public && session.token) headers.Authorization = `Bearer ${session.token}`
 
-  try {
+  const sendOnce = async (bearerToken: string | null): Promise<T> => {
+    const headers: Record<string, string> = {}
+    if (!options.public && bearerToken) headers.Authorization = `Bearer ${bearerToken}`
     if (controller.signal.aborted) throw new DOMException('Request aborted', 'AbortError')
     dispatched = true
     const result = await execute({ signal: controller.signal, headers })
@@ -140,7 +150,9 @@ export async function apiRequest<T>(
       })
     }
     return parsed.data as T
-  } catch (cause) {
+  }
+
+  const handleError = (cause: unknown): never => {
     if (session.generation !== generation)
       throw new ApiError('Session changed', { kind: 'session-changed' })
     if (options.manager && session.accessGeneration !== accessGeneration)
@@ -162,6 +174,56 @@ export async function apiRequest<T>(
       outcomeUnknown: options.mutation === true && dispatched,
       cause,
     })
+  }
+
+  const sentToken = session.token
+  try {
+    return await sendOnce(sentToken)
+  } catch (cause) {
+    if (
+      cause instanceof ApiError &&
+      !options.public &&
+      cause.status === 401 &&
+      session.generation === generation &&
+      (!options.manager || session.accessGeneration === accessGeneration)
+    ) {
+      let refreshed = false
+      try {
+        refreshed = await session.refresh({ failedToken: sentToken })
+      } catch (refreshError) {
+        if (refreshError instanceof ApiError && refreshError.kind === 'session-changed') {
+          throw refreshError
+        }
+        if (
+          refreshError instanceof ApiError &&
+          (refreshError.status === 401 || refreshError.status === 403)
+        ) {
+          session.logout('unauthorized')
+          throw cause
+        }
+        throw refreshError
+      }
+      if (!refreshed) {
+        session.logout('unauthorized')
+        throw cause
+      }
+      if (session.generation !== generation)
+        throw new ApiError('Session changed', { kind: 'session-changed' })
+      if (options.manager && session.accessGeneration !== accessGeneration)
+        throw new ApiError('Права доступа изменились.', { kind: 'access-changed' })
+      if (options.mutation) {
+        throw new ApiError('Сессия обновлена. Проверьте данные и повторите действие.', {
+          kind: 'validation',
+          status: 401,
+        })
+      }
+      try {
+        return await sendOnce(session.token)
+      } catch (retryCause) {
+        return handleError(retryCause)
+      }
+    }
+    return handleError(cause)
   } finally {
     clearTimeout(timer)
     options.signal?.removeEventListener('abort', abort)

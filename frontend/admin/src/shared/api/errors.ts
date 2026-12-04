@@ -45,6 +45,8 @@ const codeMessages: Record<string, string> = {
   CANCELLATION_NOT_ALLOWED:
     'Эта причина отмены сейчас недоступна. Проверьте статус заказа и время готовности.',
   PLACE_PAUSE_NOT_ALLOWED: 'Сейчас нельзя приостановить приём заказов. Обновим состояние точки.',
+  PLACE_COORDINATES_CONFLICT:
+    'Координаты точки уже изменились другим сотрудником. Проверьте актуальные значения.',
   PROMO_CODE_ALREADY_EXISTS: 'Такой промокод уже существует. Придумайте другой код.',
   PHOTO_TOO_LARGE:
     'Фотография слишком большая. Выберите JPEG или PNG до 8 МБ (не более 24 Мп и 12 000 px по длинной стороне).',
@@ -125,6 +127,7 @@ const documentedStatuses: Record<string, readonly number[]> = {
   ORDER_STATUS_TRANSITION_NOT_ALLOWED: [409],
   CANCELLATION_NOT_ALLOWED: [409],
   PLACE_PAUSE_NOT_ALLOWED: [409],
+  PLACE_COORDINATES_CONFLICT: [409],
   PROMO_CODE_ALREADY_EXISTS: [409],
   PHOTO_TOO_LARGE: [413],
   PHOTO_UNSUPPORTED_FORMAT: [415],

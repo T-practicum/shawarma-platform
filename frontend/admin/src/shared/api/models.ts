@@ -11,6 +11,8 @@ export type EmployeeUpdate = BusinessComponents['schemas']['EmployeeUpdateReques
 export type AdminPlaceCreate = BusinessComponents['schemas']['PlaceCreateRequest']
 export type AdminManagerCreate = BusinessComponents['schemas']['ManagerCreateRequest']
 export type ManagedPlace = BusinessComponents['schemas']['ManagedPlaceResponse']
+export type PlaceCoordinates = BusinessComponents['schemas']['PlaceCoordinates']
+export type PlaceCoordinatesUpdate = BusinessComponents['schemas']['PlaceCoordinatesUpdateRequest']
 export type PlaceScheduleUpdate = BusinessComponents['schemas']['PlaceScheduleUpdateRequest']
 export type PlaceStatusResponse = BusinessComponents['schemas']['PlaceStatusResponse']
 export type PlacePause = BusinessComponents['schemas']['PlacePauseRequest']
@@ -138,9 +140,32 @@ export const uploadedPhotoSchema = z.object({
   height: z.number().int().min(1).max(1600),
 })
 
+export const placeCoordinatesValueSchema = z.strictObject({
+  latitude: z
+    .number()
+    .finite('Укажите корректную широту.')
+    .min(-90, 'Широта должна быть от −90 до 90.')
+    .max(90, 'Широта должна быть от −90 до 90.')
+    .refine(hasAtMostSixDecimals, 'Укажите широту с точностью до 6 знаков после запятой.'),
+  longitude: z
+    .number()
+    .finite('Укажите корректную долготу.')
+    .min(-180, 'Долгота должна быть от −180 до 180.')
+    .max(180, 'Долгота должна быть от −180 до 180.')
+    .refine(hasAtMostSixDecimals, 'Укажите долготу с точностью до 6 знаков после запятой.'),
+})
+
+export const placeCoordinatesSchema = placeCoordinatesValueSchema.nullable()
+
+export const placeCoordinatesUpdateSchema = z.strictObject({
+  coordinates: placeCoordinatesSchema,
+  expected_coordinates: placeCoordinatesSchema,
+})
+
 export const placeSchema = z.object({
   id: safeIdSchema,
   photo: photoSchema,
+  coordinates: placeCoordinatesSchema,
   name: textSchema,
   address: textSchema,
   status: z.enum(['OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED']),
@@ -152,7 +177,7 @@ export const placeSchema = z.object({
 export const tokenResponseSchema = z.object({
   access_token: z.string().min(1),
   token_type: z.literal('Bearer'),
-  expires_in: z.literal(3600),
+  expires_in: z.number().int().min(1).max(2147483647),
 })
 
 /** API lengths count Unicode code points; preserve the original text exactly. */
@@ -235,6 +260,7 @@ export const placeStatusResponseSchema = z.object({
 export const managedPlaceSchema = placeStatusResponseSchema
   .extend({
     photo: photoSchema,
+    coordinates: placeCoordinatesSchema,
     name: unicodeText(150),
     opening_time: placeTimeSchema,
     closing_time: placeTimeSchema,
@@ -246,6 +272,10 @@ export const placePauseSchema = z.strictObject({
 
 function hasAtMostTwoDecimals(value: number) {
   return Math.abs(value * 100 - Math.round(value * 100)) < 1e-8
+}
+
+function hasAtMostSixDecimals(value: number) {
+  return Math.abs(value * 1_000_000 - Math.round(value * 1_000_000)) < 1e-6
 }
 
 function unicodeNonBlankText(maximum: number) {

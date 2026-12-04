@@ -93,6 +93,7 @@ describe('kitchen command coordination', () => {
     expect(changeOrderStatus).toHaveBeenCalledOnce()
     expect(getOrder).toHaveBeenCalledTimes(2)
     expect(actions.uncertain.value).toBeNull()
+    vi.useRealTimers()
   })
 
   it('requires explicit acknowledgement after three unchanged successful reads', async () => {
@@ -108,6 +109,7 @@ describe('kitchen command coordination', () => {
     expect(changeOrderStatus).toHaveBeenCalledOnce()
     actions.acknowledge()
     expect(actions.uncertain.value).toBeNull()
+    vi.useRealTimers()
   })
 
   it('refreshes a documented 409 and preserves the conflict explanation', async () => {
@@ -155,6 +157,7 @@ describe('kitchen command coordination', () => {
     await actions.execute(orderFixture(), { status: 'COOKING' })
     expect(changeOrderStatus).not.toHaveBeenCalled()
     expect(actions.failure.value).toContain('Данные устарели')
+    vi.useRealTimers()
   })
 
   it('checks order freshness after waiting for profile verification', async () => {
@@ -166,6 +169,7 @@ describe('kitchen command coordination', () => {
     await actions.execute(orderFixture(), { status: 'COOKING' })
     expect(changeOrderStatus).not.toHaveBeenCalled()
     expect(actions.failure.value).toContain('Данные устарели')
+    vi.useRealTimers()
   })
 
   it('does not mark the entire queue fresh after verifying just one order', async () => {

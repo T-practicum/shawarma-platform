@@ -29,11 +29,13 @@ async function fixture(
       full_name: actor.full_name,
       sub: actor.username,
       iat: issued,
-      exp: issued + 3600,
+      exp: issued + 900,
+      jti: 'menu-jti',
     }),
   ).toString('base64url')}.test`
 
   let createPosts = 0
+  let hasRefreshSession = false
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -52,8 +54,20 @@ async function fixture(
         status,
       )
 
-    if (path.endsWith('/auth/login'))
-      return json({ access_token: token, token_type: 'Bearer', expires_in: 3600 })
+    if (path.endsWith('/auth/login')) {
+      hasRefreshSession = true
+      return json({ access_token: token, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/refresh')) {
+      if (request.headers()['x-auth-request'] !== '1') return error(403, 'ACCESS_DENIED')
+      if (!hasRefreshSession) return error(401, 'AUTHENTICATION_FAILED')
+      return json({ access_token: token, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/logout')) {
+      if (request.headers()['x-auth-request'] !== '1') return error(403, 'ACCESS_DENIED')
+      hasRefreshSession = false
+      return route.fulfill({ status: 204 })
+    }
     if (path.endsWith('/places/1')) return json(place)
     if (request.headers().authorization !== `Bearer ${token}`)
       return error(401, 'AUTHENTICATION_FAILED')
@@ -65,6 +79,7 @@ async function fixture(
       return json({
         place_id: place.id,
         photo: place.photo,
+        coordinates: place.coordinates,
         name: place.name,
         opening_time: place.opening_time,
         closing_time: place.closing_time,
