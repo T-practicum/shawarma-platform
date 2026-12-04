@@ -27,6 +27,7 @@ public class AdminSecurityConfiguration {
 
     private static final String HEADER = "X-Admin-Password";
     private static final String AUTHORITY = "ROLE_PLATFORM_ADMIN";
+    private static final String PROMO_CODES = "/api/v1/admin/promo-codes";
     public static final String REQUIRE_ADMIN = "hasAuthority('" + AUTHORITY + "')";
 
     @Bean
@@ -42,7 +43,14 @@ public class AdminSecurityConfiguration {
                         handler.authenticationEntryPoint(errors::commenceAdmin).accessDeniedHandler(errors))
                 .addFilterBefore(new AdminPasswordFilter(password), AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(access -> access.requestMatchers(
-                                HttpMethod.POST, "/api/v1/admin/places", "/api/v1/admin/places/{placeId}/managers")
+                                HttpMethod.POST,
+                                "/api/v1/admin/places",
+                                "/api/v1/admin/places/{placeId}/managers",
+                                PROMO_CODES)
+                        .hasAuthority(AUTHORITY)
+                        .requestMatchers(HttpMethod.GET, PROMO_CODES)
+                        .hasAuthority(AUTHORITY)
+                        .requestMatchers(HttpMethod.DELETE, PROMO_CODES + "/{promoId}")
                         .hasAuthority(AUTHORITY)
                         .anyRequest()
                         .denyAll())

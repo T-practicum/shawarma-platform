@@ -1,5 +1,7 @@
 package shawarma.business.promo.application;
 
+import static shawarma.common.security.AdminSecurityConfiguration.REQUIRE_ADMIN;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -12,7 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.business.auth.application.ActiveManagerAccess;
-import shawarma.business.promo.domain.PlacePromoCode;
+import shawarma.business.promo.domain.ManagedPromoCode;
 import shawarma.business.promo.persistence.PromoManagementRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
@@ -22,17 +24,51 @@ import shawarma.shared.promo.PromoCode;
 
 @Service
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('MANAGER')")
 @Transactional
 public class PromoManagementService {
+
+    private static final String REQUIRE_MANAGER = "hasRole('MANAGER')";
 
     private final ActiveManagerAccess managers;
     private final PromoManagementRepository promos;
     private final Clock clock;
 
+    @PreAuthorize(REQUIRE_MANAGER)
     @Transactional(readOnly = true)
     public Page list(long placeId, int limit, String cursor) {
         managers.check(placeId);
+        return listByPlace(placeId, limit, cursor);
+    }
+
+    @PreAuthorize(REQUIRE_ADMIN)
+    @Transactional(readOnly = true)
+    public Page listGlobal(int limit, String cursor) {
+        return listByPlace(null, limit, cursor);
+    }
+
+    @PreAuthorize(REQUIRE_MANAGER)
+    public CreatedPromo create(long placeId, CreatePromo request) {
+        long employeeId = managers.lock(placeId);
+        return insert(placeId, employeeId, request);
+    }
+
+    @PreAuthorize(REQUIRE_ADMIN)
+    public CreatedPromo createGlobal(CreatePromo request) {
+        return insert(null, null, request);
+    }
+
+    @PreAuthorize(REQUIRE_MANAGER)
+    public void disable(long placeId, long promoId) {
+        managers.lock(placeId);
+        disableByPlace(placeId, promoId);
+    }
+
+    @PreAuthorize(REQUIRE_ADMIN)
+    public void disableGlobal(long promoId) {
+        disableByPlace(null, promoId);
+    }
+
+    private Page listByPlace(Long placeId, int limit, String cursor) {
         if (limit < 1 || limit > 100) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "limit должен быть от 1 до 100");
         }
@@ -46,35 +82,36 @@ public class PromoManagementService {
         return new Page(rows.subList(0, limit), last.createdAt() + "/" + last.id());
     }
 
-    public CreatedPromo create(
-            long placeId,
-            PromoCode code,
-            Long userId,
-            DiscountType type,
-            BigDecimal value,
-            Instant start,
-            Instant expiry,
-            Long maxUses) {
-        long employeeId = managers.lock(placeId);
-        var startsAt = postgresTime(start);
-        var expiresAt = postgresTime(expiry);
+    private CreatedPromo insert(Long placeId, Long employeeId, CreatePromo request) {
+        var startsAt = postgresTime(request.startsAt());
+        var expiresAt = postgresTime(request.expiresAt());
         if (startsAt != null && expiresAt != null && !startsAt.isBefore(expiresAt)) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Срок действия должен заканчиваться после начала");
         }
-        if (type == DiscountType.PERCENT && value.compareTo(BigDecimal.valueOf(100)) > 0) {
+        if (request.discountType() == DiscountType.PERCENT
+                && request.discountValue().compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Процент скидки не может быть больше 100");
         }
-        if (userId != null && !promos.lockCustomerReference(userId)) {
+        if (request.userId() != null && !promos.lockCustomerReference(request.userId())) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Некорректный идентификатор клиента");
         }
         var createdAt = clock.instant().atOffset(ZoneOffset.UTC);
-        long id = promos.insert(placeId, employeeId, code, userId, type, value, startsAt, expiresAt, maxUses, createdAt)
+        long id = promos.insert(
+                        placeId,
+                        employeeId,
+                        request.code(),
+                        request.userId(),
+                        request.discountType(),
+                        request.discountValue(),
+                        startsAt,
+                        expiresAt,
+                        request.maxUses(),
+                        createdAt)
                 .orElseThrow(() -> new ApiException(ErrorCode.PROMO_CODE_ALREADY_EXISTS, "Промокод уже существует"));
-        return new CreatedPromo(id, code.value());
+        return new CreatedPromo(id, request.code().value());
     }
 
-    public void disable(long placeId, long promoId) {
-        managers.lock(placeId);
+    private void disableByPlace(Long placeId, long promoId) {
         if (!promos.lock(placeId, promoId)) {
             throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Промокод не найден");
         }
@@ -85,9 +122,18 @@ public class PromoManagementService {
         return time == null ? null : time.truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
     }
 
+    public record CreatePromo(
+            PromoCode code,
+            Long userId,
+            DiscountType discountType,
+            BigDecimal discountValue,
+            Instant startsAt,
+            Instant expiresAt,
+            Long maxUses) {}
+
     public record CreatedPromo(long id, String code) {}
 
-    public record Page(List<PlacePromoCode> items, String nextCursor) {
+    public record Page(List<ManagedPromoCode> items, String nextCursor) {
         public Page {
             items = List.copyOf(items);
         }

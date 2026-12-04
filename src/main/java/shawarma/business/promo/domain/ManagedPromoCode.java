@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import shawarma.shared.promo.DiscountType;
 
-public record PlacePromoCode(
+public record ManagedPromoCode(
         long id,
         String code,
         DiscountType discountType,

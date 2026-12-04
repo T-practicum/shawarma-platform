@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +43,7 @@ import shawarma.support.MutableClock;
 import shawarma.support.PostgresTestConfiguration;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = "security.admin.password=promo-admin-test-secret")
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import({PostgresTestConfiguration.class, PromoCheckoutIntegrationTest.MutableClockConfiguration.class})
@@ -54,8 +53,14 @@ class PromoCheckoutIntegrationTest {
     private static final String ORDERS = "/api/v1/orders";
     private static final String PREVIEW_PATH = "/api/v1/cart/promo-code/preview";
     private static final String MANAGEMENT = "/api/v1/business/places/{placeId}/promo-codes";
+    private static final String ADMIN_PROMOS = "/api/v1/admin/promo-codes";
+    private static final String ADMIN_PROMO = ADMIN_PROMOS + "/{promoId}";
+    private static final String ADMIN_HEADER = "X-Admin-Password";
     private static final String PROMO_ID = "promo_code_id";
     private static final String CODE_FIELD = "code";
+    private static final String DISCOUNT_TYPE = "discount_type";
+    private static final String DISCOUNT_VALUE = "discount_value";
+    private static final String MANAGER = "MANAGER";
     private static final String CODE_PATH = "$.code";
 
     @Autowired
@@ -90,7 +95,7 @@ class PromoCheckoutIntegrationTest {
     void previewsPersonalDiscountAndSnapshotsTheRecalculatedPriceForBothContours() throws Exception {
         var owner = customerWithCart(firstPlace);
         var wrongCustomer = customerWithCart(firstPlace);
-        var manager = staff(firstPlace, "MANAGER");
+        var manager = staff(firstPlace, MANAGER);
         String code = "PERSONAL-" + firstPlace.id();
         mvc.perform(request(
                         post(MANAGEMENT, firstPlace.id()),
@@ -100,9 +105,9 @@ class PromoCheckoutIntegrationTest {
                                 " " + code.toLowerCase(java.util.Locale.ROOT) + " ",
                                 "user_id",
                                 owner.id(),
-                                "discount_type",
+                                DISCOUNT_TYPE,
                                 "PERCENT",
-                                "discount_value",
+                                DISCOUNT_VALUE,
                                 10,
                                 "starts_at",
                                 NOW.toString(),
@@ -150,11 +155,11 @@ class PromoCheckoutIntegrationTest {
 
     @Test
     void enforcesManagerScopeAndKeepsDisabledCodesUnique() throws Exception {
-        var manager = staff(firstPlace, "MANAGER");
-        var otherManager = staff(secondPlace, "MANAGER");
+        var manager = staff(firstPlace, MANAGER);
+        var otherManager = staff(secondPlace, MANAGER);
         var cook = staff(firstPlace, "COOK");
         String code = "PLACE-" + firstPlace.id();
-        var body = Map.of(CODE_FIELD, code, "discount_type", "FIXED", "discount_value", 2);
+        var body = Map.of(CODE_FIELD, code, DISCOUNT_TYPE, "FIXED", DISCOUNT_VALUE, 2);
         mvc.perform(request(post(MANAGEMENT, firstPlace.id()), cook.token(), body))
                 .andExpect(status().isForbidden());
         mvc.perform(request(post(MANAGEMENT, secondPlace.id()), manager.token(), body))
@@ -190,10 +195,10 @@ class PromoCheckoutIntegrationTest {
 
     @Test
     void listsOnlyPlaceCodesWithStablePagination() throws Exception {
-        var manager = staff(firstPlace, "MANAGER");
+        var manager = staff(firstPlace, MANAGER);
         String firstCode = "GENERAL-" + firstPlace.id();
         long firstId = createPlacePromo(
-                firstPlace, manager, Map.of(CODE_FIELD, firstCode, "discount_type", "FIXED", "discount_value", 2));
+                firstPlace, manager, Map.of(CODE_FIELD, firstCode, DISCOUNT_TYPE, "FIXED", DISCOUNT_VALUE, 2));
         String secondCode = "SPENT-" + firstPlace.id();
         var customer = customerWithCart(firstPlace);
         var expiresAt = NOW.minusSeconds(60);
@@ -203,9 +208,9 @@ class PromoCheckoutIntegrationTest {
                 Map.of(
                         CODE_FIELD,
                         secondCode,
-                        "discount_type",
+                        DISCOUNT_TYPE,
                         "PERCENT",
-                        "discount_value",
+                        DISCOUNT_VALUE,
                         10,
                         "user_id",
                         customer.id(),
@@ -215,8 +220,8 @@ class PromoCheckoutIntegrationTest {
                         expiresAt.toString()));
         createPlacePromo(
                 secondPlace,
-                staff(secondPlace, "MANAGER"),
-                Map.of(CODE_FIELD, "OTHER-" + secondPlace.id(), "discount_type", "FIXED", "discount_value", 2));
+                staff(secondPlace, MANAGER),
+                Map.of(CODE_FIELD, "OTHER-" + secondPlace.id(), DISCOUNT_TYPE, "FIXED", DISCOUNT_VALUE, 2));
         createGlobalPromo(NOW.plusSeconds(60));
         jdbc.sql("UPDATE promo_codes SET used_count = 1 WHERE id = :id")
                 .param("id", secondId)
@@ -254,7 +259,7 @@ class PromoCheckoutIntegrationTest {
 
     @Test
     void requiresCurrentManagerOfTheRequestedPlaceToListCodes() throws Exception {
-        var manager = staff(firstPlace, "MANAGER");
+        var manager = staff(firstPlace, MANAGER);
         mvc.perform(get(MANAGEMENT, firstPlace.id())).andExpect(status().isUnauthorized());
         mvc.perform(request(get(MANAGEMENT, secondPlace.id()), manager.token(), null))
                 .andExpect(status().isForbidden());
@@ -278,7 +283,7 @@ class PromoCheckoutIntegrationTest {
 
     @Test
     void returnsAnEmptyPageAndRejectsInvalidPagination() throws Exception {
-        var manager = staff(firstPlace, "MANAGER");
+        var manager = staff(firstPlace, MANAGER);
         mvc.perform(request(get(MANAGEMENT, firstPlace.id()), manager.token(), null))
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
@@ -294,16 +299,91 @@ class PromoCheckoutIntegrationTest {
                 .andExpect(jsonPath(CODE_PATH).value("VALIDATION_ERROR"));
     }
 
+    @Test
+    void adminCreatesListsAndDisablesGlobalCodesIndependentlyOfPlaceCodes() throws Exception {
+        String firstCode = createGlobalPromo(NOW.plusSeconds(60));
+        long firstId =
+                jdbc.sql("""
+                SELECT id FROM promo_codes
+                WHERE code = :code AND place_id IS NULL AND created_by_employee_id IS NULL
+                """).param(CODE_FIELD, firstCode).query(Long.class).single();
+        String secondCode = "WIDE-" + firstPlace.id();
+        long secondId = createdPromoId(mvc.perform(adminCreate(fixedPromo(secondCode)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath(CODE_PATH).value(secondCode)));
+        var manager = staff(firstPlace, MANAGER);
+        String placeCode = "LOCAL-" + firstPlace.id();
+        long placeId = createPlacePromo(firstPlace, manager, fixedPromo(placeCode));
+
+        var first = customerWithCart(firstPlace);
+        var second = customerWithCart(secondPlace);
+        preview(first, firstCode).andExpect(status().isOk());
+        preview(second, firstCode).andExpect(status().isOk());
+        mvc.perform(adminCreate(fixedPromo(placeCode)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("PROMO_CODE_ALREADY_EXISTS"));
+        mvc.perform(request(delete(MANAGEMENT + "/{promoId}", firstPlace.id(), firstId), manager.token(), null))
+                .andExpect(status().isNotFound());
+        mvc.perform(admin(delete(ADMIN_PROMO, placeId)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath(CODE_PATH).value("RESOURCE_NOT_FOUND"));
+
+        mvc.perform(admin(delete(ADMIN_PROMO, secondId))).andExpect(status().isNoContent());
+        clock.set(NOW.plusSeconds(1));
+        mvc.perform(admin(delete(ADMIN_PROMO, secondId))).andExpect(status().isNoContent());
+        preview(first, secondCode).andExpect(status().isConflict());
+
+        var firstPage = mvc.perform(admin(get(ADMIN_PROMOS)).param("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].promo_code_id").value(secondId))
+                .andExpect(jsonPath("$.items[0].disabled_at").value(NOW.toString()))
+                .andReturn();
+        String cursor = json.readTree(firstPage.getResponse().getContentAsString())
+                .get("next_cursor")
+                .asString();
+        mvc.perform(admin(get(ADMIN_PROMOS)).param("cursor", cursor).param("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].promo_code_id").value(firstId));
+    }
+
+    @Test
+    void globalPromoOperationsRequireTheAdminSecret() throws Exception {
+        var manager = staff(firstPlace, MANAGER);
+        mvc.perform(request(post(ADMIN_PROMOS), manager.token(), fixedPromo("NOT-ADMIN")))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(ADMIN_PROMOS)).andExpect(status().isUnauthorized());
+        mvc.perform(delete(ADMIN_PROMO, 1).header(ADMIN_HEADER, "wrong")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void globalPromoCreationValidatesTheDiscountAndCustomer() throws Exception {
+        mvc.perform(adminCreate(Map.of(CODE_FIELD, "INVALID-PCT", DISCOUNT_TYPE, "PERCENT", DISCOUNT_VALUE, 100.01)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath(CODE_PATH).value("VALIDATION_ERROR"));
+        mvc.perform(adminCreate(Map.of(
+                        CODE_FIELD,
+                        "INVALID-USER",
+                        DISCOUNT_TYPE,
+                        "FIXED",
+                        DISCOUNT_VALUE,
+                        1,
+                        "user_id",
+                        Long.MAX_VALUE)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath(CODE_PATH).value("VALIDATION_ERROR"));
+    }
+
     @ParameterizedTest
     @CsvSource({"FIXED, 10.05", "FIXED, 25.00", "PERCENT, 100"})
     void fullDiscountCreatesAnOrderForZeroWithoutAPayment(String type, BigDecimal value) throws Exception {
         var customer = customerWithCart(firstPlace);
-        var manager = staff(firstPlace, "MANAGER");
+        var manager = staff(firstPlace, MANAGER);
         String code = "FREE-" + firstPlace.id();
         mvc.perform(request(
                         post(MANAGEMENT, firstPlace.id()),
                         manager.token(),
-                        Map.of(CODE_FIELD, code, "discount_type", type, "discount_value", value, "max_uses", 1)))
+                        Map.of(CODE_FIELD, code, DISCOUNT_TYPE, type, DISCOUNT_VALUE, value, "max_uses", 1)))
                 .andExpect(status().isCreated());
 
         preview(customer, code)
@@ -511,25 +591,44 @@ class PromoCheckoutIntegrationTest {
     }
 
     private long createPlacePromo(Place place, Actor manager, Map<String, ?> body) throws Exception {
-        var response = mvc.perform(request(post(MANAGEMENT, place.id()), manager.token(), body))
-                .andExpect(status().isCreated())
-                .andReturn();
+        return createdPromoId(mvc.perform(request(post(MANAGEMENT, place.id()), manager.token(), body))
+                .andExpect(status().isCreated()));
+    }
+
+    private long createdPromoId(ResultActions result) throws Exception {
+        var response = result.andReturn();
         return json.readTree(response.getResponse().getContentAsString())
                 .get(PROMO_ID)
                 .asLong();
     }
 
-    private String createGlobalPromo(Instant expiresAt) {
+    private String createGlobalPromo(Instant expiresAt) throws Exception {
         String code = "GLOBAL-" + firstPlace.id();
-        jdbc.sql("""
-                INSERT INTO promo_codes (code, discount_type, discount_value, max_uses, expires_at, created_at)
-                VALUES (:code, 'FIXED', 1.00, 1, :expiry, :now)
-                """)
-                .param(CODE_FIELD, code)
-                .param("expiry", OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC))
-                .param("now", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))
-                .update();
+        mvc.perform(adminCreate(Map.of(
+                        CODE_FIELD,
+                        code,
+                        DISCOUNT_TYPE,
+                        "FIXED",
+                        DISCOUNT_VALUE,
+                        1,
+                        "max_uses",
+                        1,
+                        "expires_at",
+                        expiresAt.toString())))
+                .andExpect(status().isCreated());
         return code;
+    }
+
+    private static Map<String, ?> fixedPromo(String code) {
+        return Map.of(CODE_FIELD, code, DISCOUNT_TYPE, "FIXED", DISCOUNT_VALUE, 2);
+    }
+
+    private MockHttpServletRequestBuilder adminCreate(Map<String, ?> body) {
+        return admin(post(ADMIN_PROMOS)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+    }
+
+    private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
+        return request.header(ADMIN_HEADER, "promo-admin-test-secret");
     }
 
     private long uses(String code) {
