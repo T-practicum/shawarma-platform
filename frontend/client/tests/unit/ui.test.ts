@@ -8,9 +8,10 @@ import { api, ApiError } from '@/shared/api/client'
 import { cartKey, queryClient } from '@/shared/api/cache'
 import type { Cart, MenuItem, Order } from '@/shared/api/schemas'
 import { useSessionStore } from '@/modules/auth/session'
-import { useDraftStore } from '@/modules/catalog/draft'
+import { clearPromoDraft, readPromoDraft, savePromoDraft, useDraftStore } from '@/modules/catalog/draft'
 import { useCartCommands } from '@/modules/cart/commands'
 import { useSelectionActions } from '@/shared/ui/useSelectionActions'
+import { formatCoordinates, placeMapUrl } from '@/shared/lib/coordinates'
 import AuthPage from '@/modules/auth/AuthPage.vue'
 import OrdersPage from '@/modules/orders/OrdersPage.vue'
 import { FixtureBackend } from '@/mocks/model'
@@ -21,7 +22,8 @@ import { markerKey } from '@/modules/checkout/marker'
 const emptyCart: Cart = { cart_id: null, place_id: null, items: [], total_amount: 0, updated_at: null }
 const dish: MenuItem = { id: 12, name: 'Классическая', description: 'Курица и овощи', category: 'SHAWARMA', base_price: 270, is_available: true, photo: null, modifiers: [{ id: 102, name: 'Сыр', type: 'ADDON', price: 30, is_available: true }] }
 function token() {
-  return { access_token: `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ user_id: 7, name: 'Иван', role: 'ROLE_CUSTOMER', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.signature`, token_type: 'Bearer' as const, expires_in: 3600 }
+  const nowSec = Math.floor(Date.now() / 1000)
+  return { access_token: `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ user_id: 7, name: 'Иван', role: 'ROLE_CUSTOMER', iat: nowSec, exp: nowSec + 900, jti: 'ui-jti' })).toString('base64url')}.signature`, token_type: 'Bearer' as const, expires_in: 900 }
 }
 const Page = defineComponent({ render: () => h('div') })
 let wrappers: VueWrapper[]
@@ -74,7 +76,7 @@ describe('выбор блюда и вход', () => {
     session.login(token())
     const { actions, commands } = await selection()
     vi.spyOn(api, 'getCart').mockResolvedValue({ cart_id: 9, place_id: 2, updated_at: '2026-11-18T10:00:00Z', total_amount: 270, items: [{ item_id: 90, menu_item_id: 12, dish_name: 'Классическая', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 270 }] })
-    vi.spyOn(api, 'getPlace').mockResolvedValue({ id: 2, name: 'Вторая точка', address: 'Улица, 2', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null })
+    vi.spyOn(api, 'getPlace').mockResolvedValue({ id: 2, name: 'Вторая точка', address: 'Улица, 2', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null, coordinates: null })
     const clear = vi.spyOn(commands, 'clear').mockResolvedValue()
     const add = vi.spyOn(commands, 'add').mockRejectedValue(new ApiError('Блюдо недоступно', { kind: 'http', status: 409, code: 'ITEM_UNAVAILABLE' }))
     await actions.requestAdd(1, dish, [102], 1)
@@ -84,6 +86,22 @@ describe('выбор блюда и вход', () => {
     expect(clear).toHaveBeenCalledTimes(1); expect(add).toHaveBeenCalledTimes(1)
     expect(actions.error.value).toContain('Корзина очищена. Блюдо не добавлено.')
     expect(actions.dialogOpen.value).toBe(false)
+  })
+
+  it('сохраняет черновик блюда и переводит на /login, если при добавлении истекла сессия', async () => {
+    session.login(token())
+    const { actions, router, draft } = await selection()
+    vi.spyOn(api, 'getCart').mockImplementation(async () => {
+      session.logout('unauthorized')
+      throw new ApiError('Войдите снова', { status: 401, code: 'AUTHENTICATION_FAILED', kind: 'http' })
+    })
+    await actions.requestAdd(1, dish, [102], 3)
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query.returnTo).toBe('/places/1/items/12?category=SHAWARMA')
+    expect(draft.placeId).toBe(1)
+    expect(draft.itemId).toBe(12)
+    expect(draft.modifierIds).toEqual([102])
+    expect(draft.quantity).toBe(3)
   })
 })
 
@@ -244,5 +262,23 @@ describe('безопасное обновление страницы', () => {
     expect(requestSafeReload()).toBe(false)
     expect(reloadError.value).toContain('Не удалось прочитать состояние оформления')
     expect(localStorage.getItem(markerKey(7))).toBe('{broken')
+  })
+})
+
+describe('черновик промокода и координаты точки', () => {
+  it('сохраняет черновик промокода для того же пользователя и корзины и очищает при явном сбросе', () => {
+    savePromoDraft(7, 15, 'SHAWARMA10')
+    expect(readPromoDraft(7, 15)).toBe('SHAWARMA10')
+    expect(readPromoDraft(8, 15)).toBe('')
+    expect(readPromoDraft(7, 16)).toBe('')
+    clearPromoDraft()
+    expect(readPromoDraft(7, 15)).toBe('')
+  })
+
+  it('форматирует координаты и строит безопасную ссылку на карту только при наличии валидных координат', () => {
+    expect(formatCoordinates(null)).toBeNull()
+    expect(placeMapUrl(null)).toBeNull()
+    expect(formatCoordinates({ latitude: 54.726138, longitude: 55.943269 })).toBe('54.726138, 55.943269')
+    expect(placeMapUrl({ latitude: 54.726138, longitude: 55.943269 })).toBe('https://yandex.ru/maps/?pt=55.943269,54.726138&z=16&l=map')
   })
 })

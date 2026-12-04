@@ -2,10 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, MapPin, Check, RefreshCw, Clock3, ReceiptText } from '@lucide/vue'
+import { ArrowLeft, MapPin, Navigation, Check, RefreshCw, Clock3, ReceiptText } from '@lucide/vue'
 import { api, ApiError, errorMessage } from '@/shared/api'
 import { ordersKey } from '@/shared/api/cache'
 import { formatMoney } from '@/shared/lib/money'
+import { formatCoordinates, placeMapUrl } from '@/shared/lib/coordinates'
 import { formatDate, formatTime } from '@/shared/lib/time'
 import { routeId } from '@/shared/lib/navigation'
 import { useSessionStore } from '@/modules/auth/session'
@@ -83,7 +84,7 @@ function repeatOrder() {
           <ReceiptText :size="24" aria-hidden="true" />
           <span class="eyebrow">Номер для получения</span>
           <strong class="pickup-number">№{{ order.data.value.order_id }}</strong>
-          <div class="pickup-address"><MapPin :size="20" aria-hidden="true" /><div v-if="place.data.value"><strong>{{ place.data.value.name }}</strong><p class="muted">{{ place.data.value.address }}</p><p class="small muted">{{ place.data.value.opening_time }}–{{ place.data.value.closing_time }}</p></div><div v-else><p class="muted">{{ place.isPending.value ? 'Загружаем адрес…' : 'Не удалось загрузить адрес' }}</p><button v-if="place.isError.value" type="button" class="text-link" @click="place.refetch()">Обновить адрес</button></div></div>
+          <div class="pickup-address"><MapPin :size="20" aria-hidden="true" /><div v-if="place.data.value"><strong>{{ place.data.value.name }}</strong><p class="muted">{{ place.data.value.address }}</p><p class="small muted">{{ place.data.value.opening_time }}–{{ place.data.value.closing_time }}</p><a v-if="placeMapUrl(place.data.value.coordinates)" :href="placeMapUrl(place.data.value.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link" :title="formatCoordinates(place.data.value.coordinates) ?? undefined"><Navigation :size="16" aria-hidden="true" /><span>На карте</span></a></div><div v-else><p class="muted">{{ place.isPending.value ? 'Загружаем адрес…' : 'Не удалось загрузить адрес' }}</p><button v-if="place.isError.value" type="button" class="text-link" @click="place.refetch()">Обновить адрес</button></div></div>
           <div class="pickup-payment">
             <template v-if="order.data.value.discount_amount > 0">
               <div class="pickup-payment__line small muted"><span>Без скидки</span><span class="money">{{ formatMoney(order.data.value.subtotal_amount) }}</span></div>

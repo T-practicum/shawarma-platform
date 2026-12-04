@@ -590,3 +590,71 @@ test('an unsaved draft prevents reload from the desktop update action', async ({
   await expect(dialog.locator('.quantity-control__value')).toHaveText('2')
   expect(navigations).toBe(0)
 })
+
+test('session restores on reload via refresh, recovers a read from 401, and revokes on logout', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  let refreshCount = 0
+  let logoutHeader: string | null = null
+  let forceCart401Once = false
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/auth/refresh')) refreshCount += 1
+    if (path.endsWith('/auth/logout')) logoutHeader = request.headers()['x-auth-request'] ?? null
+    if (forceCart401Once && path.endsWith('/cart')) {
+      forceCart401Once = false
+      return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'AUTHENTICATION_FAILED', status: 401 }) })
+    }
+    return route.fallback()
+  })
+
+  await addClassic(page)
+  refreshCount = 0
+  await page.evaluate(() => sessionStorage.clear())
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Шаурма классическая' })).toBeVisible()
+  expect(refreshCount).toBe(1)
+
+  await page.getByRole('link', { name: 'Заказы', exact: true }).click()
+  await expect(page).toHaveURL('/orders')
+  forceCart401Once = true
+  await page.goto('/cart')
+  await expect(page.getByRole('heading', { name: 'Шаурма классическая' })).toBeVisible()
+  expect(refreshCount).toBe(2)
+
+  await page.getByLabel('Меню аккаунта').click()
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await expect(page).toHaveURL('/')
+  expect(logoutHeader).toBe('1')
+  await page.goto('/cart')
+  await expect(page).toHaveURL(/\/login/)
+})
+
+test('expired refresh while adding an item keeps the draft across re-login and places show coordinates when set', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Открыть точку «Шаурма у Вуза» на карте' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть точку «Шаурма у Парка» на карте' })).toHaveCount(0)
+
+  await page.goto('/places/1/items/12')
+  await page.getByRole('button', { name: /Добавить ·/ }).click()
+  await login(page)
+  await expect(page).toHaveURL('/places/1/items/12')
+  await page.getByLabel('Халапеньо').check()
+  await page.getByRole('button', { name: /Увеличить количество/ }).click()
+
+  backend.state.refreshSessions = []
+  backend.state.activeRefreshToken = null
+  await page.route('**/api/v1/cart', route => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'AUTHENTICATION_FAILED', status: 401 }) }), { times: 1 })
+  await page.getByRole('button', { name: /Добавить ·/ }).click()
+  await expect(page).toHaveURL(/\/login\?/)
+  expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/places/1/items/12')
+  await expect(page.getByText('Выбранное блюдо сохранено. После входа вы сможете проверить и добавить его.')).toBeVisible()
+
+  await login(page)
+  await expect(page).toHaveURL('/places/1/items/12')
+  await expect(page.getByLabel('Халапеньо')).toBeChecked()
+  await expect(page.locator('.quantity-control__value')).toHaveText('2')
+})

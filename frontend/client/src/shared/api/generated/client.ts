@@ -1,5 +1,5 @@
 // Generated from docs/api/client_api.yaml; do not edit.
-// Backend: 9ed421800d12c3359610cca2dbe5cf82e3564329
+// Backend: adac2825716b70bd6e83fd105dc3480be1c95de3
 
 export interface paths {
     "/auth/register": {
@@ -39,9 +39,53 @@ export interface paths {
          *     Отсутствующий или пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
          *     Непарные суррогаты UTF-16 в пароле отклоняются с `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
          *     Пароль длиннее 64 символов Unicode (кодовых точек) отклоняется с `401 AUTHENTICATION_FAILED` до вычисления Argon2id, без усечения.
-         *     При успехе возвращает Bearer JWT.
+         *     При успехе возвращает Bearer JWT и устанавливает refresh-cookie клиента.
+         *     Предыдущая клиентская сессия из cookie запроса отзывается.
          */
         post: operations["loginCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Обновить сессию клиента
+         * @description Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+         *     При успехе сервер возвращает новый JWT и заменяет cookie. Повторное использование
+         *     предыдущего refresh-токена отзывает сессию целиком.
+         */
+        post: operations["refreshCustomerSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Завершить сессию клиента
+         * @description Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+         *     Сервер отзывает сессию из cookie. Выданный access JWT действует до своего `exp`.
+         */
+        post: operations["logoutCustomerSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -561,7 +605,7 @@ export interface components {
             token_type: "Bearer";
             /**
              * @description Срок жизни токена в секундах.
-             * @example 3600
+             * @example 900
              */
             expires_in: number;
         };
@@ -595,6 +639,7 @@ export interface components {
             created_at: string;
         };
         Place: {
+            coordinates: components["schemas"]["PlaceCoordinates"];
             photo: components["schemas"]["Photo"];
             /**
              * Format: int64
@@ -987,7 +1032,7 @@ export interface components {
          *     | Код | HTTP | Когда возвращается |
          *     |---|---|---|
          *     | VALIDATION_ERROR | 400 | Некорректные параметры или тело: неизвестные значения, пропущенные обязательные поля, дубли идентификаторов, недопустимая цена или количество, непарные суррогаты UTF-16 в пароле. |
-         *     | AUTHENTICATION_FAILED | 401 | Нет действительного JWT; неверные учётные данные или пароль длиннее 64 символов Unicode (кодовых точек) при входе; отсутствующая или отключённая учётная запись при входе, чтении профиля сотрудника или управлении персоналом. |
+         *     | AUTHENTICATION_FAILED | 401 | Нет действительного JWT или refresh-сессии; неверные учётные данные или пароль длиннее 64 символов Unicode (кодовых точек) при входе; отсутствующая или отключённая учётная запись при входе, чтении профиля сотрудника или управлении персоналом. |
          *     | ACCESS_DENIED | 403 | Недостаточно прав или обращение сотрудника к чужой точке. |
          *     | RESOURCE_NOT_FOUND | 404 | Ресурс не найден; также чужой заказ или позиция корзины при клиентском чтении/изменении. |
          *     | PHONE_ALREADY_REGISTERED | 409 | Телефон уже занят при регистрации. |
@@ -1006,6 +1051,7 @@ export interface components {
          *     | PROMO_CODE_NOT_APPLICABLE | 409 | Код отсутствует, отключён, вне срока действия, исчерпан или не подходит клиенту, точке либо сумме. |
          *     | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
          *     | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
+         *     | PLACE_COORDINATES_CONFLICT | 409 | При записи или сбросе текущие координаты отличаются от ожидаемых и от запрошенных. |
          *     | PHOTO_TOO_LARGE | 413 | Файл фотографии или размер изображения превышает установленный лимит. |
          *     | PHOTO_UNSUPPORTED_FORMAT | 415 | Файл не является изображением JPEG или PNG. |
          *     | PHOTO_STORAGE_UNAVAILABLE | 503 | Хранилище фотографий недоступно. |
@@ -1018,7 +1064,7 @@ export interface components {
          *     несколько независимых условий, допускается любой из применимых кодов.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "ORDER_NOT_REVIEWABLE" | "ORDER_ALREADY_REVIEWED" | "PROMO_CODE_ALREADY_EXISTS" | "PROMO_CODE_NOT_APPLICABLE" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "PHOTO_TOO_LARGE" | "PHOTO_UNSUPPORTED_FORMAT" | "PHOTO_STORAGE_UNAVAILABLE" | "PHOTO_UPLOAD_EXPIRED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "ORDER_NOT_REVIEWABLE" | "ORDER_ALREADY_REVIEWED" | "PROMO_CODE_ALREADY_EXISTS" | "PROMO_CODE_NOT_APPLICABLE" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "PLACE_COORDINATES_CONFLICT" | "PHOTO_TOO_LARGE" | "PHOTO_UNSUPPORTED_FORMAT" | "PHOTO_STORAGE_UNAVAILABLE" | "PHOTO_UPLOAD_EXPIRED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
         /**
          * @description Унифицированное тело ответа при ошибках 4xx/5xx. `code` — стабильная причина
          *     из ErrorCode; `status` — HTTP-статус, `error` — его название.
@@ -1049,6 +1095,11 @@ export interface components {
             /** @example /api/v1/kitchen/orders/105/status */
             path: string;
         };
+        /** @description Пара координат WGS 84 в десятичных градусах с точностью до шести знаков. Null означает, что координаты не заданы. */
+        PlaceCoordinates: {
+            latitude: number;
+            longitude: number;
+        } | null;
         Photo: {
             /**
              * Format: uri-reference
@@ -1151,6 +1202,35 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description Refresh-сессия недействительна или отсутствует. Cookie очищается. Код AUTHENTICATION_FAILED. */
+        RefreshUnauthorized: {
+            headers: {
+                "Set-Cookie": components["headers"]["RefreshCookie"];
+                "Cache-Control": components["headers"]["AuthCacheControl"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Заголовок X-Auth-Request отсутствует или имеет неверное значение. Код ACCESS_DENIED. */
+        AuthRequestForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Сессия завершена или уже отсутствует. Cookie очищается. */
+        SessionLoggedOut: {
+            headers: {
+                "Set-Cookie": components["headers"]["RefreshCookie"];
+                "Cache-Control": components["headers"]["AuthCacheControl"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
     };
     parameters: {
         /** @description Идентификатор точки питания. */
@@ -1159,9 +1239,16 @@ export interface components {
         OrderId: number;
         /** @description Идентификатор позиции корзины. */
         CartItemId: number;
+        /** @description Заголовок защиты браузерных запросов обновления и выхода от CSRF. */
+        AuthRequestHeader: "1";
     };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description Установка или очистка HttpOnly cookie текущего контура. */
+        RefreshCookie: string;
+        /** @description Запрещает кэшировать ответ аутентификации. */
+        AuthCacheControl: "no-store";
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -1224,6 +1311,8 @@ export interface operations {
             /** @description Вход выполнен. */
             200: {
                 headers: {
+                    "Set-Cookie": components["headers"]["RefreshCookie"];
+                    "Cache-Control": components["headers"]["AuthCacheControl"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -1248,6 +1337,49 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    refreshCustomerSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Заголовок защиты браузерных запросов обновления и выхода от CSRF. */
+                "X-Auth-Request": components["parameters"]["AuthRequestHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Новый access JWT и новая refresh-cookie. */
+            200: {
+                headers: {
+                    "Set-Cookie": components["headers"]["RefreshCookie"];
+                    "Cache-Control": components["headers"]["AuthCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            401: components["responses"]["RefreshUnauthorized"];
+            403: components["responses"]["AuthRequestForbidden"];
+        };
+    };
+    logoutCustomerSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Заголовок защиты браузерных запросов обновления и выхода от CSRF. */
+                "X-Auth-Request": components["parameters"]["AuthRequestHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["SessionLoggedOut"];
+            403: components["responses"]["AuthRequestForbidden"];
         };
     };
     getPublishedPhoto: {
