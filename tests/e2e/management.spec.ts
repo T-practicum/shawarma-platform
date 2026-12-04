@@ -24,26 +24,32 @@ async function fixture(
   const managed = () => ({
     place_id: place.id,
     photo: place.photo,
+    coordinates: place.coordinates,
     name: place.name,
     opening_time: place.opening_time,
     closing_time: place.closing_time,
     status: place.status,
     paused_until: place.paused_until ?? null,
   })
-  const issued = Math.floor(Date.now() / 1000)
-  const token = `${btoa('{}')}.${Buffer.from(
-    JSON.stringify({
-      employee_id: actor.id,
-      place_id: 1,
-      role: actor.role,
-      full_name: actor.full_name,
-      sub: actor.username,
-      iat: issued,
-      exp: issued + 3600,
-    }),
-  ).toString('base64url')}.test`
+  let hasRefreshSession = false
+  let refreshSerial = 0
+  const makeToken = (jti: string) =>
+    `${btoa('{}')}.${Buffer.from(
+      JSON.stringify({
+        employee_id: actor.id,
+        place_id: 1,
+        role: actor.role,
+        full_name: actor.full_name,
+        sub: actor.username,
+        iat: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 900,
+        jti,
+      }),
+    ).toString('base64url')}.test`
+  let activeToken = makeToken('mgr-0')
   const writes: { path: string; body: Record<string, unknown> }[] = []
   let failProfile = false
+  let conflictNextCoordinates = false
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -61,10 +67,23 @@ async function fixture(
         },
         status,
       )
-    if (path.endsWith('/auth/login'))
-      return json({ access_token: token, token_type: 'Bearer', expires_in: 3600 })
+    if (path.endsWith('/auth/login')) {
+      hasRefreshSession = true
+      return json({ access_token: activeToken, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/refresh')) {
+      if (request.headers()['x-auth-request'] !== '1') return error(403, 'ACCESS_DENIED')
+      if (!hasRefreshSession) return error(401, 'AUTHENTICATION_FAILED')
+      activeToken = makeToken(`mgr-${++refreshSerial}`)
+      return json({ access_token: activeToken, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/logout')) {
+      if (request.headers()['x-auth-request'] !== '1') return error(403, 'ACCESS_DENIED')
+      hasRefreshSession = false
+      return route.fulfill({ status: 204 })
+    }
     if (path.endsWith('/places/1')) return json(place)
-    if (request.headers().authorization !== `Bearer ${token}`)
+    if (request.headers().authorization !== `Bearer ${activeToken}`)
       return error(401, 'AUTHENTICATION_FAILED')
     if (path.endsWith('/auth/me'))
       return failProfile
@@ -82,6 +101,15 @@ async function fixture(
     if (path.endsWith('/schedule')) {
       if (body.opening_time) place.opening_time = String(body.opening_time)
       if (body.closing_time) place.closing_time = String(body.closing_time)
+      return json(managed())
+    }
+    if (path.endsWith('/coordinates')) {
+      if (conflictNextCoordinates) {
+        conflictNextCoordinates = false
+        place.coordinates = { latitude: 54.7, longitude: 55.9 }
+        return error(409, 'PLACE_COORDINATES_CONFLICT')
+      }
+      place.coordinates = body.coordinates as typeof place.coordinates
       return json(managed())
     }
     if (path.endsWith('/pause') || path.endsWith('/resume')) {
@@ -122,6 +150,9 @@ async function fixture(
     actor,
     employees,
     writes,
+    conflictCoordinatesOnce: () => {
+      conflictNextCoordinates = true
+    },
     failProfile: () => {
       failProfile = true
     },
@@ -242,4 +273,38 @@ test('manager pages retain the layout at phone and desktop sizes', async ({ page
   await page.screenshot({ path: 'test-results/employees-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 360, height: 900 })
   await page.screenshot({ path: 'test-results/employees-mobile.png', fullPage: true })
+})
+
+test('manager updates, resolves conflict, and clears place coordinates', async ({ page }) => {
+  const api = await fixture(page)
+  await login(page)
+  await page.getByRole('link', { name: 'Точка', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Координаты точки' })).toBeVisible()
+
+  await page.getByLabel('Широта', { exact: true }).fill('54.735147')
+  await page.getByLabel('Долгота', { exact: true }).fill('55.958727')
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сохранены.')).toBeVisible()
+  expect(api.writes.find((write) => write.path.endsWith('/coordinates'))?.body).toEqual({
+    coordinates: { latitude: 54.735147, longitude: 55.958727 },
+    expected_coordinates: { latitude: 54.72614, longitude: 55.94726 },
+  })
+
+  // Simulate concurrent coordinate change on server before save
+  api.conflictCoordinatesOnce()
+  await page.getByLabel('Широта', { exact: true }).fill('54.740000')
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText(/Сейчас на сервере: 54\.700000, 55\.900000/)).toBeVisible()
+  await page.getByRole('button', { name: 'Оставить мои значения' }).click()
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сохранены.')).toBeVisible()
+
+  // Clear coordinates with conflict, then confirm reset
+  api.conflictCoordinatesOnce()
+  await page.getByRole('button', { name: 'Сбросить координаты' }).click()
+  await expect(page.getByText(/Сейчас на сервере: 54\.700000, 55\.900000/)).toBeVisible()
+  await page.getByRole('button', { name: 'Оставить мои значения' }).click()
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сброшены.')).toBeVisible()
+  await expect(page.getByText('Координаты не указаны')).toBeVisible()
 })

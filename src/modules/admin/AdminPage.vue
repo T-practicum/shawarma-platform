@@ -29,6 +29,7 @@ import {
   listPlaces,
 } from '../../shared/api/operations'
 import { formatDateTime } from '../../shared/lib/format'
+import { formatCoordinatesLabel } from '../place/coordinates'
 import { isDemoMode } from '../auth/session'
 import {
   buildPromoCreatePayload,
@@ -486,8 +487,13 @@ async function disablePromo(promo: PlacePromoCode) {
                 <strong>#{{ place.id }} · {{ place.name }}</strong>
                 <span class="small-label">{{ place.address }}</span>
                 <span class="small-label numeric"
-                  >{{ place.opening_time }} – {{ place.closing_time }}</span
+                  >Ежедневно {{ place.opening_time.slice(0, 5) }}–{{
+                    place.closing_time.slice(0, 5)
+                  }}</span
                 >
+                <span class="small-label numeric">{{
+                  formatCoordinatesLabel(place.coordinates)
+                }}</span>
               </div>
               <div class="admin-item-side">
                 <span
@@ -1021,6 +1027,7 @@ async function disablePromo(promo: PlacePromoCode) {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1 1 220px;
   min-width: 0;
 }
 

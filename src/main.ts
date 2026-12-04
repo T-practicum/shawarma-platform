@@ -20,7 +20,7 @@ async function bootstrap() {
   const pinia = createPinia()
   app.use(pinia)
   const session = useSessionStore(pinia)
-  session.restore()
+  await session.restore()
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -38,7 +38,7 @@ async function bootstrap() {
     () => {
       void queryClient.cancelQueries()
       queryClient.clear()
-      if (!session.isAuthenticated && router.currentRoute.value.path !== '/login') {
+      if (!session.isAuthenticated && !router.currentRoute.value.meta.public) {
         void router.replace({
           path: '/login',
           query: { redirect: router.currentRoute.value.fullPath },

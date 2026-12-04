@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/T-practicum/shawarma-platform",
-  "commit": "0341e92fcd495fdc92bbba20f5d9c85324e740c2",
+  "commit": "adac2825716b70bd6e83fd105dc3480be1c95de3",
   "importedOn": "2026-12-04",
   "sourceDirectory": "docs/api",
   "files": [
     {
       "path": "upstream/backend_api.yaml",
       "sourcePath": "docs/api/backend_api.yaml",
-      "bytes": 127373,
-      "sha256": "179c231ad7be90c61aef0b0d94cd0732fdf992f166f6ca7f53343c5954e39a4e"
+      "bytes": 134011,
+      "sha256": "e005456300f679e549e227a176d0d2044a016931ff575afc8263086300051aa6"
     },
     {
       "path": "upstream/client_api.yaml",
       "sourcePath": "docs/api/client_api.yaml",
-      "bytes": 72490,
-      "sha256": "4ecf5835460d94ea3d2ddf0d017e14abec8f1ef1b2d06907630e3802792aa004"
+      "bytes": 75506,
+      "sha256": "b7ebe2e273ddf4adda319ac1950eccd4958ca1f45d37c11984a5d6defd8caea8"
     },
     {
       "path": "upstream/_common.yaml",
       "sourcePath": "docs/api/_common.yaml",
-      "bytes": 14850,
-      "sha256": "9f74d12fbd52ab665ea95e31d5241583e91582b213531b32f8e9b43a6e873d74"
+      "bytes": 17445,
+      "sha256": "34686ddcdb422fdee3614731a773816ab9a3d6e6160dd79a494de999f1d99b7d"
     }
   ]
 }

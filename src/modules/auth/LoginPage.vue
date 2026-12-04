@@ -16,6 +16,18 @@ const route = useRoute()
 const router = useRouter()
 const visible = ref(false)
 const failure = ref('')
+const retryingRestore = ref(false)
+async function retryRestoreSession() {
+  if (retryingRestore.value) return
+  retryingRestore.value = true
+  try {
+    if (await session.retryRestore()) {
+      await router.replace(safeRedirect(route.query.redirect))
+    }
+  } finally {
+    retryingRestore.value = false
+  }
+}
 const { handleSubmit, isSubmitting, errors } = useForm({
   validationSchema: {
     username: (value: string) =>
@@ -57,7 +69,22 @@ const submit = handleSubmit(async (values) => {
         <p>Вход уже заполнен. Можно пройти путь заказа от кухни до выдачи.</p>
       </div>
       <div
-        v-if="session.logoutReason && session.logoutReason !== 'logout'"
+        v-if="session.restoreError"
+        class="notice warning session-notice"
+        role="status"
+      >
+        <p>Не удалось проверить сохранённую сессию: {{ errorMessage(session.restoreError) }}</p>
+        <button
+          type="button"
+          class="button secondary"
+          :disabled="retryingRestore || isSubmitting"
+          @click="retryRestoreSession"
+        >
+          {{ retryingRestore ? 'Проверяем…' : 'Повторить проверку' }}
+        </button>
+      </div>
+      <div
+        v-else-if="session.logoutReason && session.logoutReason !== 'logout'"
         class="notice warning"
         role="status"
       >

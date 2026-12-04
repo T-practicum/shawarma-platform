@@ -76,7 +76,7 @@ export function createAppRouter(session: ReturnType<typeof useSessionStore>) {
     scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
   })
   router.beforeEach(async (to) => {
-    if (!session.initialized) session.restore()
+    if (!session.initialized) await session.restore()
     if (!to.meta.public && !session.isAuthenticated)
       return { path: '/login', query: { redirect: to.fullPath } }
     if (to.path === '/login' && session.isAuthenticated) return safeRedirect(to.query.redirect)

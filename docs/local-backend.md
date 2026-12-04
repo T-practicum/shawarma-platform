@@ -45,6 +45,7 @@ DB_NAME=shawarma_web_test
 DB_USER=shawarma_web_test
 DB_PASSWORD=ваш-пароль-тестовой-базы
 JWT_SECRET=сгенерированный-ключ
+REFRESH_COOKIE_SECURE=false
 ```
 
 Задайте пароль тестовой БД, а ключ для `JWT_SECRET` сгенерируйте командой:
