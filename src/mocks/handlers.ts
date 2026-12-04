@@ -335,6 +335,11 @@ export function createMockApi(
       }
       return HttpResponse.json(order)
     }),
+    http.get('*/api/v1/business/places', async ({ request }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      return HttpResponse.json(management.publicPlaces())
+    }),
     http.get('*/api/v1/business/places/:placeId', async ({ request, params }) => {
       const failure = await beforeResponse(request)
       if (failure) return failure

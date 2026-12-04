@@ -29,7 +29,9 @@ const placeStale = computed(
     !statusQuery.value.dataUpdatedAt.value ||
     now.value - statusQuery.value.dataUpdatedAt.value > 30_000,
 )
-const showShell = computed(() => session.isAuthenticated && route.path !== '/login')
+const showShell = computed(
+  () => session.isAuthenticated && route.path !== '/login' && !route.meta.admin,
+)
 const employeeName = computed(() => session.profile?.full_name ?? session.employee?.full_name ?? '')
 const employeeRole = computed(() =>
   (session.profile?.role ?? session.employee?.role) === 'MANAGER' ? 'Менеджер' : 'Повар',

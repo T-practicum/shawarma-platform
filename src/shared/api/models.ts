@@ -8,6 +8,8 @@ export type TokenResponse = BusinessComponents['schemas']['TokenResponse']
 export type Employee = BusinessComponents['schemas']['EmployeeDTO']
 export type EmployeeCreate = BusinessComponents['schemas']['EmployeeCreateRequest']
 export type EmployeeUpdate = BusinessComponents['schemas']['EmployeeUpdateRequest']
+export type AdminPlaceCreate = BusinessComponents['schemas']['PlaceCreateRequest']
+export type AdminManagerCreate = BusinessComponents['schemas']['ManagerCreateRequest']
 export type ManagedPlace = BusinessComponents['schemas']['ManagedPlaceResponse']
 export type PlaceScheduleUpdate = BusinessComponents['schemas']['PlaceScheduleUpdateRequest']
 export type PlaceStatusResponse = BusinessComponents['schemas']['PlaceStatusResponse']
@@ -443,4 +445,29 @@ export const promoCodeCreateSchema = z
 export const promoCodeCreatedSchema = z.object({
   promo_code_id: safeIdSchema,
   code: promoCodeFormatSchema,
+})
+
+export const placesSchema = z
+  .array(placeSchema)
+  .refine(
+    (places) => new Set(places.map((place) => place.id)).size === places.length,
+    'Список точек содержит повторяющиеся идентификаторы.',
+  )
+
+export const adminPlaceCreateSchema = z
+  .strictObject({
+    name: unicodeNonBlankText(150),
+    address: unicodeNonBlankText(255),
+    opening_time: placeTimeSchema,
+    closing_time: placeTimeSchema,
+  })
+  .refine((body) => body.opening_time < body.closing_time, {
+    path: ['closing_time'],
+    message: 'Закрытие должно быть позже открытия в тот же день.',
+  })
+
+export const adminManagerCreateSchema = z.strictObject({
+  username: unicodeNonBlankText(50),
+  password: employeePasswordSchema,
+  full_name: unicodeNonBlankText(100),
 })

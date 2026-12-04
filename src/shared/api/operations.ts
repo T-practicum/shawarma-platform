@@ -10,6 +10,8 @@ import {
   employeeCreateSchema,
   employeeUpdateSchema,
   employeeUsernameSchema,
+  adminPlaceCreateSchema,
+  adminManagerCreateSchema,
   isWellFormedUnicode,
   managedPlaceSchema,
   menuItemCreateSchema,
@@ -23,6 +25,7 @@ import {
   placePauseSchema,
   placeStatusResponseSchema,
   placePromoCodesPageSchema,
+  placesSchema,
   promoCodeCreateSchema,
   promoCodeCreatedSchema,
   kitchenOrderSchema,
@@ -44,6 +47,8 @@ import {
   type Employee,
   type EmployeeCreate,
   type EmployeeUpdate,
+  type AdminPlaceCreate,
+  type AdminManagerCreate,
   type ManagedPlace,
   type PlaceScheduleUpdate,
   type PlacePause,
@@ -605,5 +610,131 @@ export async function disablePlacePromoCode(
       }),
     z.undefined(),
     { mutation: true, manager: true, expectedStatus: 204, signal },
+  )
+}
+
+function adminHeaders(headers: Record<string, string>, adminPassword: string) {
+  if (!adminPassword.trim()) {
+    throw new ApiError('Введите пароль администратора.', { kind: 'validation' })
+  }
+  if (Array.from(adminPassword).some((character) => (character.codePointAt(0) ?? 0) > 0xff)) {
+    throw new ApiError('Пароль администратора содержит недопустимые для HTTP-заголовка символы.', {
+      kind: 'validation',
+    })
+  }
+  return { ...headers, 'X-Admin-Password': adminPassword }
+}
+
+export async function listPlaces(signal?: AbortSignal): Promise<Place[]> {
+  return apiRequest<Place[]>(
+    (context) => apiClient.GET('/business/places', context),
+    placesSchema,
+    { public: true, signal },
+  )
+}
+
+export async function createAdminPlace(
+  adminPassword: string,
+  request: AdminPlaceCreate,
+  signal?: AbortSignal,
+): Promise<Place> {
+  const body = requestBody<AdminPlaceCreate>(adminPlaceCreateSchema, request)
+  return apiRequest<Place>(
+    (context) =>
+      apiClient.POST('/admin/places', {
+        ...context,
+        headers: adminHeaders(context.headers, adminPassword),
+        body,
+      }),
+    placeSchema,
+    { public: true, mutation: true, expectedStatus: 201, signal },
+  )
+}
+
+export async function createAdminManager(
+  adminPassword: string,
+  placeId: number,
+  request: AdminManagerCreate,
+  signal?: AbortSignal,
+): Promise<Employee> {
+  requireId(placeId)
+  const body = requestBody<AdminManagerCreate>(adminManagerCreateSchema, request)
+  return apiRequest<Employee>(
+    (context) =>
+      apiClient.POST('/admin/places/{placeId}/managers', {
+        ...context,
+        headers: adminHeaders(context.headers, adminPassword),
+        params: { path: { placeId } },
+        body,
+      }),
+    employeeSchema.refine(
+      (employee) => employee.place_id === placeId && employee.role === 'MANAGER',
+    ),
+    { public: true, mutation: true, expectedStatus: 201, signal },
+  )
+}
+
+export async function listAdminPromoCodes(
+  adminPassword: string,
+  options: { limit?: number; cursor?: string } = {},
+  signal?: AbortSignal,
+): Promise<PlacePromoCodesPage> {
+  if (
+    options.limit !== undefined &&
+    (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100)
+  ) {
+    throw new ApiError('Некорректный размер страницы промокодов.', { kind: 'validation' })
+  }
+  if (options.cursor !== undefined && !options.cursor.trim()) {
+    throw new ApiError('Некорректный курсор списка промокодов.', { kind: 'validation' })
+  }
+  const query: { limit?: number; cursor?: string } = {}
+  if (options.limit !== undefined) query.limit = options.limit
+  if (options.cursor !== undefined) query.cursor = options.cursor
+  return apiRequest<PlacePromoCodesPage>(
+    (context) =>
+      apiClient.GET('/admin/promo-codes', {
+        ...context,
+        headers: adminHeaders(context.headers, adminPassword),
+        params: { query },
+      }),
+    placePromoCodesPageSchema,
+    { public: true, signal },
+  )
+}
+
+export async function createAdminPromoCode(
+  adminPassword: string,
+  request: PromoCodeCreate,
+  signal?: AbortSignal,
+): Promise<PromoCodeCreated> {
+  const body = requestBody<PromoCodeCreate>(promoCodeCreateSchema, request)
+  return apiRequest<PromoCodeCreated>(
+    (context) =>
+      apiClient.POST('/admin/promo-codes', {
+        ...context,
+        headers: adminHeaders(context.headers, adminPassword),
+        body,
+      }),
+    promoCodeCreatedSchema.refine((created) => created.code === body.code),
+    { public: true, mutation: true, expectedStatus: 201, signal },
+  )
+}
+
+export async function disableAdminPromoCode(
+  adminPassword: string,
+  promoId: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  requireId(promoId)
+  await apiRequest<undefined>(
+    (context) =>
+      apiClient.DELETE('/admin/promo-codes/{promoId}', {
+        ...context,
+        headers: adminHeaders(context.headers, adminPassword),
+        params: { path: { promoId } },
+      }),
+    z.undefined(),
+    { public: true, mutation: true, expectedStatus: 204, signal },
   )
 }

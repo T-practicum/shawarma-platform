@@ -5,7 +5,7 @@ type KitchenOrder = BusinessComponents['schemas']['KitchenOrder']
 type OrderItem = BusinessComponents['schemas']['OrderItemSnapshot']
 type Modifier = BusinessComponents['schemas']['OrderModifier']
 export type StoredPromoCode = BusinessComponents['schemas']['PlacePromoCodeResponse'] & {
-  place_id: number
+  place_id: number | null
 }
 
 export const demoAccounts = [
@@ -374,6 +374,20 @@ export function createDemoPromoCodes(now: number): StoredPromoCode[] {
       max_uses: null,
       used_count: 2,
       created_at: iso(-4 * day),
+      disabled_at: null,
+    },
+    {
+      promo_code_id: 9,
+      place_id: null,
+      code: 'GLOBAL10',
+      discount_type: 'PERCENT',
+      discount_value: 10,
+      user_id: null,
+      starts_at: null,
+      expires_at: null,
+      max_uses: null,
+      used_count: 14,
+      created_at: iso(-12 * day),
       disabled_at: null,
     },
   ]
