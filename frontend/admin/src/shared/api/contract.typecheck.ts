@@ -8,10 +8,23 @@ type StaffPaths = BusinessPaths & Pick<ClientPaths, '/business/places/{placeId}'
 // Keep calls for operations not yet used by the first kitchen slice.
 export async function typecheckFutureOperations(client: Client<StaffPaths>) {
   await client.GET('/business/auth/me')
+  await client.POST('/business/auth/refresh', {
+    params: { header: { 'X-Auth-Request': '1' } },
+  })
+  await client.POST('/business/auth/logout', {
+    params: { header: { 'X-Auth-Request': '1' } },
+  })
   await client.GET('/business/places/{placeId}/status', { params: { path: { placeId: 1 } } })
   await client.PATCH('/business/places/{placeId}/schedule', {
     params: { path: { placeId: 1 } },
     body: { opening_time: '10:30' },
+  })
+  await client.PATCH('/business/places/{placeId}/coordinates', {
+    params: { path: { placeId: 1 } },
+    body: {
+      coordinates: { latitude: 54.735147, longitude: 55.958727 },
+      expected_coordinates: null,
+    },
   })
   await client.GET('/business/places/{placeId}/employees', { params: { path: { placeId: 1 } } })
   await client.POST('/business/places/{placeId}/employees', {

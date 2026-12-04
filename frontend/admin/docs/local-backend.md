@@ -53,6 +53,7 @@ DB_PASSWORD=ваш-пароль-тестовой-базы
 JWT_SECRET=сгенерированный-ключ
 SITE_DOMAIN=localhost
 ACME_EMAIL=local@example.invalid
+REFRESH_COOKIE_SECURE=false
 ```
 
 Задайте пароль тестовой БД, а ключ для `JWT_SECRET` сгенерируйте командой:

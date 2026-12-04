@@ -5,7 +5,24 @@ async function fixture(page: Page, options: { loseReply?: boolean } = {}) {
   const orders = createDemoOrders(Date.now()).filter((order) => order.place_id === 1)
   let patches = 0
   let queueFails = false
-  const token = `${btoa('{}')}.${Buffer.from(JSON.stringify({ employee_id: 1, place_id: 1, role: 'COOK', full_name: 'Александр Соколов', sub: 'cook', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.test`
+  let hasRefreshSession = false
+  let forceUnauthorizedOnce = false
+  const makeToken = (jti: string) =>
+    `${btoa('{}')}.${Buffer.from(
+      JSON.stringify({
+        employee_id: 1,
+        place_id: 1,
+        role: 'COOK',
+        full_name: 'Александр Соколов',
+        sub: 'cook',
+        iat: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 900,
+        jti,
+      }),
+    ).toString('base64url')}.test`
+  let activeToken = makeToken('cook-1')
+  const refreshCalls: string[] = []
+  const logoutCalls: string[] = []
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -14,10 +31,31 @@ async function fixture(page: Page, options: { loseReply?: boolean } = {}) {
       const body = request.postDataJSON() as { password: string }
       if (body.password !== 'demo1234')
         return json({ code: 'AUTHENTICATION_FAILED', message: 'Wrong credentials' }, 401)
-      return json({ access_token: token, token_type: 'Bearer', expires_in: 3600 })
+      hasRefreshSession = true
+      return json({ access_token: activeToken, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/refresh')) {
+      if (!hasRefreshSession)
+        return json({ code: 'AUTHENTICATION_FAILED', message: 'Session ended' }, 401)
+      refreshCalls.push(request.headers()['x-auth-request'] ?? '')
+      if (request.headers()['x-auth-request'] !== '1')
+        return json({ code: 'ACCESS_DENIED', message: 'Missing header' }, 403)
+      activeToken = makeToken(`cook-${refreshCalls.length + 1}`)
+      return json({ access_token: activeToken, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/logout')) {
+      logoutCalls.push(request.headers()['x-auth-request'] ?? '')
+      if (request.headers()['x-auth-request'] !== '1')
+        return json({ code: 'ACCESS_DENIED', message: 'Missing header' }, 403)
+      hasRefreshSession = false
+      return route.fulfill({ status: 204 })
     }
     if (path.endsWith('/places/1')) return json(demoPlaces[0])
-    if (request.headers().authorization !== `Bearer ${token}`)
+    if (forceUnauthorizedOnce && path.endsWith('/kitchen/orders')) {
+      forceUnauthorizedOnce = false
+      return json({ code: 'AUTHENTICATION_FAILED', message: 'Expired' }, 401)
+    }
+    if (request.headers().authorization !== `Bearer ${activeToken}`)
       return json({ code: 'AUTHENTICATION_FAILED' }, 401)
     if (path.endsWith('/auth/me'))
       return json({
@@ -59,6 +97,11 @@ async function fixture(page: Page, options: { loseReply?: boolean } = {}) {
   })
   return {
     patches: () => patches,
+    refreshCalls: () => refreshCalls,
+    logoutCalls: () => logoutCalls,
+    forceQueue401Once: () => {
+      forceUnauthorizedOnce = true
+    },
     failQueue: () => {
       queueFails = true
     },
@@ -151,4 +194,26 @@ test('keyboard tabs and layout fit phone, tablet and desktop', async ({ page }) 
       await expect(page.locator('#order-104')).toBeVisible()
     }
   }
+})
+
+test('restores session via refresh, recovers from 401 on queue, and logs out', async ({ page }) => {
+  const api = await fixture(page)
+  await login(page)
+
+  // Simulate opening in a fresh tab (empty sessionStorage, active refresh cookie)
+  await page.evaluate(() => sessionStorage.clear())
+  await page.goto('/kitchen')
+  await expect(page.locator('#order-107')).toBeVisible()
+  expect(api.refreshCalls()).toEqual(['1'])
+
+  // Simulate 401 on a private read -> single refresh + retry succeeds
+  api.forceQueue401Once()
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await expect(page.locator('#order-107')).toBeVisible()
+  expect(api.refreshCalls()).toEqual(['1', '1'])
+
+  // Explicit logout revokes server session with X-Auth-Request: 1
+  await page.getByRole('button', { name: 'Выйти из аккаунта' }).click()
+  await expect(page).toHaveURL(/\/login/)
+  expect(api.logoutCalls()).toEqual(['1'])
 })

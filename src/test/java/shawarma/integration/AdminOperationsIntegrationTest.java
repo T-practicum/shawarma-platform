@@ -100,6 +100,7 @@ class AdminOperationsIntegrationTest {
         var place = mvc.perform(authorized(post(PLACES), PLACE_BODY))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.coordinates").value(org.hamcrest.Matchers.nullValue()))
                 .andReturn()
                 .getResponse();
         createdPlaceId = json.readTree(place.getContentAsString()).get("id").asLong();

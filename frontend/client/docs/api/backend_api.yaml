@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Shawarma Platform — Бизнес-контур (Backend API)
-  version: 1.0.0
+  version: 1.1.0
   description: |
     API для персонала: очередь кухни, статусы заказов, стоп-лист, управление точкой, меню и сотрудниками.
     Команда — №2. Формат данных — `application/json; charset=utf-8`.
@@ -31,11 +31,14 @@ info:
 
     Закрытые операции требуют `Authorization: Bearer <token>`.
     Поля JWT (клеймы): `sub` (логин), `employee_id`, `role`, `place_id`, `full_name`,
-    `iat`, `exp`. Срок жизни — 3600 секунд.
-    Изменение профиля, роли, пароля или `is_active` не перевыпускает и не отзывает
-    ранее выданные JWT: их клеймы сохраняются до истечения срока; новые клеймы
-    выдаются при следующем входе. Дополнительные проверки актуальной учётной записи
-    для `/business/auth/me`, управления персоналом и промокодами описаны ниже.
+    `iat`, `exp`, `jti` (идентификатор JWT). Новые JWT действуют 900 секунд. Ранее выданные JWT действуют до своего `exp`.
+    Вход устанавливает cookie `__Host-shawarma_employee_refresh` с атрибутами
+    `HttpOnly; Secure; SameSite=Strict; Path=/`. Сессия действует до 7 дней
+    без обновления и до 30 дней с первого входа. При `REFRESH_COOKIE_SECURE=false` для
+    локального HTTP cookie называется `shawarma_employee_refresh`.
+    Смена роли, пароля или активности отзывает все refresh-сессии сотрудника.
+    Смена имени учитывается при обновлении токена. Дополнительные проверки актуальной учётной записи
+    для `/business/auth/me`, управления точкой, персоналом и промокодами описаны ниже.
 
     ## Доступ
     `place_id` из JWT должен совпадать с `placeId` в пути, `place_id` в query
@@ -76,9 +79,164 @@ tags:
     description: Промокоды своей точки
   - name: PhotoManagement
     description: Обложки точки и её блюд
+  - name: PlatformAdmin
+    description: Точки, менеджеры и общие промокоды
 security:
   - bearerAuth: []
 paths:
+  /admin/places:
+    post:
+      tags: [PlatformAdmin]
+      summary: Создать точку
+      description: Начальный статус вычисляется по расписанию и текущему времени Уфы. Точка сразу доступна в публичном списке.
+      operationId: adminCreatePlace
+      security:
+        - adminPassword: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceCreateRequest'
+      responses:
+        '201':
+          description: Точка создана.
+          headers:
+            Location:
+              description: Публичный URL карточки точки.
+              schema:
+                type: string
+                example: /api/v1/business/places/1
+          content:
+            application/json:
+              schema:
+                $ref: './client_api.yaml#/components/schemas/Place'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+
+  /admin/places/{placeId}/managers:
+    post:
+      tags: [PlatformAdmin]
+      summary: Создать менеджера точки
+      description: Создаёт активного сотрудника с ролью `MANAGER`. Он может войти через `/business/auth/login`.
+      operationId: adminCreateManager
+      security:
+        - adminPassword: []
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagerCreateRequest'
+      responses:
+        '201':
+          description: Менеджер создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeDTO'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          description: Точка не найдена (`RESOURCE_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Логин уже занят в `employees` (`EMPLOYEE_USERNAME_ALREADY_REGISTERED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  /admin/promo-codes:
+    get:
+      tags: [PlatformAdmin]
+      summary: Список общих промокодов
+      operationId: adminListGlobalPromoCodes
+      security:
+        - adminPassword: []
+      description: Возвращает коды для всех точек, включая отключённые, просроченные и исчерпанные. Порядок сортировки — `created_at DESC, id DESC`.
+      parameters:
+        - $ref: '#/components/parameters/PromoCodesLimit'
+        - $ref: '#/components/parameters/PromoCodesCursor'
+      responses:
+        '200':
+          description: Страница общих промокодов. На последней странице `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacePromoCodesResponse'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+    post:
+      tags: [PlatformAdmin]
+      summary: Выпустить промокод для всех точек
+      operationId: adminCreateGlobalPromoCode
+      security:
+        - adminPassword: []
+      description: |
+        Промокод действует во всех точках. Поля `user_id`, `starts_at`, `expires_at`
+        и `max_uses` задают адресата, срок действия и общий для всех точек лимит.
+        Код уникален по всей платформе, включая коды отдельных точек и отключённые коды.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoCodeCreateRequest'
+      responses:
+        '201':
+          description: Общий промокод создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCodeCreatedResponse'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '409':
+          $ref: '#/components/responses/PromoCodeConflict'
+
+  /admin/promo-codes/{promoId}:
+    delete:
+      tags: [PlatformAdmin]
+      summary: Отключить общий промокод
+      operationId: adminDisableGlobalPromoCode
+      security:
+        - adminPassword: []
+      description: Отключение идемпотентно. Уже оформленные заказы сохраняют скидку.
+      parameters:
+        - name: promoId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: Общий промокод отключён.
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          description: Общий промокод с таким ID отсутствует (`RESOURCE_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   # ================================================================
   # КУХНЯ
   # ================================================================
@@ -448,12 +606,11 @@ paths:
       tags: [PlaceManagement]
       summary: Текущий статус и расписание своей точки
       description: |
-        Возвращает название, расписание, актуальный статус и срок паузы точки.
+        Возвращает название, расписание, актуальный статус, срок паузы и координаты точки.
         Учитывает время сервера в `Asia/Yekaterinburg`, расписание и истечение паузы,
         даже если фоновое обновление задержалось. Данные читаются согласованно;
         расписание и ранее принятые заказы не меняются.
-        Доступ: `MANAGER` своей точки. Сначала проверяется `JWT.place_id == placeId`,
-        затем наличие точки: чужой `placeId` — `403`, даже если точки нет.
+        Доступ: действующий `MANAGER` своей точки. Проверяются точка из JWT и актуальная запись сотрудника.
       operationId: getManagedPlaceStatus
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -471,7 +628,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
@@ -509,8 +666,7 @@ paths:
         или до `/resume`; на следующий день не переносится.
         При снятии паузы внутренняя метка `pause_started_at` также очищается.
         Новое расписание применяется сразу; ранее принятые заказы не меняются.
-        Доступ: `MANAGER` своей точки. Сначала проверяется `JWT.place_id == placeId`,
-        затем наличие точки: чужой `placeId` — `403`, даже если точки нет.
+        Доступ: действующий `MANAGER` своей точки. Проверяются точка из JWT и актуальная запись сотрудника.
       operationId: updatePlaceSchedule
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -534,7 +690,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
@@ -551,12 +707,69 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /business/places/{placeId}/coordinates:
+    patch:
+      tags: [PlaceManagement]
+      summary: Указать, изменить или сбросить координаты своей точки
+      description: |
+        Действующий `MANAGER` своей точки сохраняет широту и долготу WGS 84 одной операцией.
+        Передайте `coordinates: null`, чтобы сбросить обе координаты.
+        `expected_coordinates` содержит пару из последнего прочитанного состояния или `null`
+        для точки без координат. Если запрошенное состояние уже достигнуто, возвращается `200`.
+        Если текущее состояние отличается от ожидаемого и от запрошенного, возвращается `409`.
+      operationId: updatePlaceCoordinates
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceCoordinatesUpdateRequest'
+      responses:
+        '200':
+          description: Текущее состояние точки с сохранёнными координатами.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedPlaceResponse'
+        '400':
+          description: Некорректный идентификатор точки, координаты или тело запроса. Код — VALIDATION_ERROR.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена. Код — AUTHENTICATION_FAILED.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет текущих прав менеджера этой точки. Код — ACCESS_DENIED.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Точка не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Координаты изменились после чтения. Код — PLACE_COORDINATES_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /business/places/{placeId}/pause:
     post:
       tags: [PlaceManagement]
       summary: Пауза в приёме заказов
       description: |
-        Доступ: `MANAGER` своей точки. Переход `OPEN` → `PAUSED` разрешён
+        Доступ: действующий `MANAGER` своей точки. Переход `OPEN` → `PAUSED` разрешён
         только в интервале приёма: не раньше открытия и не менее 15 минут до закрытия.
         Перед проверкой К2 актуализирует статус по расписанию и сроку паузы.
         Из актуальных `PAUSED`, `CLOSING_SOON`, `CLOSED` — `409`;
@@ -594,13 +807,13 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: У сотрудника другая точка.
+          description: Нет текущих прав менеджера этой точки.
           content:
             application/json:
               schema:
@@ -624,7 +837,7 @@ paths:
       tags: [PlaceManagement]
       summary: Снятие паузы точки
       description: |
-        Доступ: `MANAGER` своей точки. Снимает паузу и очищает `paused_until`.
+        Доступ: действующий `MANAGER` своей точки. Снимает паузу и очищает `paused_until`.
         Итоговый статус определяется текущим расписанием:
         - `OPEN` — приём начался, до закрытия не менее 15 минут;
         - `CLOSING_SOON` — точка ещё работает, до закрытия меньше 15 минут;
@@ -645,13 +858,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlaceStatusResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: У сотрудника другая точка.
+          description: Нет текущих прав менеджера этой точки.
           content:
             application/json:
               schema:
@@ -1068,6 +1281,43 @@ paths:
           $ref: '#/components/responses/PhotoNotFound'
 
   /business/places/{placeId}/promo-codes:
+    get:
+      tags: [PromoManagement]
+      summary: Список промокодов своей точки
+      operationId: listPlacePromoCodes
+      description: |
+        Доступно действующему менеджеру указанной точки. Список включает все коды точки,
+        в том числе отключённые, просроченные и исчерпанные. Глобальные коды в список не входят.
+        Порядок — `created_at DESC, id DESC`.
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+        - $ref: '#/components/parameters/PromoCodesLimit'
+        - $ref: '#/components/parameters/PromoCodesCursor'
+      responses:
+        '200':
+          description: Страница промокодов. На пустой странице `items` равен `[]`, на последней `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacePromoCodesResponse'
+        '400':
+          description: Некорректный формат `placeId`, недопустимый лимит или некорректный курсор (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT либо текущая учётная запись отсутствует или отключена (`AUTHENTICATION_FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет прав менеджера по JWT или текущей записи сотрудника либо точка не совпадает (`ACCESS_DENIED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
     post:
       tags: [PromoManagement]
       summary: Выпуск промокода для своей точки
@@ -1091,52 +1341,14 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [code, discount_type, discount_value]
-              properties:
-                code:
-                  $ref: './_common.yaml#/components/schemas/PromoCode'
-                discount_type:
-                  type: string
-                  enum: [FIXED, PERCENT]
-                discount_value:
-                  type: number
-                  minimum: 0.01
-                  maximum: 99999999.99
-                  multipleOf: 0.01
-                  description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
-                user_id:
-                  type: integer
-                  format: int64
-                  minimum: 1
-                  nullable: true
-                starts_at:
-                  type: string
-                  format: date-time
-                  nullable: true
-                expires_at:
-                  type: string
-                  format: date-time
-                  nullable: true
-                max_uses:
-                  type: integer
-                  format: int64
-                  minimum: 1
-                  nullable: true
+              $ref: '#/components/schemas/PromoCodeCreateRequest'
       responses:
         '201':
           description: Промокод создан.
           content:
             application/json:
               schema:
-                type: object
-                required: [promo_code_id, code]
-                properties:
-                  promo_code_id:
-                    type: integer
-                    format: int64
-                  code:
-                    $ref: './_common.yaml#/components/schemas/PromoCode'
+                $ref: '#/components/schemas/PromoCodeCreatedResponse'
         '400':
           description: Некорректный запрос или неизвестный клиент.
           content:
@@ -1156,11 +1368,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '409':
-          description: Такой промокод уже существует (`PROMO_CODE_ALREADY_EXISTS`).
-          content:
-            application/json:
-              schema:
-                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/PromoCodeConflict'
 
   /business/places/{placeId}/promo-codes/{promoId}:
     delete:
@@ -1337,7 +1545,7 @@ paths:
         для работы поваром менеджеру достаточно текущей роли `MANAGER`.
         Собственные имя и пароль менять можно. Проверки и обновление выполняются
         атомарно: при ошибке ни одно из переданных полей не меняется.
-        Изменение роли, активности или пароля не отзывает ранее выданные JWT;
+        Изменение роли, активности или пароля отзывает refresh-сессии, а выданные JWT действуют до `exp`;
         дополнительные проверки актуальной записи действуют для управления
         персоналом и `/business/auth/me`, как описано в разделе «Аутентификация».
 
@@ -1409,8 +1617,9 @@ paths:
         Непарные суррогаты UTF-16 в пароле — `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
         Пароль длиннее 64 символов Unicode (кодовых точек) — `401 AUTHENTICATION_FAILED`
         до вычисления Argon2id; пароль не усекается.
-        При успехе выдаёт Bearer JWT на 3600 секунд с клеймами
-        `employee_id`, `role`, `place_id`, `full_name`.
+        При успехе выдаёт Bearer JWT на 900 секунд с клеймами
+        `employee_id`, `role`, `place_id`, `full_name` и устанавливает refresh-cookie сотрудника.
+        Предыдущая сессия сотрудника из cookie запроса отзывается.
       operationId: staffLogin
       security: []
       requestBody:
@@ -1422,6 +1631,11 @@ paths:
       responses:
         '200':
           description: Вход выполнен, токен выдан.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
           content:
             application/json:
               schema:
@@ -1439,6 +1653,52 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
 
+  /business/auth/refresh:
+    post:
+      tags: [StaffAuth]
+      summary: Обновить сессию сотрудника
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        При успехе сервер возвращает новый JWT с актуальными клеймами и заменяет cookie.
+        Повторное использование предыдущего refresh-токена отзывает сессию целиком.
+      operationId: refreshEmployeeSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '200':
+          description: Новый access JWT и новая refresh-cookie.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: './_common.yaml#/components/responses/RefreshUnauthorized'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
+
+  /business/auth/logout:
+    post:
+      tags: [StaffAuth]
+      summary: Завершить сессию сотрудника
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        Сервер отзывает сессию из cookie. Выданный access JWT действует до своего `exp`.
+      operationId: logoutEmployeeSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '204':
+          $ref: './_common.yaml#/components/responses/SessionLoggedOut'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
+
   /business/auth/me:
     get:
       tags: [StaffAuth]
@@ -1449,7 +1709,7 @@ paths:
         а не формирует профиль из клеймов. Отсутствующая или отключённая учётная
         запись — `401 AUTHENTICATION_FAILED`; успешный ответ содержит `is_active = true`.
         Возвращает актуальные имя и роль, даже если они изменились после выдачи JWT.
-        Операция не продлевает и не перевыпускает JWT; для обновления клеймов нужен новый вход.
+        Для обновления клеймов JWT используется `POST /business/auth/refresh` или повторный вход.
       operationId: getCurrentEmployee
       responses:
         '200':
@@ -1486,6 +1746,24 @@ components:
                 format: binary
                 description: Один файл JPEG или PNG до 8 МиБ и 24 мегапикселей.
   responses:
+    PromoCodeConflict:
+      description: Такой промокод уже существует (`PROMO_CODE_ALREADY_EXISTS`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    AdminBadRequest:
+      description: Некорректный запрос (`VALIDATION_ERROR`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    AdminUnauthorized:
+      description: Админский пароль отсутствует, неверен или не настроен (`AUTHENTICATION_FAILED`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
     PhotoBadRequest:
       description: Отсутствует файл, передано несколько файлов или файл повреждён.
       content:
@@ -1535,6 +1813,11 @@ components:
           schema:
             $ref: './_common.yaml#/components/schemas/ErrorResponse'
   securitySchemes:
+    adminPassword:
+      type: apiKey
+      in: header
+      name: X-Admin-Password
+      description: Секрет оператора платформы из `ADMIN_PASSWORD`.
     bearerAuth:
       type: http
       scheme: bearer
@@ -1544,6 +1827,21 @@ components:
         В `role` допустимы только `COOK` и `MANAGER`, без префикса `ROLE_`.
         Для проверки доступа они преобразуются в Spring authorities `ROLE_COOK` и `ROLE_MANAGER`.
   parameters:
+    PromoCodesLimit:
+      name: limit
+      in: query
+      description: Максимальное количество промокодов на странице.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    PromoCodesCursor:
+      name: cursor
+      in: query
+      description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
+      schema:
+        type: string
     EmployeeId:
       name: employeeId
       in: path
@@ -1590,6 +1888,53 @@ components:
         format: int64
         example: 102
   schemas:
+    PlaceCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, address, opening_time, closing_time]
+      description: Название и адрес должны содержать непробельный символ. Часы задаются по времени Уфы, время открытия должно быть раньше времени закрытия в тот же день.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: Шаурма у Вуза
+        address:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: ул. Заки Валиди, 32
+        opening_time:
+          type: string
+          minLength: 5
+          maxLength: 5
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '10:00'
+        closing_time:
+          type: string
+          minLength: 5
+          maxLength: 5
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '22:00'
+    ManagerCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, full_name]
+      description: Логин и имя должны содержать хотя бы один непробельный символ.
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: manager_vuz
+        password:
+          $ref: '#/components/schemas/EmployeePassword'
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Иван Иванов
+
     UploadedPhoto:
       type: object
       required: [photo_id, content_type, size_bytes, width, height]
@@ -1612,6 +1957,113 @@ components:
           type: integer
           minimum: 1
           maximum: 1600
+    PromoCodeCreateRequest:
+      type: object
+      required: [code, discount_type, discount_value]
+      properties:
+        code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
+        discount_type:
+          type: string
+          enum: [FIXED, PERCENT]
+        discount_value:
+          type: number
+          minimum: 0.01
+          maximum: 99999999.99
+          multipleOf: 0.01
+          description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        max_uses:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+    PromoCodeCreatedResponse:
+      type: object
+      required: [promo_code_id, code]
+      properties:
+        promo_code_id:
+          type: integer
+          format: int64
+        code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
+    PlacePromoCodesResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlacePromoCodeResponse'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы, если остались промокоды.
+    PlacePromoCodeResponse:
+      type: object
+      required: [promo_code_id, code, discount_type, discount_value, user_id, starts_at, expires_at,
+                 max_uses, used_count, created_at, disabled_at]
+      properties:
+        promo_code_id:
+          type: integer
+          format: int64
+        code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
+        discount_type:
+          type: string
+          enum: [FIXED, PERCENT]
+        discount_value:
+          type: number
+          minimum: 0.01
+          maximum: 99999999.99
+          multipleOf: 0.01
+          description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Идентификатор адресата. `null` означает, что код доступен всем клиентам.
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Начало действия включительно. `null` означает отсутствие нижней границы.
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Окончание действия исключительно. `null` означает отсутствие верхней границы.
+        max_uses:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Лимит использований. `null` означает отсутствие лимита.
+        used_count:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        disabled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Время отключения. Для кодов, которые не отключали, возвращается `null`.
     PlaceReviewsResponse:
       type: object
       required: [items, next_cursor]
@@ -1938,13 +2390,24 @@ components:
           pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
           description: Местное время закрытия в формате HH:mm.
           example: '22:00'
+    PlaceCoordinatesUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [coordinates, expected_coordinates]
+      properties:
+        coordinates:
+          $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
+        expected_coordinates:
+          $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
     ManagedPlaceResponse:
-      description: Актуальное состояние точки с названием и расписанием для панели менеджера.
+      description: Актуальное состояние точки с названием, расписанием и координатами для панели менеджера.
       allOf:
         - $ref: '#/components/schemas/PlaceStatusResponse'
         - type: object
-          required: [name, opening_time, closing_time, photo]
+          required: [name, opening_time, closing_time, photo, coordinates]
           properties:
+            coordinates:
+              $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
             photo:
               $ref: './_common.yaml#/components/schemas/Photo'
             name:
@@ -2268,9 +2731,9 @@ components:
         expires_in:
           type: integer
           format: int32
-          enum: [3600]
+          minimum: 1
           description: Срок жизни токена в секундах.
-          example: 3600
+          example: 900
     # ---------- Сотрудник ----------
     EmployeePassword:
       type: string

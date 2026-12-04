@@ -33,6 +33,7 @@ public class ErrorResponseFactory {
                     PROMO_CODE_NOT_APPLICABLE,
                     CANCELLATION_NOT_ALLOWED,
                     PLACE_PAUSE_NOT_ALLOWED,
+                    PLACE_COORDINATES_CONFLICT,
                     PHOTO_UPLOAD_EXPIRED -> HttpStatus.CONFLICT;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
             case PHOTO_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;

@@ -25,11 +25,11 @@ afterEach(() => {
 })
 
 describe('pending kitchen command state', () => {
-  it('restores an unresolved command after reload for the same token', () => {
+  it('restores an unresolved command after reload even when access token rotated', async () => {
     const state = useKitchenCommandState()
     state.remember(orderFixture(), { status: 'COOKING' })
     activateNewApp()
-    useSessionStore().restore()
+    useSessionStore().establish(tokenFixture({ jti: 'rotated-jti' }))
     const restored = useKitchenCommandState()
     expect(restored.uncertain?.order.order_id).toBe(105)
     expect(restored.uncertain?.command).toEqual({ status: 'COOKING' })
@@ -49,7 +49,9 @@ describe('pending kitchen command state', () => {
     sessionStorage.setItem(
       pendingCommandStorageKey,
       JSON.stringify({
-        token: useSessionStore().token,
+        employeeId: 1,
+        placeId: 1,
+        username: 'cook',
         order: orderFixture(),
         command: { status: 'READY' },
       }),

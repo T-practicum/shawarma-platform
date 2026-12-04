@@ -7,20 +7,31 @@ import {
   pausePlace,
   removePlacePhoto,
   resumePlace,
+  updatePlaceCoordinates,
   updatePlaceSchedule,
   uploadPlacePhoto,
 } from '../../shared/api/operations'
-import type { ManagedPlace } from '../../shared/api/models'
+import type { ManagedPlace, PlaceCoordinates } from '../../shared/api/models'
 import { useSessionStore } from '../auth/session'
 import { usePlaceCommandState, type PlaceCommand } from './commandState'
+import { coordinatesEqual } from './coordinates'
 import { scheduleConflict, scheduleErrors, schedulePatch, type Schedule } from './schedule'
 
 export function usePlaceActions() {
   const session = useSessionStore()
   const cache = useQueryClient()
   const state = usePlaceCommandState()
-  const { pending, busy, checking, message, failure, conflict, lastVerified, verificationCount } =
-    storeToRefs(state)
+  const {
+    pending,
+    busy,
+    checking,
+    message,
+    failure,
+    conflict,
+    coordinatesConflict,
+    lastVerified,
+    verificationCount,
+  } = storeToRefs(state)
   const key = () => [
     'session',
     session.generation,
@@ -62,9 +73,11 @@ export function usePlaceActions() {
               ? Object.entries(command.patch).every(
                   ([field, value]) => current[field as keyof Schedule] === value,
                 )
-              : command.kind === 'pause'
-                ? current.status === 'PAUSED'
-                : current.status !== 'PAUSED'
+              : command.kind === 'coordinates'
+                ? coordinatesEqual(current.coordinates, command.coordinates)
+                : command.kind === 'pause'
+                  ? current.status === 'PAUSED'
+                  : current.status !== 'PAUSED'
           if (reached) {
             state.clearPending()
             failure.value = ''
@@ -90,6 +103,7 @@ export function usePlaceActions() {
     failure.value = ''
     message.value = ''
     conflict.value = null
+    coordinatesConflict.value = null
     let sent = false
     try {
       if (!navigator.onLine)
@@ -116,6 +130,21 @@ export function usePlaceActions() {
             { kind: 'validation' },
           )
         }
+      } else if (command.kind === 'coordinates') {
+        if (coordinatesEqual(current.coordinates, command.coordinates)) {
+          message.value =
+            command.coordinates === null
+              ? 'Координаты точки уже сброшены.'
+              : 'Координаты точки актуальны.'
+          return current
+        }
+        if (!coordinatesEqual(current.coordinates, command.expected)) {
+          coordinatesConflict.value = current
+          throw new ApiError(
+            'Координаты точки изменены другим сотрудником. Сравните значения перед сохранением.',
+            { kind: 'validation' },
+          )
+        }
       } else if (command.kind === 'pause' && current.status !== 'OPEN') {
         throw new ApiError('Сейчас приём нельзя приостановить. Состояние точки обновлено.', {
           kind: 'validation',
@@ -134,6 +163,22 @@ export function usePlaceActions() {
         state.clearPending()
         apply(updated)
         message.value = 'График сохранён. Изменения уже действуют.'
+        return updated
+      }
+      if (command.kind === 'coordinates') {
+        const updated = await updatePlaceCoordinates(placeId, {
+          coordinates: command.coordinates,
+          expected_coordinates: command.expected,
+        })
+        if (!sameScope(generation, access)) return null
+        await cache.cancelQueries({ queryKey: key() })
+        if (!sameScope(generation, access)) return null
+        state.clearPending()
+        apply(updated)
+        message.value =
+          command.coordinates === null
+            ? 'Координаты точки сброшены.'
+            : 'Координаты точки сохранены.'
         return updated
       }
       const updated =
@@ -161,8 +206,21 @@ export function usePlaceActions() {
       } else {
         state.clearPending()
         failure.value = errorMessage(error, 'place')
-        if (error instanceof ApiError && error.status === 409)
-          void cache.invalidateQueries({ queryKey: key() })
+        if (error instanceof ApiError && error.status === 409) {
+          if (error.code === 'PLACE_COORDINATES_CONFLICT') {
+            try {
+              const latest = await getManagedPlace(placeId)
+              if (sameScope(generation, access)) {
+                apply(latest)
+                coordinatesConflict.value = latest
+              }
+            } catch {
+              void cache.invalidateQueries({ queryKey: key() })
+            }
+          } else {
+            void cache.invalidateQueries({ queryKey: key() })
+          }
+        }
       }
       return null
     } finally {
@@ -175,6 +233,11 @@ export function usePlaceActions() {
     if (Object.keys(scheduleErrors(draft)).length || !Object.keys(patch).length)
       return Promise.resolve(null)
     return execute({ kind: 'schedule', patch }, baseline)
+  }
+
+  function saveCoordinates(expected: PlaceCoordinates, coordinates: PlaceCoordinates) {
+    if (coordinatesEqual(expected, coordinates)) return Promise.resolve(null)
+    return execute({ kind: 'coordinates', coordinates, expected })
   }
 
   function acknowledge() {
@@ -285,6 +348,7 @@ export function usePlaceActions() {
     message,
     failure,
     conflict,
+    coordinatesConflict,
     lastVerified,
     verificationCount,
     blocked: computed(() => busy.value || pending.value !== null),
@@ -294,6 +358,7 @@ export function usePlaceActions() {
     verify,
     acknowledge,
     saveSchedule,
+    saveCoordinates,
     pause: (minutes: number | null) => execute({ kind: 'pause', minutes }),
     resume: () => execute({ kind: 'resume' }),
     uploadPhoto,

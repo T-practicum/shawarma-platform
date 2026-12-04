@@ -674,6 +674,55 @@ class EmployeeOperationsIntegrationTest {
     }
 
     @Test
+    void refreshWaitingForEmployeeDowngradeDoesNotIssueAccessToken() throws Exception {
+        String suffix = "another_manager";
+        long target = insertEmployee(own, suffix, MANAGER_ROLE, true);
+        String initialPassword = "original-password";
+        jdbc.update("UPDATE employees SET password_hash = ? WHERE id = ?", passwords.encode(initialPassword), target);
+        var login = mvc.perform(loginRequest(username(suffix), initialPassword))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+        var cookie = requireNonNull(login.getCookie("__Host-shawarma_employee_refresh"));
+        String replacementPassword = "replacement-password";
+        var encodingStarted = new CountDownLatch(1);
+        var resumeUpdate = new CountDownLatch(1);
+        doAnswer(invocation -> {
+                    encodingStarted.countDown();
+                    assertThat(resumeUpdate.await(10, TimeUnit.SECONDS)).isTrue();
+                    return invocation.callRealMethod();
+                })
+                .when(passwords)
+                .encode(replacementPassword);
+
+        var change = bearer(
+                patch(employeePath(target))
+                        .content(json.writeValueAsString(
+                                Map.of(ROLE_FIELD, COOK_ROLE, PASSWORD_FIELD, replacementPassword))),
+                managerToken);
+        var refresh = post("/api/v1/business/auth/refresh")
+                .header("X-Auth-Request", "1")
+                .cookie(cookie);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var updated = executor.submit(() -> mvc.perform(change));
+            try {
+                assertThat(encodingStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                var refreshed = executor.submit(() -> mvc.perform(refresh));
+                awaitBlocked(1);
+                resumeUpdate.countDown();
+                updated.get(10, TimeUnit.SECONDS).andExpect(status().isOk());
+                refreshed
+                        .get(10, TimeUnit.SECONDS)
+                        .andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath(ERROR_CODE_PATH).value("AUTHENTICATION_FAILED"))
+                        .andExpect(jsonPath("$.access_token").doesNotExist());
+            } finally {
+                resumeUpdate.countDown();
+            }
+        }
+    }
+
+    @Test
     void creationReadsClockAfterWaitingForManagerLock() throws Exception {
         Instant afterWait = NOW.plusSeconds(10);
         try (var executor = Executors.newSingleThreadExecutor();

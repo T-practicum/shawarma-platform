@@ -6,6 +6,31 @@ import { environment, readStorage, writeStorage } from '../../shared/lib/storage
 const schema = z.object({ placeId: idSchema, itemId: idSchema, modifierIds: z.array(idSchema), quantity: z.number().int().min(1).max(2147483647) })
 type Draft = z.infer<typeof schema>
 const key = `shawarma-client:${environment}:draft`
+const promoKey = `shawarma-client:${environment}:promo-draft`
+const promoDraftSchema = z.object({ userId: idSchema, cartId: idSchema, code: z.string().min(1) })
+
+export function readPromoDraft(userId: number, cartId: number): string {
+  const saved = readStorage('session', promoKey)
+  if (!saved) return ''
+  try {
+    const parsed = promoDraftSchema.parse(JSON.parse(saved))
+    return parsed.userId === userId && parsed.cartId === cartId ? parsed.code : ''
+  } catch {
+    return ''
+  }
+}
+
+export function savePromoDraft(userId: number, cartId: number, code: string): void {
+  if (!code.trim()) {
+    writeStorage('session', promoKey, null)
+    return
+  }
+  writeStorage('session', promoKey, JSON.stringify({ userId, cartId, code }))
+}
+
+export function clearPromoDraft(): void {
+  writeStorage('session', promoKey, null)
+}
 export const useDraftStore = defineStore('dish-draft', () => {
   const placeId = ref<number | null>(null), itemId = ref<number | null>(null), modifierIds = ref<number[]>([]), quantity = ref(1)
   function persist(): boolean {
@@ -18,6 +43,12 @@ export const useDraftStore = defineStore('dish-draft', () => {
     return persist()
   }
   function clear() { placeId.value = null; itemId.value = null; modifierIds.value = []; quantity.value = 1; persist() }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('customer-account-switched', () => {
+      clear()
+      clearPromoDraft()
+    })
+  }
   const saved = readStorage('session', key)
   if (saved) { try { setDraft(schema.parse(JSON.parse(saved))) } catch { clear() } }
   return { placeId, itemId, modifierIds, quantity, setDraft, clear, persist }

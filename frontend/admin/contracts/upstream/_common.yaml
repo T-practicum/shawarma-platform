@@ -11,7 +11,68 @@ info:
     Liquibase (src/main/resources/db/changelog). ErrorCode используется только в ответах API.
 paths: {}
 components:
+  parameters:
+    AuthRequestHeader:
+      name: X-Auth-Request
+      in: header
+      required: true
+      description: Заголовок защиты браузерных запросов обновления и выхода от CSRF.
+      schema:
+        type: string
+        enum: ['1']
+  headers:
+    RefreshCookie:
+      description: Установка или очистка HttpOnly cookie текущего контура.
+      schema:
+        type: string
+    AuthCacheControl:
+      description: Запрещает кэшировать ответ аутентификации.
+      schema:
+        type: string
+        enum: [no-store]
+  responses:
+    RefreshUnauthorized:
+      description: Refresh-сессия недействительна или отсутствует. Cookie очищается. Код AUTHENTICATION_FAILED.
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/RefreshCookie'
+        Cache-Control:
+          $ref: '#/components/headers/AuthCacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    AuthRequestForbidden:
+      description: Заголовок X-Auth-Request отсутствует или имеет неверное значение. Код ACCESS_DENIED.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    SessionLoggedOut:
+      description: Сессия завершена или уже отсутствует. Cookie очищается.
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/RefreshCookie'
+        Cache-Control:
+          $ref: '#/components/headers/AuthCacheControl'
   schemas:
+    PlaceCoordinates:
+      type: object
+      nullable: true
+      description: Пара координат WGS 84 в десятичных градусах с точностью до шести знаков. Null означает, что координаты не заданы.
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          multipleOf: 0.000001
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          multipleOf: 0.000001
     Photo:
       type: object
       nullable: true
@@ -141,7 +202,7 @@ components:
         | Код | HTTP | Когда возвращается |
         |---|---|---|
         | VALIDATION_ERROR | 400 | Некорректные параметры или тело: неизвестные значения, пропущенные обязательные поля, дубли идентификаторов, недопустимая цена или количество, непарные суррогаты UTF-16 в пароле. |
-        | AUTHENTICATION_FAILED | 401 | Нет действительного JWT; неверные учётные данные или пароль длиннее 64 символов Unicode (кодовых точек) при входе; отсутствующая или отключённая учётная запись при входе, чтении профиля сотрудника или управлении персоналом. |
+        | AUTHENTICATION_FAILED | 401 | Нет действительного JWT или refresh-сессии; неверные учётные данные или пароль длиннее 64 символов Unicode (кодовых точек) при входе; отсутствующая или отключённая учётная запись при входе, чтении профиля сотрудника или управлении персоналом. |
         | ACCESS_DENIED | 403 | Недостаточно прав или обращение сотрудника к чужой точке. |
         | RESOURCE_NOT_FOUND | 404 | Ресурс не найден; также чужой заказ или позиция корзины при клиентском чтении/изменении. |
         | PHONE_ALREADY_REGISTERED | 409 | Телефон уже занят при регистрации. |
@@ -160,6 +221,7 @@ components:
         | PROMO_CODE_NOT_APPLICABLE | 409 | Код отсутствует, отключён, вне срока действия, исчерпан или не подходит клиенту, точке либо сумме. |
         | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
         | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
+        | PLACE_COORDINATES_CONFLICT | 409 | При записи или сбросе текущие координаты отличаются от ожидаемых и от запрошенных. |
         | PHOTO_TOO_LARGE | 413 | Файл фотографии или размер изображения превышает установленный лимит. |
         | PHOTO_UNSUPPORTED_FORMAT | 415 | Файл не является изображением JPEG или PNG. |
         | PHOTO_STORAGE_UNAVAILABLE | 503 | Хранилище фотографий недоступно. |
@@ -191,6 +253,7 @@ components:
         - PROMO_CODE_NOT_APPLICABLE
         - CANCELLATION_NOT_ALLOWED
         - PLACE_PAUSE_NOT_ALLOWED
+        - PLACE_COORDINATES_CONFLICT
         - PHOTO_TOO_LARGE
         - PHOTO_UNSUPPORTED_FORMAT
         - PHOTO_STORAGE_UNAVAILABLE

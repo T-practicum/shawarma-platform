@@ -49,6 +49,7 @@ export const demoPlaces: ClientComponents['schemas']['Place'][] = [
   {
     id: 1,
     photo: null,
+    coordinates: { latitude: 54.72614, longitude: 55.94726 },
     name: 'Шаурма у Вуза',
     address: 'Уфа, ул. Заки Валиди, 32',
     status: 'OPEN',
@@ -59,6 +60,7 @@ export const demoPlaces: ClientComponents['schemas']['Place'][] = [
   {
     id: 2,
     photo: null,
+    coordinates: null,
     name: 'Шаурма на Ленина',
     address: 'Уфа, ул. Ленина, 20',
     status: 'OPEN',

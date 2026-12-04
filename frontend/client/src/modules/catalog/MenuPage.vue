@@ -2,11 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, MapPin, Clock, MessageSquareText, ShoppingBag, Plus, Check, LoaderCircle, Store } from '@lucide/vue'
+import { ArrowLeft, MapPin, Clock, MessageSquareText, ShoppingBag, Plus, Check, LoaderCircle, Store, Navigation } from '@lucide/vue'
 import { api, errorMessage } from '@/shared/api/client'
 import type { MenuItem } from '@/shared/api/schemas'
 import { cartKey } from '@/shared/api/cache'
 import { routeId } from '@/shared/lib/navigation'
+import { formatCoordinates, placeMapUrl } from '@/shared/lib/coordinates'
 import { useSessionStore } from '@/modules/auth/session'
 import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
@@ -60,7 +61,7 @@ function itemPath(id: number) { return { path: `/places/${placeId.value}/items/$
       <section class="surface place-intro">
         <div class="place-intro__main">
           <span v-if="placeQuery.data.value.photo" class="place-card__symbol"><CatalogPhoto :photo="placeQuery.data.value.photo" eager><Store :size="28" aria-hidden="true" /></CatalogPhoto></span>
-          <div class="place-intro__copy"><span class="eyebrow">Место получения</span><h1>{{ placeQuery.data.value.name }}</h1><div class="place-intro__meta"><span><MapPin :size="16" aria-hidden="true" />{{ placeQuery.data.value.address }}</span><span><Clock :size="16" aria-hidden="true" />{{ placeQuery.data.value.opening_time.slice(0,5) }}–{{ placeQuery.data.value.closing_time.slice(0,5) }}</span></div><StatusBadge :status="placeQuery.data.value.status" /></div>
+          <div class="place-intro__copy"><span class="eyebrow">Место получения</span><h1>{{ placeQuery.data.value.name }}</h1><div class="place-intro__meta"><span><MapPin :size="16" aria-hidden="true" />{{ placeQuery.data.value.address }}</span><span><Clock :size="16" aria-hidden="true" />{{ placeQuery.data.value.opening_time.slice(0,5) }}–{{ placeQuery.data.value.closing_time.slice(0,5) }}</span><a v-if="placeMapUrl(placeQuery.data.value.coordinates)" :href="placeMapUrl(placeQuery.data.value.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link" :title="formatCoordinates(placeQuery.data.value.coordinates) ?? undefined" :aria-label="`Открыть точку «${placeQuery.data.value.name}» на карте`"><Navigation :size="16" aria-hidden="true" /><span>На карте</span></a></div><StatusBadge :status="placeQuery.data.value.status" /></div>
         </div>
         <div class="place-intro__actions row">
           <RouterLink :to="{ name: 'place-reviews', params: { placeId }, query: category === 'ALL' ? {} : { category } }" class="button button--secondary"><MessageSquareText :size="18" aria-hidden="true" />Отзывы</RouterLink>

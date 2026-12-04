@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Shawarma Platform — Бизнес-контур (Backend API)
-  version: 1.0.0
+  version: 1.1.0
   description: |
     API для персонала: очередь кухни, статусы заказов, стоп-лист, управление точкой, меню и сотрудниками.
     Команда — №2. Формат данных — `application/json; charset=utf-8`.
@@ -31,11 +31,14 @@ info:
 
     Закрытые операции требуют `Authorization: Bearer <token>`.
     Поля JWT (клеймы): `sub` (логин), `employee_id`, `role`, `place_id`, `full_name`,
-    `iat`, `exp`. Срок жизни — 3600 секунд.
-    Изменение профиля, роли, пароля или `is_active` не перевыпускает и не отзывает
-    ранее выданные JWT: их клеймы сохраняются до истечения срока; новые клеймы
-    выдаются при следующем входе. Дополнительные проверки актуальной учётной записи
-    для `/business/auth/me`, управления персоналом и промокодами описаны ниже.
+    `iat`, `exp`, `jti` (идентификатор JWT). Новые JWT действуют 900 секунд. Ранее выданные JWT действуют до своего `exp`.
+    Вход устанавливает cookie `__Host-shawarma_employee_refresh` с атрибутами
+    `HttpOnly; Secure; SameSite=Strict; Path=/`. Сессия действует до 7 дней
+    без обновления и до 30 дней с первого входа. При `REFRESH_COOKIE_SECURE=false` для
+    локального HTTP cookie называется `shawarma_employee_refresh`.
+    Смена роли, пароля или активности отзывает все refresh-сессии сотрудника.
+    Смена имени учитывается при обновлении токена. Дополнительные проверки актуальной учётной записи
+    для `/business/auth/me`, управления точкой, персоналом и промокодами описаны ниже.
 
     ## Доступ
     `place_id` из JWT должен совпадать с `placeId` в пути, `place_id` в query
@@ -603,12 +606,11 @@ paths:
       tags: [PlaceManagement]
       summary: Текущий статус и расписание своей точки
       description: |
-        Возвращает название, расписание, актуальный статус и срок паузы точки.
+        Возвращает название, расписание, актуальный статус, срок паузы и координаты точки.
         Учитывает время сервера в `Asia/Yekaterinburg`, расписание и истечение паузы,
         даже если фоновое обновление задержалось. Данные читаются согласованно;
         расписание и ранее принятые заказы не меняются.
-        Доступ: `MANAGER` своей точки. Сначала проверяется `JWT.place_id == placeId`,
-        затем наличие точки: чужой `placeId` — `403`, даже если точки нет.
+        Доступ: действующий `MANAGER` своей точки. Проверяются точка из JWT и актуальная запись сотрудника.
       operationId: getManagedPlaceStatus
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -626,7 +628,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
@@ -664,8 +666,7 @@ paths:
         или до `/resume`; на следующий день не переносится.
         При снятии паузы внутренняя метка `pause_started_at` также очищается.
         Новое расписание применяется сразу; ранее принятые заказы не меняются.
-        Доступ: `MANAGER` своей точки. Сначала проверяется `JWT.place_id == placeId`,
-        затем наличие точки: чужой `placeId` — `403`, даже если точки нет.
+        Доступ: действующий `MANAGER` своей точки. Проверяются точка из JWT и актуальная запись сотрудника.
       operationId: updatePlaceSchedule
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -689,7 +690,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
@@ -706,12 +707,69 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /business/places/{placeId}/coordinates:
+    patch:
+      tags: [PlaceManagement]
+      summary: Указать, изменить или сбросить координаты своей точки
+      description: |
+        Действующий `MANAGER` своей точки сохраняет широту и долготу WGS 84 одной операцией.
+        Передайте `coordinates: null`, чтобы сбросить обе координаты.
+        `expected_coordinates` содержит пару из последнего прочитанного состояния или `null`
+        для точки без координат. Если запрошенное состояние уже достигнуто, возвращается `200`.
+        Если текущее состояние отличается от ожидаемого и от запрошенного, возвращается `409`.
+      operationId: updatePlaceCoordinates
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceCoordinatesUpdateRequest'
+      responses:
+        '200':
+          description: Текущее состояние точки с сохранёнными координатами.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedPlaceResponse'
+        '400':
+          description: Некорректный идентификатор точки, координаты или тело запроса. Код — VALIDATION_ERROR.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена. Код — AUTHENTICATION_FAILED.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет текущих прав менеджера этой точки. Код — ACCESS_DENIED.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Точка не найдена.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Координаты изменились после чтения. Код — PLACE_COORDINATES_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /business/places/{placeId}/pause:
     post:
       tags: [PlaceManagement]
       summary: Пауза в приёме заказов
       description: |
-        Доступ: `MANAGER` своей точки. Переход `OPEN` → `PAUSED` разрешён
+        Доступ: действующий `MANAGER` своей точки. Переход `OPEN` → `PAUSED` разрешён
         только в интервале приёма: не раньше открытия и не менее 15 минут до закрытия.
         Перед проверкой К2 актуализирует статус по расписанию и сроку паузы.
         Из актуальных `PAUSED`, `CLOSING_SOON`, `CLOSED` — `409`;
@@ -749,13 +807,13 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: У сотрудника другая точка.
+          description: Нет текущих прав менеджера этой точки.
           content:
             application/json:
               schema:
@@ -779,7 +837,7 @@ paths:
       tags: [PlaceManagement]
       summary: Снятие паузы точки
       description: |
-        Доступ: `MANAGER` своей точки. Снимает паузу и очищает `paused_until`.
+        Доступ: действующий `MANAGER` своей точки. Снимает паузу и очищает `paused_until`.
         Итоговый статус определяется текущим расписанием:
         - `OPEN` — приём начался, до закрытия не менее 15 минут;
         - `CLOSING_SOON` — точка ещё работает, до закрытия меньше 15 минут;
@@ -800,13 +858,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlaceStatusResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: У сотрудника другая точка.
+          description: Нет текущих прав менеджера этой точки.
           content:
             application/json:
               schema:
@@ -1487,7 +1545,7 @@ paths:
         для работы поваром менеджеру достаточно текущей роли `MANAGER`.
         Собственные имя и пароль менять можно. Проверки и обновление выполняются
         атомарно: при ошибке ни одно из переданных полей не меняется.
-        Изменение роли, активности или пароля не отзывает ранее выданные JWT;
+        Изменение роли, активности или пароля отзывает refresh-сессии, а выданные JWT действуют до `exp`;
         дополнительные проверки актуальной записи действуют для управления
         персоналом и `/business/auth/me`, как описано в разделе «Аутентификация».
 
@@ -1559,8 +1617,9 @@ paths:
         Непарные суррогаты UTF-16 в пароле — `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
         Пароль длиннее 64 символов Unicode (кодовых точек) — `401 AUTHENTICATION_FAILED`
         до вычисления Argon2id; пароль не усекается.
-        При успехе выдаёт Bearer JWT на 3600 секунд с клеймами
-        `employee_id`, `role`, `place_id`, `full_name`.
+        При успехе выдаёт Bearer JWT на 900 секунд с клеймами
+        `employee_id`, `role`, `place_id`, `full_name` и устанавливает refresh-cookie сотрудника.
+        Предыдущая сессия сотрудника из cookie запроса отзывается.
       operationId: staffLogin
       security: []
       requestBody:
@@ -1572,6 +1631,11 @@ paths:
       responses:
         '200':
           description: Вход выполнен, токен выдан.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
           content:
             application/json:
               schema:
@@ -1589,6 +1653,52 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
 
+  /business/auth/refresh:
+    post:
+      tags: [StaffAuth]
+      summary: Обновить сессию сотрудника
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        При успехе сервер возвращает новый JWT с актуальными клеймами и заменяет cookie.
+        Повторное использование предыдущего refresh-токена отзывает сессию целиком.
+      operationId: refreshEmployeeSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '200':
+          description: Новый access JWT и новая refresh-cookie.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: './_common.yaml#/components/responses/RefreshUnauthorized'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
+
+  /business/auth/logout:
+    post:
+      tags: [StaffAuth]
+      summary: Завершить сессию сотрудника
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        Сервер отзывает сессию из cookie. Выданный access JWT действует до своего `exp`.
+      operationId: logoutEmployeeSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '204':
+          $ref: './_common.yaml#/components/responses/SessionLoggedOut'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
+
   /business/auth/me:
     get:
       tags: [StaffAuth]
@@ -1599,7 +1709,7 @@ paths:
         а не формирует профиль из клеймов. Отсутствующая или отключённая учётная
         запись — `401 AUTHENTICATION_FAILED`; успешный ответ содержит `is_active = true`.
         Возвращает актуальные имя и роль, даже если они изменились после выдачи JWT.
-        Операция не продлевает и не перевыпускает JWT; для обновления клеймов нужен новый вход.
+        Для обновления клеймов JWT используется `POST /business/auth/refresh` или повторный вход.
       operationId: getCurrentEmployee
       responses:
         '200':
@@ -2280,13 +2390,24 @@ components:
           pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
           description: Местное время закрытия в формате HH:mm.
           example: '22:00'
+    PlaceCoordinatesUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [coordinates, expected_coordinates]
+      properties:
+        coordinates:
+          $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
+        expected_coordinates:
+          $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
     ManagedPlaceResponse:
-      description: Актуальное состояние точки с названием и расписанием для панели менеджера.
+      description: Актуальное состояние точки с названием, расписанием и координатами для панели менеджера.
       allOf:
         - $ref: '#/components/schemas/PlaceStatusResponse'
         - type: object
-          required: [name, opening_time, closing_time, photo]
+          required: [name, opening_time, closing_time, photo, coordinates]
           properties:
+            coordinates:
+              $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
             photo:
               $ref: './_common.yaml#/components/schemas/Photo'
             name:
@@ -2610,9 +2731,9 @@ components:
         expires_in:
           type: integer
           format: int32
-          enum: [3600]
+          minimum: 1
           description: Срок жизни токена в секундах.
-          example: 3600
+          example: 900
     # ---------- Сотрудник ----------
     EmployeePassword:
       type: string

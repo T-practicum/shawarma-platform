@@ -27,6 +27,7 @@ type Dependencies = {
   beforeResponse: (request: Request) => Promise<Response | undefined>
   error: (request: Request, status: number, code: string, message: string) => Response
   complete: (body: unknown, status?: number) => Response
+  revokeEmployeeSessions?: (employeeId: number) => void
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -61,7 +62,7 @@ function view(employee: StoredEmployee): Employee {
   }
 }
 export function createManagementMock(deps: Dependencies) {
-  const { now, authenticate, beforeResponse, error, complete } = deps
+  const { now, authenticate, beforeResponse, error, complete, revokeEmployeeSessions } = deps
   const makeEmployees = (): StoredEmployee[] =>
     demoAccounts.map((account) => ({
       id: account.employee_id,
@@ -183,12 +184,54 @@ export function createManagementMock(deps: Dependencies) {
     return {
       place_id: place.id,
       photo: place.photo,
+      coordinates: place.coordinates ?? null,
       name: place.name,
       opening_time: place.opening_time,
       closing_time: place.closing_time,
       status: place.status,
       paused_until: place.paused_until ?? null,
     }
+  }
+  function parseCoordinatesValue(
+    value: unknown,
+  ): { ok: true; value: Place['coordinates'] } | { ok: false } {
+    if (value === null) return { ok: true, value: null }
+    if (!record(value)) return { ok: false }
+    const keys = Object.keys(value)
+    if (
+      keys.length !== 2 ||
+      !keys.includes('latitude') ||
+      !keys.includes('longitude') ||
+      typeof value.latitude !== 'number' ||
+      typeof value.longitude !== 'number' ||
+      !Number.isFinite(value.latitude) ||
+      !Number.isFinite(value.longitude) ||
+      value.latitude < -90 ||
+      value.latitude > 90 ||
+      value.longitude < -180 ||
+      value.longitude > 180 ||
+      Math.abs(value.latitude * 1_000_000 - Math.round(value.latitude * 1_000_000)) >= 1e-6 ||
+      Math.abs(value.longitude * 1_000_000 - Math.round(value.longitude * 1_000_000)) >= 1e-6
+    ) {
+      return { ok: false }
+    }
+    const lat = Math.round(value.latitude * 1_000_000) / 1_000_000
+    const lon = Math.round(value.longitude * 1_000_000) / 1_000_000
+    return {
+      ok: true,
+      value: {
+        latitude: Object.is(lat, -0) ? 0 : lat,
+        longitude: Object.is(lon, -0) ? 0 : lon,
+      },
+    }
+  }
+  function coordinatesEqual(a: Place['coordinates'], b: Place['coordinates']) {
+    if (a === null && b === null) return true
+    if (a === null || b === null) return false
+    return (
+      Math.round(a.latitude * 1_000_000) === Math.round(b.latitude * 1_000_000) &&
+      Math.round(a.longitude * 1_000_000) === Math.round(b.longitude * 1_000_000)
+    )
   }
   function guard(request: Request, raw: unknown, staff = false) {
     const session = authenticate(request)
@@ -386,13 +429,13 @@ export function createManagementMock(deps: Dependencies) {
     http.get('*/api/v1/business/places/:placeId/status', async ({ request, params }) => {
       const failure = await beforeResponse(request)
       if (failure) return failure
-      const scope = guard(request, params.placeId)
+      const scope = guard(request, params.placeId, true)
       return scope instanceof Response ? scope : HttpResponse.json(managed(scope.place))
     }),
     http.patch('*/api/v1/business/places/:placeId/schedule', async ({ request, params }) => {
       const failure = await beforeResponse(request)
       if (failure) return failure
-      const scope = guard(request, params.placeId)
+      const scope = guard(request, params.placeId, true)
       if (scope instanceof Response) return scope
       const body: unknown = await request.json().catch(() => null)
       if (
@@ -413,10 +456,36 @@ export function createManagementMock(deps: Dependencies) {
       scope.place.closing_time = closing
       return complete(managed(scope.place))
     }),
+    http.patch('*/api/v1/business/places/:placeId/coordinates', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true)
+      if (scope instanceof Response) return scope
+      const body: unknown = await request.json().catch(() => null)
+      if (
+        !record(body) ||
+        Object.keys(body).length !== 2 ||
+        !('coordinates' in body) ||
+        !('expected_coordinates' in body)
+      ) {
+        return invalid(request)
+      }
+      const next = parseCoordinatesValue(body.coordinates)
+      const expected = parseCoordinatesValue(body.expected_coordinates)
+      if (!next.ok || !expected.ok) return invalid(request)
+      const current = scope.place.coordinates ?? null
+      if (!coordinatesEqual(next.value, current)) {
+        if (!coordinatesEqual(current, expected.value)) {
+          return error(request, 409, 'PLACE_COORDINATES_CONFLICT', 'Координаты точки уже изменились.')
+        }
+        scope.place.coordinates = next.value
+      }
+      return complete(managed(scope.place))
+    }),
     http.post('*/api/v1/business/places/:placeId/pause', async ({ request, params }) => {
       const failure = await beforeResponse(request)
       if (failure) return failure
-      const scope = guard(request, params.placeId)
+      const scope = guard(request, params.placeId, true)
       if (scope instanceof Response) return scope
       const body: unknown = await request.json().catch(() => null)
       if (
@@ -446,7 +515,7 @@ export function createManagementMock(deps: Dependencies) {
     http.post('*/api/v1/business/places/:placeId/resume', async ({ request, params }) => {
       const failure = await beforeResponse(request)
       if (failure) return failure
-      const scope = guard(request, params.placeId)
+      const scope = guard(request, params.placeId, true)
       if (scope instanceof Response) return scope
       pausedOn.delete(scope.place.id)
       scope.place.paused_until = null
@@ -536,7 +605,12 @@ export function createManagementMock(deps: Dependencies) {
             'EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED',
             'Нельзя отключить себя или понизить свою роль.',
           )
+        const shouldRevoke =
+          'password' in body ||
+          ('role' in body && body.role !== employee.role) ||
+          ('is_active' in body && body.is_active !== employee.is_active)
         Object.assign(employee, body)
+        if (shouldRevoke) revokeEmployeeSessions?.(employee.id)
         return complete(view(employee))
       },
     ),
@@ -894,6 +968,7 @@ export function createManagementMock(deps: Dependencies) {
       const created: Place = {
         id: nextId,
         photo: null,
+        coordinates: null,
         name: body.name,
         address: body.address,
         status: 'OPEN',
@@ -975,6 +1050,18 @@ export function createManagementMock(deps: Dependencies) {
       const employee = employees.find(
         (entry) => entry.username === username && entry.password === password && entry.is_active,
       )
+      return employee
+        ? {
+            employee_id: employee.id,
+            place_id: employee.place_id,
+            username: employee.username,
+            full_name: employee.full_name,
+            role: employee.role,
+          }
+        : undefined
+    },
+    activeAccount(employeeId: number): MockClaims | undefined {
+      const employee = employees.find((entry) => entry.id === employeeId && entry.is_active)
       return employee
         ? {
             employee_id: employee.id,

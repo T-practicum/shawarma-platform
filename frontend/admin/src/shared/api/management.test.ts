@@ -11,6 +11,7 @@ import {
   getEmployees,
   getPlacePromoCodes,
   updateEmployee,
+  updatePlaceCoordinates,
   updatePlaceSchedule,
 } from './operations'
 import {
@@ -18,6 +19,7 @@ import {
   employeePasswordSchema,
   employeeUpdateSchema,
   employeeUsernameSchema,
+  placeCoordinatesUpdateSchema,
   placeScheduleUpdateSchema,
   type EmployeeCreate,
   type EmployeeUpdate,
@@ -153,6 +155,7 @@ describe('manager API', () => {
         return Response.json({
           place_id: 1,
           photo: null,
+          coordinates: null,
           name: 'Точка',
           status: 'OPEN',
           paused_until: null,
@@ -164,6 +167,35 @@ describe('manager API', () => {
     const result = await updatePlaceSchedule(1, { closing_time: '23:00' })
     expect(result.closing_time).toBe('23:00')
     expect(result).not.toHaveProperty('address')
+  })
+  it('validates coordinates updates and treats PLACE_COORDINATES_CONFLICT as a known refusal', async () => {
+    expect(
+      placeCoordinatesUpdateSchema.safeParse({
+        coordinates: { latitude: 54.735147, longitude: 55.958727 },
+        expected_coordinates: null,
+      }).success,
+    ).toBe(true)
+    expect(
+      placeCoordinatesUpdateSchema.safeParse({
+        coordinates: { latitude: 54.7351471, longitude: 55.958727 },
+        expected_coordinates: null,
+      }).success,
+    ).toBe(false)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => refusal(409, 'PLACE_COORDINATES_CONFLICT')),
+    )
+    const error = await updatePlaceCoordinates(1, {
+      coordinates: { latitude: 54.735147, longitude: 55.958727 },
+      expected_coordinates: null,
+    }).catch((cause: unknown) => cause)
+    expect(error).toMatchObject({
+      status: 409,
+      code: 'PLACE_COORDINATES_CONFLICT',
+      outcomeUnknown: false,
+    })
+    expect(errorMessage(error, 'place')).toContain('Координаты')
   })
   it.each(['EMPLOYEE_USERNAME_ALREADY_REGISTERED', 'EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED'])(
     'recognizes %s as a known refusal, without a retry',

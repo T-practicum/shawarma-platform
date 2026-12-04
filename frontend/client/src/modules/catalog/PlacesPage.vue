@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, ArrowRight, Clock, Heart, MapPin, Store } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, Clock, Heart, MapPin, Navigation, Store } from '@lucide/vue'
 import { useSessionStore } from '@/modules/auth/session'
 import { api, errorMessage, type Place } from '@/shared/api'
+import { formatCoordinates, placeMapUrl } from '@/shared/lib/coordinates'
 import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import CatalogPhoto from './CatalogPhoto.vue'
@@ -64,7 +65,7 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
               <FavoriteButton :name="place.name" :authenticated="session.isAuthenticated" :selected="favorites.selected(place.id)" :locked="favorites.locked.value" :saving="favorites.savingId.value === place.id" @toggle="toggleFavorite(place, $event)" />
             </div>
           </div>
-          <div class="place-card__copy"><h2>{{ place.name }}</h2><p class="place-card__meta"><MapPin :size="18" aria-hidden="true" />{{ place.address }}</p><p class="place-card__meta"><Clock :size="18" aria-hidden="true" />{{ hours(place.opening_time) }}–{{ hours(place.closing_time) }} <span>· Уфа</span></p><p v-if="place.status === 'PAUSED' && place.paused_until" class="small muted">Пауза до {{ pauseTime(place.paused_until) }}. Проверим приём перед оформлением.</p><p v-else-if="place.status === 'CLOSING_SOON'" class="small muted">Точка выдаёт уже принятые заказы.</p></div>
+          <div class="place-card__copy"><h2>{{ place.name }}</h2><p class="place-card__meta"><MapPin :size="18" aria-hidden="true" />{{ place.address }}</p><p class="place-card__meta"><Clock :size="18" aria-hidden="true" />{{ hours(place.opening_time) }}–{{ hours(place.closing_time) }} <span>· Уфа</span></p><a v-if="placeMapUrl(place.coordinates)" :href="placeMapUrl(place.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link place-card__coords" :title="formatCoordinates(place.coordinates) ?? undefined" :aria-label="`Открыть точку «${place.name}» на карте`"><Navigation :size="18" aria-hidden="true" /><span>На карте</span></a><p v-if="place.status === 'PAUSED' && place.paused_until" class="small muted">Пауза до {{ pauseTime(place.paused_until) }}. Проверим приём перед оформлением.</p><p v-else-if="place.status === 'CLOSING_SOON'" class="small muted">Точка выдаёт уже принятые заказы.</p></div>
           <RouterLink :to="`/places/${place.id}`" class="button button--secondary">Посмотреть меню<ArrowRight :size="18" aria-hidden="true" /></RouterLink>
         </article>
       </div>
@@ -76,4 +77,5 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
 .places-heading { flex-wrap: wrap; align-items: center; }
 .favorites-link { flex-shrink: 0; }
 .place-card__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.place-card__coords { margin: -4px 0; }
 </style>

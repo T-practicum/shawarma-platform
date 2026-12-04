@@ -2,11 +2,13 @@
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, MapPin, Trash2, ShoppingBag, LoaderCircle, CircleAlert, ReceiptText } from '@lucide/vue'
+import { ArrowLeft, MapPin, Navigation, Trash2, ShoppingBag, LoaderCircle, CircleAlert, ReceiptText } from '@lucide/vue'
 import { api, ApiError, errorMessage, promoCodeSchema, type Order } from '@/shared/api'
 import { cartKey } from '@/shared/api/cache'
 import { formatMoney } from '@/shared/lib/money'
+import { formatCoordinates, placeMapUrl } from '@/shared/lib/coordinates'
 import { useSessionStore } from '@/modules/auth/session'
+import { clearPromoDraft, readPromoDraft, savePromoDraft } from '@/modules/catalog/draft'
 import { useCartCommands } from './commands'
 import { useCheckoutStore, type AppliedPromo } from '@/modules/checkout/store'
 import { cartFingerprint } from '@/modules/checkout/marker'
@@ -50,16 +52,29 @@ function resetPromoPreview() {
   promoInvalid.value = false
   promoStatus.value = ''
 }
-watch(promoCode, resetPromoPreview, { flush: 'sync' })
+watch(promoCode, (value) => {
+  resetPromoPreview()
+  const userId = session.user?.user_id
+  const cartId = cart.data.value?.cart_id
+  if (userId && cartId) savePromoDraft(userId, cartId, value)
+}, { flush: 'sync' })
 watch(() => session.generation, () => {
   promoCode.value = ''
   resetPromoPreview()
 }, { flush: 'sync' })
+watch(() => [session.user?.user_id, cart.data.value?.cart_id] as const, ([userId, cartId]) => {
+  if (!userId || !cartId || promoCode.value) return
+  const saved = readPromoDraft(userId, cartId)
+  if (saved) promoCode.value = saved
+}, { immediate: true })
 watch(() => cart.data.value && cartFingerprint(cart.data.value), () => {
   const needsPreview = appliedPromo.value || promoPending.value
   resetPromoPreview()
   if (needsPreview && cart.data.value?.items.length) promoStatus.value = 'Корзина обновилась. Примените промокод ещё раз'
-  if (!cart.data.value?.items.length) promoCode.value = ''
+  if (!cart.data.value?.items.length) {
+    promoCode.value = ''
+    clearPromoDraft()
+  }
 }, { flush: 'sync' })
 onScopeDispose(() => promoRequest?.abort())
 
@@ -141,6 +156,7 @@ async function submit() {
       await nextTick()
       promoInput.value?.focus()
     }
+    if (order) clearPromoDraft()
     if (order && session.isAuthenticated) await router.push(`/orders/${order.order_id}`)
   } catch (error) { localError.value = errorMessage(error) }
 }
@@ -182,7 +198,7 @@ async function recover() {
       <aside class="cart-summary surface" aria-label="Итог и место получения">
         <h2>Самовывоз</h2>
         <StatePanel v-if="place.isPending.value" kind="loading" title="Загружаем точку" />
-        <div v-else-if="place.data.value" class="pickup-place"><MapPin :size="20" aria-hidden="true" /><div><strong>{{ place.data.value.name }}</strong><p class="muted small">{{ place.data.value.address }}</p><p class="muted small">{{ place.data.value.opening_time }}–{{ place.data.value.closing_time }}</p></div></div>
+        <div v-else-if="place.data.value" class="pickup-place"><MapPin :size="20" aria-hidden="true" /><div><strong>{{ place.data.value.name }}</strong><p class="muted small">{{ place.data.value.address }}</p><p class="muted small">{{ place.data.value.opening_time }}–{{ place.data.value.closing_time }}</p><a v-if="placeMapUrl(place.data.value.coordinates)" :href="placeMapUrl(place.data.value.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link" :title="formatCoordinates(place.data.value.coordinates) ?? undefined"><Navigation :size="16" aria-hidden="true" /><span>На карте</span></a></div></div>
         <p v-else class="unavailable-text">Не удалось проверить точку.<button type="button" class="text-link" @click="place.refetch()">Обновить</button></p>
         <StatusBadge v-if="place.data.value" :status="place.data.value.status" />
         <RouterLink to="/" class="text-link small">Посмотреть другие точки</RouterLink>

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import shawarma.business.place.api.dto.ManagedPlaceResponse;
+import shawarma.business.place.api.dto.PlaceCoordinatesUpdateRequest;
 import shawarma.business.place.api.dto.PlacePauseRequest;
 import shawarma.business.place.api.dto.PlaceResponse;
 import shawarma.business.place.api.dto.PlaceScheduleUpdateRequest;
@@ -45,6 +46,13 @@ public class PlaceController {
     public ManagedPlaceResponse updateSchedule(
             @PathVariable long placeId, @Valid @RequestBody PlaceScheduleUpdateRequest request) {
         return ManagedPlaceResponse.from(places.updateSchedule(placeId, request.toUpdate()));
+    }
+
+    @PatchMapping("/{placeId}/coordinates")
+    public ManagedPlaceResponse updateCoordinates(
+            @PathVariable long placeId, @Valid @RequestBody PlaceCoordinatesUpdateRequest request) {
+        return ManagedPlaceResponse.from(
+                places.updateCoordinates(placeId, request.coordinates(), request.expectedCoordinates()));
     }
 
     @PostMapping("/{placeId}/pause")
