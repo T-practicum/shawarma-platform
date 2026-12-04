@@ -5,12 +5,25 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
 @RequiredArgsConstructor
 public class CustomerRepository {
+
+    private static final String ACCOUNT_BY_ID = """
+            SELECT id, phone, password_hash, name
+            FROM users
+            WHERE id = :userId
+            """;
+    private static final String USER_ID = "userId";
+    private static final RowMapper<CustomerAccount> ACCOUNT = (result, rowNumber) -> new CustomerAccount(
+            result.getLong("id"),
+            result.getString("phone"),
+            result.getString("password_hash"),
+            result.getString("name"));
 
     private final JdbcClient jdbc;
 
@@ -19,13 +32,17 @@ public class CustomerRepository {
                 SELECT id, phone, password_hash, name
                 FROM users
                 WHERE phone = :phone
-                """)
-                .param("phone", phone)
-                .query((result, rowNumber) -> new CustomerAccount(
-                        result.getLong("id"),
-                        result.getString("phone"),
-                        result.getString("password_hash"),
-                        result.getString("name")))
+                """).param("phone", phone).query(ACCOUNT).optional();
+    }
+
+    public Optional<CustomerAccount> findById(long userId) {
+        return jdbc.sql(ACCOUNT_BY_ID).param(USER_ID, userId).query(ACCOUNT).optional();
+    }
+
+    public Optional<CustomerAccount> findByIdForShare(long userId) {
+        return jdbc.sql(ACCOUNT_BY_ID + "FOR SHARE")
+                .param(USER_ID, userId)
+                .query(ACCOUNT)
                 .optional();
     }
 
@@ -61,10 +78,6 @@ public class CustomerRepository {
             FROM users
             WHERE id = :userId
             FOR UPDATE
-            """)
-                .param("userId", userId)
-                .query(Long.class)
-                .optional()
-                .isPresent();
+            """).param(USER_ID, userId).query(Long.class).optional().isPresent();
     }
 }

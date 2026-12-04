@@ -11,6 +11,50 @@ info:
     Liquibase (src/main/resources/db/changelog). ErrorCode используется только в ответах API.
 paths: {}
 components:
+  parameters:
+    AuthRequestHeader:
+      name: X-Auth-Request
+      in: header
+      required: true
+      description: Заголовок защиты браузерных запросов обновления и выхода от CSRF.
+      schema:
+        type: string
+        enum: ['1']
+  headers:
+    RefreshCookie:
+      description: Установка или очистка HttpOnly cookie текущего контура.
+      schema:
+        type: string
+    AuthCacheControl:
+      description: Запрещает кэшировать ответ аутентификации.
+      schema:
+        type: string
+        enum: [no-store]
+  responses:
+    RefreshUnauthorized:
+      description: Refresh-сессия недействительна или отсутствует. Cookie очищается. Код AUTHENTICATION_FAILED.
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/RefreshCookie'
+        Cache-Control:
+          $ref: '#/components/headers/AuthCacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    AuthRequestForbidden:
+      description: Заголовок X-Auth-Request отсутствует или имеет неверное значение. Код ACCESS_DENIED.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    SessionLoggedOut:
+      description: Сессия завершена или уже отсутствует. Cookie очищается.
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/RefreshCookie'
+        Cache-Control:
+          $ref: '#/components/headers/AuthCacheControl'
   schemas:
     Photo:
       type: object
@@ -141,7 +185,7 @@ components:
         | Код | HTTP | Когда возвращается |
         |---|---|---|
         | VALIDATION_ERROR | 400 | Некорректные параметры или тело: неизвестные значения, пропущенные обязательные поля, дубли идентификаторов, недопустимая цена или количество, непарные суррогаты UTF-16 в пароле. |
-        | AUTHENTICATION_FAILED | 401 | Нет действительного JWT; неверные учётные данные или пароль длиннее 64 символов Unicode (кодовых точек) при входе; отсутствующая или отключённая учётная запись при входе, чтении профиля сотрудника или управлении персоналом. |
+        | AUTHENTICATION_FAILED | 401 | Нет действительного JWT или refresh-сессии; неверные учётные данные или пароль длиннее 64 символов Unicode (кодовых точек) при входе; отсутствующая или отключённая учётная запись при входе, чтении профиля сотрудника или управлении персоналом. |
         | ACCESS_DENIED | 403 | Недостаточно прав или обращение сотрудника к чужой точке. |
         | RESOURCE_NOT_FOUND | 404 | Ресурс не найден; также чужой заказ или позиция корзины при клиентском чтении/изменении. |
         | PHONE_ALREADY_REGISTERED | 409 | Телефон уже занят при регистрации. |

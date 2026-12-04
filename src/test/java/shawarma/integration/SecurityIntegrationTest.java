@@ -134,7 +134,9 @@ class SecurityIntegrationTest {
 
         login(DEV_COOK, DEV_PASSWORD);
         expectError(loginRequest("missing", DEV_PASSWORD), 401);
-        verify(passwords, times(2)).matches(any(), any());
+        customerLogin("+79000000001", DEV_PASSWORD);
+        expectError(customerLoginRequest("+79999999999", DEV_PASSWORD), 401);
+        verify(passwords, times(4)).matches(any(), any());
     }
 
     @ParameterizedTest
@@ -144,7 +146,7 @@ class SecurityIntegrationTest {
         String token = login(username, DEV_PASSWORD);
         Jwt jwt = decoder.decode(token);
         assertThat(jwt.getClaims())
-                .containsExactlyInAnyOrderEntriesOf(Map.of(
+                .containsAllEntriesOf(Map.of(
                         "sub",
                         username,
                         "employee_id",
@@ -158,7 +160,8 @@ class SecurityIntegrationTest {
                         "iat",
                         NOW,
                         "exp",
-                        NOW.plusSeconds(3600)));
+                        NOW.plusSeconds(900)));
+        assertThat(jwt.getId()).isNotBlank();
         mvc.perform(bearer(
                         get("/api/v1/kitchen/orders")
                                 .param("place_id", employee.getPlaceId().toString()),
@@ -731,7 +734,7 @@ class SecurityIntegrationTest {
         String body = mvc.perform(customerLoginRequest(phone, password))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token_type").value("Bearer"))
-                .andExpect(jsonPath("$.expires_in").value(3600))
+                .andExpect(jsonPath("$.expires_in").value(900))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -748,7 +751,7 @@ class SecurityIntegrationTest {
         var result = mvc.perform(loginRequest(username, password))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token_type").value("Bearer"))
-                .andExpect(jsonPath("$.expires_in").value(3600))
+                .andExpect(jsonPath("$.expires_in").value(900))
                 .andReturn();
         var body = json.readTree(result.getResponse().getContentAsString());
         assertThat(body.size()).isEqualTo(3);

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Shawarma Platform — Клиентский контур (Client API)
-  version: 1.2.0
+  version: 1.3.0
   description: |
     Клиентский API: регистрация, каталог точек и меню, избранное, корзина, оформление и отслеживание заказов.
     Ответственная команда — №1. Формат данных — `application/json; charset=utf-8`.
@@ -17,6 +17,10 @@ info:
     ## Доступ
     Регистрация, вход, каталог и меню публичны.
     Корзина, заказы, избранное и отзывы о точках требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
+    Новый JWT действует 900 секунд. Вход устанавливает cookie `__Host-shawarma_customer_refresh`
+    с атрибутами `HttpOnly; Secure; SameSite=Strict; Path=/`. Сессия действует до 7 дней
+    без обновления и до 30 дней с первого входа. При `REFRESH_COOKIE_SECURE=false` для
+    локального HTTP cookie называется `shawarma_customer_refresh`.
 
     ## Общая БД
     Каталог, меню и стоп-лист изменяет только Бизнес-контур (Команда №2);
@@ -89,7 +93,8 @@ paths:
         Отсутствующий или пустой пароль отклоняется с `400 VALIDATION_ERROR` до проверки учётных данных.
         Непарные суррогаты UTF-16 в пароле отклоняются с `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
         Пароль длиннее 64 символов Unicode (кодовых точек) отклоняется с `401 AUTHENTICATION_FAILED` до вычисления Argon2id, без усечения.
-        При успехе возвращает Bearer JWT.
+        При успехе возвращает Bearer JWT и устанавливает refresh-cookie клиента.
+        Предыдущая клиентская сессия из cookie запроса отзывается.
       operationId: loginCustomer
       security: []
       requestBody:
@@ -101,6 +106,11 @@ paths:
       responses:
         '200':
           description: Вход выполнен.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
           content:
             application/json:
               schema:
@@ -117,6 +127,52 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновить сессию клиента
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        При успехе сервер возвращает новый JWT и заменяет cookie. Повторное использование
+        предыдущего refresh-токена отзывает сессию целиком.
+      operationId: refreshCustomerSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '200':
+          description: Новый access JWT и новая refresh-cookie.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: './_common.yaml#/components/responses/RefreshUnauthorized'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Завершить сессию клиента
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        Сервер отзывает сессию из cookie. Выданный access JWT действует до своего `exp`.
+      operationId: logoutCustomerSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '204':
+          $ref: './_common.yaml#/components/responses/SessionLoggedOut'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
 
   # ================================================================
   # КАТАЛОГ (чтение данных Бизнес-контура)
@@ -1074,8 +1130,9 @@ components:
           example: Bearer
         expires_in:
           type: integer
+          minimum: 1
           description: Срок жизни токена в секундах.
-          example: 3600
+          example: 900
     UserDTO:
       type: object
       description: Профиль клиента без `password_hash`.

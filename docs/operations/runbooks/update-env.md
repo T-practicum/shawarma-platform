@@ -275,7 +275,7 @@ nano ~/.config/shawarma-platform/production.env
 | Переменная | Что нужно сделать кроме правки `production.env` |
 | --- | --- |
 | `GRAFANA_IRM_WEBHOOK_URL`, `DMS_WEBHOOK_URL`, `ACME_EMAIL`, `SITE_DOMAIN`, `GRAFANA_DOMAIN`, `GRAFANA_ROOT_URL` | Ничего дополнительного — достаточно применить Compose (Шаг 3). |
-| `JWT_SECRET` | Сгенерируйте `openssl rand -base64 32`. После перезапуска `app` все выданные токены станут недействительны. |
+| `JWT_SECRET` | Сгенерируйте `openssl rand -base64 32`. После перезапуска `app` прежние access JWT станут недействительны. Действующие refresh-сессии смогут получить JWT с новым ключом. |
 | `GRAFANA_PASSWORD` | `GF_SECURITY_ADMIN_PASSWORD` действует только на чистом томе. Для уже работающей Grafana также смените пароль в контейнере:<br>`docker exec shawarma-platform-grafana-1 grafana cli admin reset-admin-password '<NEW_PASSWORD>'` |
 | `DB_PASSWORD` | `POSTGRES_PASSWORD` действует только при первом создании БД. Сначала обновите пароль внутри PostgreSQL, затем поменяйте в `production.env` и пересоздайте контейнеры:<br>`docker exec -i shawarma-platform-db-1 psql -U shawarma -d shawarma -c "ALTER USER shawarma WITH PASSWORD '<NEW_PASSWORD>';"` |
 

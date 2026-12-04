@@ -10,17 +10,18 @@ import com.nimbusds.jose.crypto.MACSigner;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import javax.crypto.SecretKey;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.jwt.JwtEncodingException;
 import org.springframework.stereotype.Component;
 
-/** Выпускает JWT на час, добавляя к данным контура время выдачи и срок действия. */
+/** Выпускает JWT на 15 минут, добавляя к данным контура время выдачи и срок действия. */
 @Component
 @RequiredArgsConstructor
 public class JwtTokenIssuer {
 
-    public static final int LIFETIME_SECONDS = 3600;
+    public static final int LIFETIME_SECONDS = 900;
 
     private final SecretKey jwtSecretKey;
     private final Clock clock;
@@ -31,6 +32,7 @@ public class JwtTokenIssuer {
         payload.put("sub", subject);
         payload.put("iat", now);
         payload.put("exp", now + LIFETIME_SECONDS);
+        payload.put("jti", UUID.randomUUID().toString());
         // NimbusJwtEncoder удаляет пробельный sub, разрешённый контрактом сотрудника.
         var header = new JWSHeader.Builder(JWSAlgorithm.HS256)
                 .type(JOSEObjectType.JWT)

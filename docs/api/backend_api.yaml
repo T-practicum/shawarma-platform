@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Shawarma Platform — Бизнес-контур (Backend API)
-  version: 1.0.0
+  version: 1.1.0
   description: |
     API для персонала: очередь кухни, статусы заказов, стоп-лист, управление точкой, меню и сотрудниками.
     Команда — №2. Формат данных — `application/json; charset=utf-8`.
@@ -31,10 +31,13 @@ info:
 
     Закрытые операции требуют `Authorization: Bearer <token>`.
     Поля JWT (клеймы): `sub` (логин), `employee_id`, `role`, `place_id`, `full_name`,
-    `iat`, `exp`. Срок жизни — 3600 секунд.
-    Изменение профиля, роли, пароля или `is_active` не перевыпускает и не отзывает
-    ранее выданные JWT: их клеймы сохраняются до истечения срока; новые клеймы
-    выдаются при следующем входе. Дополнительные проверки актуальной учётной записи
+    `iat`, `exp`, `jti` (идентификатор JWT). Новые JWT действуют 900 секунд. Ранее выданные JWT действуют до своего `exp`.
+    Вход устанавливает cookie `__Host-shawarma_employee_refresh` с атрибутами
+    `HttpOnly; Secure; SameSite=Strict; Path=/`. Сессия действует до 7 дней
+    без обновления и до 30 дней с первого входа. При `REFRESH_COOKIE_SECURE=false` для
+    локального HTTP cookie называется `shawarma_employee_refresh`.
+    Смена роли, пароля или активности отзывает все refresh-сессии сотрудника.
+    Смена имени учитывается при обновлении токена. Дополнительные проверки актуальной учётной записи
     для `/business/auth/me`, управления персоналом и промокодами описаны ниже.
 
     ## Доступ
@@ -1487,7 +1490,7 @@ paths:
         для работы поваром менеджеру достаточно текущей роли `MANAGER`.
         Собственные имя и пароль менять можно. Проверки и обновление выполняются
         атомарно: при ошибке ни одно из переданных полей не меняется.
-        Изменение роли, активности или пароля не отзывает ранее выданные JWT;
+        Изменение роли, активности или пароля отзывает refresh-сессии, а выданные JWT действуют до `exp`;
         дополнительные проверки актуальной записи действуют для управления
         персоналом и `/business/auth/me`, как описано в разделе «Аутентификация».
 
@@ -1559,8 +1562,9 @@ paths:
         Непарные суррогаты UTF-16 в пароле — `400 VALIDATION_ERROR` до проверки длины и вычисления Argon2id.
         Пароль длиннее 64 символов Unicode (кодовых точек) — `401 AUTHENTICATION_FAILED`
         до вычисления Argon2id; пароль не усекается.
-        При успехе выдаёт Bearer JWT на 3600 секунд с клеймами
-        `employee_id`, `role`, `place_id`, `full_name`.
+        При успехе выдаёт Bearer JWT на 900 секунд с клеймами
+        `employee_id`, `role`, `place_id`, `full_name` и устанавливает refresh-cookie сотрудника.
+        Предыдущая сессия сотрудника из cookie запроса отзывается.
       operationId: staffLogin
       security: []
       requestBody:
@@ -1572,6 +1576,11 @@ paths:
       responses:
         '200':
           description: Вход выполнен, токен выдан.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
           content:
             application/json:
               schema:
@@ -1589,6 +1598,52 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
 
+  /business/auth/refresh:
+    post:
+      tags: [StaffAuth]
+      summary: Обновить сессию сотрудника
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        При успехе сервер возвращает новый JWT с актуальными клеймами и заменяет cookie.
+        Повторное использование предыдущего refresh-токена отзывает сессию целиком.
+      operationId: refreshEmployeeSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '200':
+          description: Новый access JWT и новая refresh-cookie.
+          headers:
+            Set-Cookie:
+              $ref: './_common.yaml#/components/headers/RefreshCookie'
+            Cache-Control:
+              $ref: './_common.yaml#/components/headers/AuthCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: './_common.yaml#/components/responses/RefreshUnauthorized'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
+
+  /business/auth/logout:
+    post:
+      tags: [StaffAuth]
+      summary: Завершить сессию сотрудника
+      description: |
+        Запрос с того же origin передаёт refresh-cookie, без тела и заголовка Authorization.
+        Сервер отзывает сессию из cookie. Выданный access JWT действует до своего `exp`.
+      operationId: logoutEmployeeSession
+      security: []
+      parameters:
+        - $ref: './_common.yaml#/components/parameters/AuthRequestHeader'
+      responses:
+        '204':
+          $ref: './_common.yaml#/components/responses/SessionLoggedOut'
+        '403':
+          $ref: './_common.yaml#/components/responses/AuthRequestForbidden'
+
   /business/auth/me:
     get:
       tags: [StaffAuth]
@@ -1599,7 +1654,7 @@ paths:
         а не формирует профиль из клеймов. Отсутствующая или отключённая учётная
         запись — `401 AUTHENTICATION_FAILED`; успешный ответ содержит `is_active = true`.
         Возвращает актуальные имя и роль, даже если они изменились после выдачи JWT.
-        Операция не продлевает и не перевыпускает JWT; для обновления клеймов нужен новый вход.
+        Для обновления клеймов JWT используется `POST /business/auth/refresh` или повторный вход.
       operationId: getCurrentEmployee
       responses:
         '200':
@@ -2610,9 +2665,9 @@ components:
         expires_in:
           type: integer
           format: int32
-          enum: [3600]
+          minimum: 1
           description: Срок жизни токена в секундах.
-          example: 3600
+          example: 900
     # ---------- Сотрудник ----------
     EmployeePassword:
       type: string
