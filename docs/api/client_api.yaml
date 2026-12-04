@@ -1163,8 +1163,10 @@ components:
     # ---------- Каталог ----------
     Place:
       type: object
-      required: [id, name, address, status, opening_time, closing_time, photo]
+      required: [id, name, address, status, opening_time, closing_time, photo, coordinates]
       properties:
+        coordinates:
+          $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
         photo:
           $ref: './_common.yaml#/components/schemas/Photo'
         id:

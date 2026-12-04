@@ -56,6 +56,23 @@ components:
         Cache-Control:
           $ref: '#/components/headers/AuthCacheControl'
   schemas:
+    PlaceCoordinates:
+      type: object
+      nullable: true
+      description: Пара координат WGS 84 в десятичных градусах с точностью до шести знаков. Null означает, что координаты не заданы.
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          multipleOf: 0.000001
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          multipleOf: 0.000001
     Photo:
       type: object
       nullable: true
@@ -204,7 +221,7 @@ components:
         | PROMO_CODE_NOT_APPLICABLE | 409 | Код отсутствует, отключён, вне срока действия, исчерпан или не подходит клиенту, точке либо сумме. |
         | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
         | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
-        | PLACE_COORDINATES_CONFLICT | 409 | Координаты точки изменились после чтения. |
+        | PLACE_COORDINATES_CONFLICT | 409 | При записи или сбросе текущие координаты отличаются от ожидаемых и от запрошенных. |
         | PHOTO_TOO_LARGE | 413 | Файл фотографии или размер изображения превышает установленный лимит. |
         | PHOTO_UNSUPPORTED_FORMAT | 415 | Файл не является изображением JPEG или PNG. |
         | PHOTO_STORAGE_UNAVAILABLE | 503 | Хранилище фотографий недоступно. |

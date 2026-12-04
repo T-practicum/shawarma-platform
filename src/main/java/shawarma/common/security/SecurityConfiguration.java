@@ -111,6 +111,7 @@ public class SecurityConfiguration {
                         .requestMatchers(
                                 HttpMethod.PATCH,
                                 "/api/v1/business/places/{placeId}/schedule",
+                                "/api/v1/business/places/{placeId}/coordinates",
                                 "/api/v1/business/places/{placeId}/employees/{employeeId}",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}",
                                 "/api/v1/business/places/{placeId}/menu/{itemId}/modifiers/{modifierId}")

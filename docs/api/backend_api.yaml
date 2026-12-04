@@ -38,7 +38,7 @@ info:
     локального HTTP cookie называется `shawarma_employee_refresh`.
     Смена роли, пароля или активности отзывает все refresh-сессии сотрудника.
     Смена имени учитывается при обновлении токена. Дополнительные проверки актуальной учётной записи
-    для `/business/auth/me`, управления персоналом и промокодами описаны ниже.
+    для `/business/auth/me`, управления точкой, персоналом и промокодами описаны ниже.
 
     ## Доступ
     `place_id` из JWT должен совпадать с `placeId` в пути, `place_id` в query
@@ -610,8 +610,7 @@ paths:
         Учитывает время сервера в `Asia/Yekaterinburg`, расписание и истечение паузы,
         даже если фоновое обновление задержалось. Данные читаются согласованно;
         расписание и ранее принятые заказы не меняются.
-        Доступ: `MANAGER` своей точки. Сначала проверяется `JWT.place_id == placeId`,
-        затем наличие точки: чужой `placeId` — `403`, даже если точки нет.
+        Доступ: действующий `MANAGER` своей точки. Проверяются точка из JWT и актуальная запись сотрудника.
       operationId: getManagedPlaceStatus
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -629,7 +628,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
@@ -667,8 +666,7 @@ paths:
         или до `/resume`; на следующий день не переносится.
         При снятии паузы внутренняя метка `pause_started_at` также очищается.
         Новое расписание применяется сразу; ранее принятые заказы не меняются.
-        Доступ: `MANAGER` своей точки. Сначала проверяется `JWT.place_id == placeId`,
-        затем наличие точки: чужой `placeId` — `403`, даже если точки нет.
+        Доступ: действующий `MANAGER` своей точки. Проверяются точка из JWT и актуальная запись сотрудника.
       operationId: updatePlaceSchedule
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -692,7 +690,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
@@ -712,12 +710,13 @@ paths:
   /business/places/{placeId}/coordinates:
     patch:
       tags: [PlaceManagement]
-      summary: Указать или изменить координаты своей точки
+      summary: Указать, изменить или сбросить координаты своей точки
       description: |
         Действующий `MANAGER` своей точки сохраняет широту и долготу WGS 84 одной операцией.
+        Передайте `coordinates: null`, чтобы сбросить обе координаты.
         `expected_coordinates` содержит пару из последнего прочитанного состояния или `null`
-        для точки без координат. Если запрошенная пара уже сохранена, возвращается `200`.
-        Если текущая пара отличается от ожидаемой и от запрошенной, возвращается `409`.
+        для точки без координат. Если запрошенное состояние уже достигнуто, возвращается `200`.
+        Если текущее состояние отличается от ожидаемого и от запрошенного, возвращается `409`.
       operationId: updatePlaceCoordinates
       parameters:
         - $ref: '#/components/parameters/PlaceId'
@@ -770,7 +769,7 @@ paths:
       tags: [PlaceManagement]
       summary: Пауза в приёме заказов
       description: |
-        Доступ: `MANAGER` своей точки. Переход `OPEN` → `PAUSED` разрешён
+        Доступ: действующий `MANAGER` своей точки. Переход `OPEN` → `PAUSED` разрешён
         только в интервале приёма: не раньше открытия и не менее 15 минут до закрытия.
         Перед проверкой К2 актуализирует статус по расписанию и сроку паузы.
         Из актуальных `PAUSED`, `CLOSING_SOON`, `CLOSED` — `409`;
@@ -808,13 +807,13 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: У сотрудника другая точка.
+          description: Нет текущих прав менеджера этой точки.
           content:
             application/json:
               schema:
@@ -838,7 +837,7 @@ paths:
       tags: [PlaceManagement]
       summary: Снятие паузы точки
       description: |
-        Доступ: `MANAGER` своей точки. Снимает паузу и очищает `paused_until`.
+        Доступ: действующий `MANAGER` своей точки. Снимает паузу и очищает `paused_until`.
         Итоговый статус определяется текущим расписанием:
         - `OPEN` — приём начался, до закрытия не менее 15 минут;
         - `CLOSING_SOON` — точка ещё работает, до закрытия меньше 15 минут;
@@ -859,13 +858,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlaceStatusResponse'
         '401':
-          description: Токен не передан, недействителен или истёк.
+          description: Нет действительного JWT либо учётная запись отсутствует или отключена.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '403':
-          description: У сотрудника другая точка.
+          description: Нет текущих прав менеджера этой точки.
           content:
             application/json:
               schema:
@@ -2391,38 +2390,15 @@ components:
           pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
           description: Местное время закрытия в формате HH:mm.
           example: '22:00'
-    PlaceCoordinates:
-      type: object
-      description: Пара координат WGS 84 в десятичных градусах с точностью до шести знаков после запятой.
-      additionalProperties: false
-      required: [latitude, longitude]
-      properties:
-        latitude:
-          type: number
-          minimum: -90
-          maximum: 90
-          multipleOf: 0.000001
-        longitude:
-          type: number
-          minimum: -180
-          maximum: 180
-          multipleOf: 0.000001
-    PlaceCoordinatesOrNull:
-      description: Координаты точки или null, если они ещё не заданы.
-      oneOf:
-        - $ref: '#/components/schemas/PlaceCoordinates'
-        - type: object
-          nullable: true
-          enum: [null]
     PlaceCoordinatesUpdateRequest:
       type: object
       additionalProperties: false
       required: [coordinates, expected_coordinates]
       properties:
         coordinates:
-          $ref: '#/components/schemas/PlaceCoordinates'
+          $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
         expected_coordinates:
-          $ref: '#/components/schemas/PlaceCoordinatesOrNull'
+          $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
     ManagedPlaceResponse:
       description: Актуальное состояние точки с названием, расписанием и координатами для панели менеджера.
       allOf:
@@ -2431,7 +2407,7 @@ components:
           required: [name, opening_time, closing_time, photo, coordinates]
           properties:
             coordinates:
-              $ref: '#/components/schemas/PlaceCoordinatesOrNull'
+              $ref: './_common.yaml#/components/schemas/PlaceCoordinates'
             photo:
               $ref: './_common.yaml#/components/schemas/Photo'
             name:

@@ -1,11 +1,13 @@
 package shawarma.integration;
 
 import static java.util.Objects.requireNonNull;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +33,9 @@ class PlaceQueryIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private EntityManager entityManager;
+
     @Test
     void listAndDetailsArePublicAndIncludeClosedPlaces() throws Exception {
         long id = requireNonNull(
@@ -45,8 +50,16 @@ class PlaceQueryIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
 						{"id":%d,"name":"Закрытая точка","address":"Адрес","status":"CLOSED",
-						 "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null}
+						 "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null,"coordinates":null}
 						""".formatted(id), JsonCompareMode.STRICT));
+
+        jdbc.update("UPDATE places SET latitude = 54.735147, longitude = 55.958727 WHERE id = ?", id);
+        entityManager.clear();
+        mvc.perform(get("/api/v1/business/places"))
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].coordinates.latitude")
+                        .value(contains(54.735147)));
+        mvc.perform(get("/api/v1/business/places/{id}", id))
+                .andExpect(jsonPath("$.coordinates.longitude").value(55.958727));
     }
 
     @Test

@@ -210,6 +210,8 @@
 | `id` | `BIGINT` | NO | Первичный ключ (PK). |
 | `name` | `VARCHAR(150)`| NO | Название точки («Шаурма на Ленина»). |
 | `address` | `VARCHAR(255)`| NO | Адрес точки. |
+| `latitude` | `NUMERIC(9,6)` | YES | Широта точки WGS 84 в десятичных градусах, от −90 до 90. |
+| `longitude` | `NUMERIC(9,6)` | YES | Долгота точки WGS 84 в десятичных градусах, от −180 до 180. |
 | `status` | `VARCHAR(30)` | NO | Текущий статус работы (`PlaceStatus`). |
 | `rating` | `NUMERIC(2,1)`| YES | Базовый рейтинг (например 4.8). |
 | `paused_until` | `TIMESTAMPTZ` | YES | До какого времени точка на паузе (если `PAUSED`). |
@@ -223,6 +225,7 @@
   * `PRIMARY KEY (id)`
   * `CHECK (rating BETWEEN 1 AND 5)` — базовый рейтинг точки питания от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
   * `CHECK (status IN ('OPEN', 'PAUSED', 'CLOSING_SOON', 'CLOSED'))` — допустимые значения `PlaceStatus` (п. 1.3).
+  * `chk_places_coordinates` — обе координаты отсутствуют либо обе заданы в допустимых диапазонах.
 
 #### Таблица `menu_items` (Блюда меню)
 | Поле | Тип данных | Nullable | Описание |

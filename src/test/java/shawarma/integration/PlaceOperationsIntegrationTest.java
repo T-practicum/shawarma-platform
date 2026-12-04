@@ -88,6 +88,7 @@ class PlaceOperationsIntegrationTest {
 
     private long own;
     private long foreign;
+    private long managerId;
 
     @BeforeEach
     void resetPlaces() {
@@ -96,6 +97,8 @@ class PlaceOperationsIntegrationTest {
                 jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class));
         foreign = requireNonNull(
                 jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_hub_manager'", Long.class));
+        managerId = requireNonNull(
+                jdbc.queryForObject("SELECT id FROM employees WHERE username = 'dev_vuz_manager'", Long.class));
         jdbc.update("UPDATE places SET status = 'OPEN', paused_until = NULL, pause_started_at = NULL, "
                 + "opening_time = '10:00', closing_time = '22:00'");
     }
@@ -249,7 +252,7 @@ class PlaceOperationsIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"pause", "resume"})
-    void onlyManagerOfOwnPlaceCanOperateAndMissingPlaceReturns404(String command) throws Exception {
+    void onlyManagerOfOwnPlaceCanOperate(String command) throws Exception {
         mvc.perform(request(command, own))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
@@ -261,8 +264,7 @@ class PlaceOperationsIntegrationTest {
         mvc.perform(manager(command, foreign)).andExpect(status().isForbidden());
         mvc.perform(request(command, Long.MAX_VALUE)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token("MANAGER", Long.MAX_VALUE)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(status().isForbidden());
         assertThat(state(own)).isEqualTo(PlaceState.scheduled(PlaceStatus.OPEN));
     }
 
@@ -410,7 +412,7 @@ class PlaceOperationsIntegrationTest {
     private String token(String role, long placeId) {
         return tokens.issue(
                 "test-employee",
-                Map.of("employee_id", 1L, "role", role, "place_id", placeId, "full_name", "Сотрудник"));
+                Map.of("employee_id", managerId, "role", role, "place_id", placeId, "full_name", "Сотрудник"));
     }
 
     private void authenticate(EmployeeRole role, long placeId) {
