@@ -6,25 +6,25 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import shawarma.business.promo.application.PromoManagementService.Page;
-import shawarma.business.promo.domain.PlacePromoCode;
+import shawarma.business.promo.domain.ManagedPromoCode;
 import shawarma.shared.promo.DiscountType;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
-public record PlacePromoCodesResponse(
-        List<PlacePromoCodeResponse> items,
+public record PromoCodesResponse(
+        List<PromoCodeResponse> items,
         @JsonProperty("next_cursor") String nextCursor) {
 
-    public PlacePromoCodesResponse {
+    public PromoCodesResponse {
         items = List.copyOf(items);
     }
 
-    public static PlacePromoCodesResponse from(Page page) {
-        return new PlacePromoCodesResponse(
-                page.items().stream().map(PlacePromoCodeResponse::from).toList(), page.nextCursor());
+    public static PromoCodesResponse from(Page page) {
+        return new PromoCodesResponse(
+                page.items().stream().map(PromoCodeResponse::from).toList(), page.nextCursor());
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record PlacePromoCodeResponse(
+    public record PromoCodeResponse(
             @JsonProperty("promo_code_id") long promoCodeId,
             String code,
             @JsonProperty("discount_type") DiscountType discountType,
@@ -37,8 +37,8 @@ public record PlacePromoCodesResponse(
             @JsonProperty("created_at") OffsetDateTime createdAt,
             @JsonProperty("disabled_at") OffsetDateTime disabledAt) {
 
-        private static PlacePromoCodeResponse from(PlacePromoCode promo) {
-            return new PlacePromoCodeResponse(
+        private static PromoCodeResponse from(ManagedPromoCode promo) {
+            return new PromoCodeResponse(
                     promo.id(),
                     promo.code(),
                     promo.discountType(),

@@ -20,6 +20,11 @@ export function createAppRouter(session: ReturnType<typeof useSessionStore>) {
         component: () => import('../modules/auth/LoginPage.vue'),
         meta: { public: true },
       },
+      {
+        path: '/admin',
+        component: () => import('../modules/admin/AdminPage.vue'),
+        meta: { public: true, admin: true },
+      },
       { path: '/kitchen', component: () => import('../modules/kitchen/KitchenPage.vue') },
       {
         path: '/kitchen/orders/:orderId',

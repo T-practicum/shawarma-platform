@@ -76,9 +76,164 @@ tags:
     description: Промокоды своей точки
   - name: PhotoManagement
     description: Обложки точки и её блюд
+  - name: PlatformAdmin
+    description: Точки, менеджеры и общие промокоды
 security:
   - bearerAuth: []
 paths:
+  /admin/places:
+    post:
+      tags: [PlatformAdmin]
+      summary: Создать точку
+      description: Начальный статус вычисляется по расписанию и текущему времени Уфы. Точка сразу доступна в публичном списке.
+      operationId: adminCreatePlace
+      security:
+        - adminPassword: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceCreateRequest'
+      responses:
+        '201':
+          description: Точка создана.
+          headers:
+            Location:
+              description: Публичный URL карточки точки.
+              schema:
+                type: string
+                example: /api/v1/business/places/1
+          content:
+            application/json:
+              schema:
+                $ref: './client_api.yaml#/components/schemas/Place'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+
+  /admin/places/{placeId}/managers:
+    post:
+      tags: [PlatformAdmin]
+      summary: Создать менеджера точки
+      description: Создаёт активного сотрудника с ролью `MANAGER`. Он может войти через `/business/auth/login`.
+      operationId: adminCreateManager
+      security:
+        - adminPassword: []
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagerCreateRequest'
+      responses:
+        '201':
+          description: Менеджер создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeDTO'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          description: Точка не найдена (`RESOURCE_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Логин уже занят в `employees` (`EMPLOYEE_USERNAME_ALREADY_REGISTERED`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  /admin/promo-codes:
+    get:
+      tags: [PlatformAdmin]
+      summary: Список общих промокодов
+      operationId: adminListGlobalPromoCodes
+      security:
+        - adminPassword: []
+      description: Возвращает коды для всех точек, включая отключённые, просроченные и исчерпанные. Порядок сортировки — `created_at DESC, id DESC`.
+      parameters:
+        - $ref: '#/components/parameters/PromoCodesLimit'
+        - $ref: '#/components/parameters/PromoCodesCursor'
+      responses:
+        '200':
+          description: Страница общих промокодов. На последней странице `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacePromoCodesResponse'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+    post:
+      tags: [PlatformAdmin]
+      summary: Выпустить промокод для всех точек
+      operationId: adminCreateGlobalPromoCode
+      security:
+        - adminPassword: []
+      description: |
+        Промокод действует во всех точках. Поля `user_id`, `starts_at`, `expires_at`
+        и `max_uses` задают адресата, срок действия и общий для всех точек лимит.
+        Код уникален по всей платформе, включая коды отдельных точек и отключённые коды.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoCodeCreateRequest'
+      responses:
+        '201':
+          description: Общий промокод создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCodeCreatedResponse'
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '409':
+          $ref: '#/components/responses/PromoCodeConflict'
+
+  /admin/promo-codes/{promoId}:
+    delete:
+      tags: [PlatformAdmin]
+      summary: Отключить общий промокод
+      operationId: adminDisableGlobalPromoCode
+      security:
+        - adminPassword: []
+      description: Отключение идемпотентно. Уже оформленные заказы сохраняют скидку.
+      parameters:
+        - name: promoId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: Общий промокод отключён.
+        '400':
+          $ref: '#/components/responses/AdminBadRequest'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          description: Общий промокод с таким ID отсутствует (`RESOURCE_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   # ================================================================
   # КУХНЯ
   # ================================================================
@@ -1078,19 +1233,8 @@ paths:
         Порядок — `created_at DESC, id DESC`.
       parameters:
         - $ref: '#/components/parameters/PlaceId'
-        - name: limit
-          in: query
-          description: Максимальное количество промокодов на странице.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/PromoCodesLimit'
+        - $ref: '#/components/parameters/PromoCodesCursor'
       responses:
         '200':
           description: Страница промокодов. На пустой странице `items` равен `[]`, на последней `next_cursor` равен `null`.
@@ -1139,52 +1283,14 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [code, discount_type, discount_value]
-              properties:
-                code:
-                  $ref: './_common.yaml#/components/schemas/PromoCode'
-                discount_type:
-                  type: string
-                  enum: [FIXED, PERCENT]
-                discount_value:
-                  type: number
-                  minimum: 0.01
-                  maximum: 99999999.99
-                  multipleOf: 0.01
-                  description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
-                user_id:
-                  type: integer
-                  format: int64
-                  minimum: 1
-                  nullable: true
-                starts_at:
-                  type: string
-                  format: date-time
-                  nullable: true
-                expires_at:
-                  type: string
-                  format: date-time
-                  nullable: true
-                max_uses:
-                  type: integer
-                  format: int64
-                  minimum: 1
-                  nullable: true
+              $ref: '#/components/schemas/PromoCodeCreateRequest'
       responses:
         '201':
           description: Промокод создан.
           content:
             application/json:
               schema:
-                type: object
-                required: [promo_code_id, code]
-                properties:
-                  promo_code_id:
-                    type: integer
-                    format: int64
-                  code:
-                    $ref: './_common.yaml#/components/schemas/PromoCode'
+                $ref: '#/components/schemas/PromoCodeCreatedResponse'
         '400':
           description: Некорректный запрос или неизвестный клиент.
           content:
@@ -1204,11 +1310,7 @@ paths:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '409':
-          description: Такой промокод уже существует (`PROMO_CODE_ALREADY_EXISTS`).
-          content:
-            application/json:
-              schema:
-                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/PromoCodeConflict'
 
   /business/places/{placeId}/promo-codes/{promoId}:
     delete:
@@ -1534,6 +1636,24 @@ components:
                 format: binary
                 description: Один файл JPEG или PNG до 8 МиБ и 24 мегапикселей.
   responses:
+    PromoCodeConflict:
+      description: Такой промокод уже существует (`PROMO_CODE_ALREADY_EXISTS`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    AdminBadRequest:
+      description: Некорректный запрос (`VALIDATION_ERROR`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    AdminUnauthorized:
+      description: Админский пароль отсутствует, неверен или не настроен (`AUTHENTICATION_FAILED`).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
     PhotoBadRequest:
       description: Отсутствует файл, передано несколько файлов или файл повреждён.
       content:
@@ -1583,6 +1703,11 @@ components:
           schema:
             $ref: './_common.yaml#/components/schemas/ErrorResponse'
   securitySchemes:
+    adminPassword:
+      type: apiKey
+      in: header
+      name: X-Admin-Password
+      description: Секрет оператора платформы из `ADMIN_PASSWORD`.
     bearerAuth:
       type: http
       scheme: bearer
@@ -1592,6 +1717,21 @@ components:
         В `role` допустимы только `COOK` и `MANAGER`, без префикса `ROLE_`.
         Для проверки доступа они преобразуются в Spring authorities `ROLE_COOK` и `ROLE_MANAGER`.
   parameters:
+    PromoCodesLimit:
+      name: limit
+      in: query
+      description: Максимальное количество промокодов на странице.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    PromoCodesCursor:
+      name: cursor
+      in: query
+      description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
+      schema:
+        type: string
     EmployeeId:
       name: employeeId
       in: path
@@ -1638,6 +1778,53 @@ components:
         format: int64
         example: 102
   schemas:
+    PlaceCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, address, opening_time, closing_time]
+      description: Название и адрес должны содержать непробельный символ. Часы задаются по времени Уфы, время открытия должно быть раньше времени закрытия в тот же день.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: Шаурма у Вуза
+        address:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: ул. Заки Валиди, 32
+        opening_time:
+          type: string
+          minLength: 5
+          maxLength: 5
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '10:00'
+        closing_time:
+          type: string
+          minLength: 5
+          maxLength: 5
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '22:00'
+    ManagerCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, full_name]
+      description: Логин и имя должны содержать хотя бы один непробельный символ.
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: manager_vuz
+        password:
+          $ref: '#/components/schemas/EmployeePassword'
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Иван Иванов
+
     UploadedPhoto:
       type: object
       required: [photo_id, content_type, size_bytes, width, height]
@@ -1660,6 +1847,48 @@ components:
           type: integer
           minimum: 1
           maximum: 1600
+    PromoCodeCreateRequest:
+      type: object
+      required: [code, discount_type, discount_value]
+      properties:
+        code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
+        discount_type:
+          type: string
+          enum: [FIXED, PERCENT]
+        discount_value:
+          type: number
+          minimum: 0.01
+          maximum: 99999999.99
+          multipleOf: 0.01
+          description: Сумма в рублях для FIXED или процент до 100 включительно для PERCENT.
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        max_uses:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+    PromoCodeCreatedResponse:
+      type: object
+      required: [promo_code_id, code]
+      properties:
+        promo_code_id:
+          type: integer
+          format: int64
+        code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
     PlacePromoCodesResponse:
       type: object
       required: [items, next_cursor]

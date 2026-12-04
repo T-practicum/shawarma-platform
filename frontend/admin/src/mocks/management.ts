@@ -43,6 +43,12 @@ function text(value: unknown, max: number, password = false): value is string {
     })
   )
 }
+function nonBlankText(value: unknown, max: number): value is string {
+  return text(value, max) && value.trim().length > 0
+}
+function hhmmTime(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
 function view(employee: StoredEmployee): Employee {
   return {
     id: employee.id,
@@ -71,7 +77,6 @@ export function createManagementMock(deps: Dependencies) {
   let places = structuredClone(demoPlaces)
   let menu = createDemoMenu()
   let promoCodes = createDemoPromoCodes(now())
-  const reservedGlobalPromoCodes = new Set(['GLOBAL10'])
   const pausedOn = new Map<number, string>()
   const media = new Map<string, { bytes: Uint8Array; contentType: string; width: number; height: number }>()
   let photoSerial = 0
@@ -203,6 +208,170 @@ export function createManagementMock(deps: Dependencies) {
     if (!place) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Точка не найдена.')
     return { session, place: currentPlace(place) }
   }
+  const adminSecret = 'demo-admin'
+  function adminGuard(request: Request) {
+    const provided = request.headers.get('X-Admin-Password')
+    if (provided !== adminSecret) {
+      return error(request, 401, 'AUTHENTICATION_FAILED', 'Неверный пароль администратора.')
+    }
+    return null
+  }
+  function insertEmployeeRecord(
+    placeId: number,
+    username: string,
+    fullName: string,
+    password: string,
+    role: Employee['role'],
+  ) {
+    if (employees.some((entry) => entry.username === username)) return null
+    const employee: StoredEmployee = {
+      id: Math.max(...employees.map((entry) => entry.id)) + 1,
+      place_id: placeId,
+      username,
+      full_name: fullName,
+      password,
+      role,
+      is_active: true,
+      created_at: new Date(now()).toISOString(),
+    }
+    employees.push(employee)
+    return employee
+  }
+  function listPromoPage(request: Request, placeId: number | null) {
+    const url = new URL(request.url)
+    const rawLimit = url.searchParams.get('limit')
+    const limit = rawLimit === null ? 20 : Number(rawLimit)
+    if (rawLimit !== null && (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 100)) {
+      return invalid(request)
+    }
+    const rawCursor = url.searchParams.get('cursor')
+    let cursorTime: number | null = null
+    let cursorId: number | null = null
+    if (rawCursor !== null) {
+      const slash = rawCursor.lastIndexOf('/')
+      if (slash <= 0 || slash === rawCursor.length - 1) return invalid(request)
+      const timeText = rawCursor.slice(0, slash)
+      const idText = rawCursor.slice(slash + 1)
+      const parsedTime = Date.parse(timeText)
+      const parsedId = Number(idText)
+      if (!Number.isFinite(parsedTime) || !/^\d+$/.test(idText) || parsedId < 1) {
+        return invalid(request)
+      }
+      cursorTime = parsedTime
+      cursorId = parsedId
+    }
+    const sorted = promoCodes
+      .filter((entry) => entry.place_id === placeId)
+      .sort(
+        (a, b) =>
+          Date.parse(b.created_at) - Date.parse(a.created_at) ||
+          b.promo_code_id - a.promo_code_id,
+      )
+      .filter((entry) => {
+        if (cursorTime === null || cursorId === null) return true
+        const created = Date.parse(entry.created_at)
+        return created < cursorTime || (created === cursorTime && entry.promo_code_id < cursorId)
+      })
+    const items = sorted.slice(0, limit).map(promoView)
+    const last = sorted.length > limit ? items[items.length - 1] : undefined
+    return HttpResponse.json({
+      items,
+      next_cursor: last ? `${last.created_at}/${last.promo_code_id}` : null,
+    })
+  }
+  async function createPromoRecord(request: Request, placeId: number | null) {
+    const body: unknown = await request.json().catch(() => null)
+    const allowedKeys = [
+      'code',
+      'discount_type',
+      'discount_value',
+      'user_id',
+      'starts_at',
+      'expires_at',
+      'max_uses',
+    ]
+    if (
+      !record(body) ||
+      Object.keys(body).some((key) => !allowedKeys.includes(key)) ||
+      typeof body.code !== 'string'
+    ) {
+      return invalid(request)
+    }
+    const normalizedCode = body.code.trim().toUpperCase()
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(normalizedCode)) return invalid(request)
+    if (!['FIXED', 'PERCENT'].includes(String(body.discount_type))) return invalid(request)
+    if (
+      typeof body.discount_value !== 'number' ||
+      !Number.isFinite(body.discount_value) ||
+      body.discount_value < 0.01 ||
+      body.discount_value > 99999999.99 ||
+      !hasTwoDecimals(body.discount_value) ||
+      (body.discount_type === 'PERCENT' && body.discount_value > 100)
+    ) {
+      return invalid(request)
+    }
+    if (
+      'user_id' in body &&
+      body.user_id !== null &&
+      (typeof body.user_id !== 'number' || !Number.isSafeInteger(body.user_id) || body.user_id < 1)
+    ) {
+      return invalid(request)
+    }
+    if (
+      'max_uses' in body &&
+      body.max_uses !== null &&
+      (typeof body.max_uses !== 'number' ||
+        !Number.isSafeInteger(body.max_uses) ||
+        body.max_uses < 1)
+    ) {
+      return invalid(request)
+    }
+    if ('starts_at' in body && body.starts_at !== null && !isIsoDateTime(body.starts_at)) {
+      return invalid(request)
+    }
+    if ('expires_at' in body && body.expires_at !== null && !isIsoDateTime(body.expires_at)) {
+      return invalid(request)
+    }
+    const startsAt =
+      typeof body.starts_at === 'string' ? new Date(body.starts_at).toISOString() : null
+    const expiresAt =
+      typeof body.expires_at === 'string' ? new Date(body.expires_at).toISOString() : null
+    if (startsAt && expiresAt && Date.parse(startsAt) >= Date.parse(expiresAt)) {
+      return invalid(request)
+    }
+    if (promoCodes.some((entry) => entry.code === normalizedCode)) {
+      return error(request, 409, 'PROMO_CODE_ALREADY_EXISTS', 'Такой промокод уже существует.')
+    }
+    const nextId = promoCodes.length
+      ? Math.max(...promoCodes.map((entry) => entry.promo_code_id)) + 1
+      : 1
+    const created: StoredPromoCode = {
+      promo_code_id: nextId,
+      place_id: placeId,
+      code: normalizedCode,
+      discount_type: body.discount_type as PlacePromoCode['discount_type'],
+      discount_value: body.discount_value,
+      user_id: typeof body.user_id === 'number' ? body.user_id : null,
+      starts_at: startsAt,
+      expires_at: expiresAt,
+      max_uses: typeof body.max_uses === 'number' ? body.max_uses : null,
+      used_count: 0,
+      created_at: new Date(now()).toISOString(),
+      disabled_at: null,
+    }
+    promoCodes.push(created)
+    return complete({ promo_code_id: created.promo_code_id, code: created.code }, 201)
+  }
+  function disablePromoRecord(request: Request, rawPromoId: unknown, placeId: number | null) {
+    const promoId = Number(rawPromoId)
+    if (!Number.isSafeInteger(promoId) || promoId < 1) return invalid(request)
+    const promo = promoCodes.find(
+      (entry) => entry.promo_code_id === promoId && entry.place_id === placeId,
+    )
+    if (!promo) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Промокод не найден.')
+    if (promo.disabled_at === null) promo.disabled_at = new Date(now()).toISOString()
+    return new HttpResponse(null, { status: 204 })
+  }
   const handlers = [
     http.get('*/api/v1/business/auth/me', async ({ request }) => {
       const failure = await beforeResponse(request)
@@ -314,19 +483,15 @@ export function createManagementMock(deps: Dependencies) {
         !['COOK', 'MANAGER'].includes(String(body.role))
       )
         return invalid(request)
-      if (employees.some((entry) => entry.username === body.username))
+      const employee = insertEmployeeRecord(
+        scope.place.id,
+        body.username,
+        body.full_name,
+        body.password,
+        body.role as Employee['role'],
+      )
+      if (!employee)
         return error(request, 409, 'EMPLOYEE_USERNAME_ALREADY_REGISTERED', 'Логин уже занят.')
-      const employee: StoredEmployee = {
-        id: Math.max(...employees.map((entry) => entry.id)) + 1,
-        place_id: scope.place.id,
-        username: body.username,
-        full_name: body.full_name,
-        password: body.password,
-        role: body.role as Employee['role'],
-        is_active: true,
-        created_at: new Date(now()).toISOString(),
-      }
-      employees.push(employee)
       const response = complete(view(employee), 201)
       if (response.type !== 'error')
         response.headers.set(
@@ -687,136 +852,14 @@ export function createManagementMock(deps: Dependencies) {
       if (failure) return failure
       const scope = guard(request, params.placeId)
       if (scope instanceof Response) return scope
-      const url = new URL(request.url)
-      const rawLimit = url.searchParams.get('limit')
-      const limit = rawLimit === null ? 20 : Number(rawLimit)
-      if (rawLimit !== null && (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 100)) {
-        return invalid(request)
-      }
-      const rawCursor = url.searchParams.get('cursor')
-      let cursorTime: number | null = null
-      let cursorId: number | null = null
-      if (rawCursor !== null) {
-        const slash = rawCursor.lastIndexOf('/')
-        if (slash <= 0 || slash === rawCursor.length - 1) return invalid(request)
-        const timeText = rawCursor.slice(0, slash)
-        const idText = rawCursor.slice(slash + 1)
-        const parsedTime = Date.parse(timeText)
-        const parsedId = Number(idText)
-        if (!Number.isFinite(parsedTime) || !/^\d+$/.test(idText) || parsedId < 1) {
-          return invalid(request)
-        }
-        cursorTime = parsedTime
-        cursorId = parsedId
-      }
-      const sorted = promoCodes
-        .filter((entry) => entry.place_id === scope.place.id)
-        .sort(
-          (a, b) =>
-            Date.parse(b.created_at) - Date.parse(a.created_at) ||
-            b.promo_code_id - a.promo_code_id,
-        )
-        .filter((entry) => {
-          if (cursorTime === null || cursorId === null) return true
-          const created = Date.parse(entry.created_at)
-          return created < cursorTime || (created === cursorTime && entry.promo_code_id < cursorId)
-        })
-      const items = sorted.slice(0, limit).map(promoView)
-      const last = sorted.length > limit ? items[items.length - 1] : undefined
-      return HttpResponse.json({
-        items,
-        next_cursor: last ? `${last.created_at}/${last.promo_code_id}` : null,
-      })
+      return listPromoPage(request, scope.place.id)
     }),
     http.post('*/api/v1/business/places/:placeId/promo-codes', async ({ request, params }) => {
       const failure = await beforeResponse(request)
       if (failure) return failure
       const scope = guard(request, params.placeId, true)
       if (scope instanceof Response) return scope
-      const body: unknown = await request.json().catch(() => null)
-      const allowedKeys = [
-        'code',
-        'discount_type',
-        'discount_value',
-        'user_id',
-        'starts_at',
-        'expires_at',
-        'max_uses',
-      ]
-      if (
-        !record(body) ||
-        Object.keys(body).some((key) => !allowedKeys.includes(key)) ||
-        typeof body.code !== 'string'
-      ) {
-        return invalid(request)
-      }
-      const normalizedCode = body.code.trim().toUpperCase()
-      if (!/^[A-Za-z0-9_-]{3,32}$/.test(normalizedCode)) return invalid(request)
-      if (!['FIXED', 'PERCENT'].includes(String(body.discount_type))) return invalid(request)
-      if (
-        typeof body.discount_value !== 'number' ||
-        !Number.isFinite(body.discount_value) ||
-        body.discount_value < 0.01 ||
-        body.discount_value > 99999999.99 ||
-        !hasTwoDecimals(body.discount_value) ||
-        (body.discount_type === 'PERCENT' && body.discount_value > 100)
-      ) {
-        return invalid(request)
-      }
-      if (
-        'user_id' in body &&
-        body.user_id !== null &&
-        (typeof body.user_id !== 'number' || !Number.isSafeInteger(body.user_id) || body.user_id < 1)
-      ) {
-        return invalid(request)
-      }
-      if (
-        'max_uses' in body &&
-        body.max_uses !== null &&
-        (typeof body.max_uses !== 'number' ||
-          !Number.isSafeInteger(body.max_uses) ||
-          body.max_uses < 1)
-      ) {
-        return invalid(request)
-      }
-      if ('starts_at' in body && body.starts_at !== null && !isIsoDateTime(body.starts_at)) {
-        return invalid(request)
-      }
-      if ('expires_at' in body && body.expires_at !== null && !isIsoDateTime(body.expires_at)) {
-        return invalid(request)
-      }
-      const startsAt =
-        typeof body.starts_at === 'string' ? new Date(body.starts_at).toISOString() : null
-      const expiresAt =
-        typeof body.expires_at === 'string' ? new Date(body.expires_at).toISOString() : null
-      if (startsAt && expiresAt && Date.parse(startsAt) >= Date.parse(expiresAt)) {
-        return invalid(request)
-      }
-      if (
-        reservedGlobalPromoCodes.has(normalizedCode) ||
-        promoCodes.some((entry) => entry.code === normalizedCode)
-      ) {
-        return error(request, 409, 'PROMO_CODE_ALREADY_EXISTS', 'Такой промокод уже существует.')
-      }
-      const nextId = promoCodes.length
-        ? Math.max(...promoCodes.map((entry) => entry.promo_code_id)) + 1
-        : 1
-      const created: StoredPromoCode = {
-        promo_code_id: nextId,
-        place_id: scope.place.id,
-        code: normalizedCode,
-        discount_type: body.discount_type as PlacePromoCode['discount_type'],
-        discount_value: body.discount_value,
-        user_id: typeof body.user_id === 'number' ? body.user_id : null,
-        starts_at: startsAt,
-        expires_at: expiresAt,
-        max_uses: typeof body.max_uses === 'number' ? body.max_uses : null,
-        used_count: 0,
-        created_at: new Date(now()).toISOString(),
-        disabled_at: null,
-      }
-      promoCodes.push(created)
-      return complete({ promo_code_id: created.promo_code_id, code: created.code }, 201)
+      return createPromoRecord(request, scope.place.id)
     }),
     http.delete(
       '*/api/v1/business/places/:placeId/promo-codes/:promoId',
@@ -825,16 +868,106 @@ export function createManagementMock(deps: Dependencies) {
         if (failure) return failure
         const scope = guard(request, params.placeId, true)
         if (scope instanceof Response) return scope
-        const promoId = Number(params.promoId)
-        if (!Number.isSafeInteger(promoId) || promoId < 1) return invalid(request)
-        const promo = promoCodes.find(
-          (entry) => entry.promo_code_id === promoId && entry.place_id === scope.place.id,
-        )
-        if (!promo) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Промокод не найден.')
-        if (promo.disabled_at === null) promo.disabled_at = new Date(now()).toISOString()
-        return new HttpResponse(null, { status: 204 })
+        return disablePromoRecord(request, params.promoId, scope.place.id)
       },
     ),
+    http.post('*/api/v1/admin/places', async ({ request }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const denied = adminGuard(request)
+      if (denied) return denied
+      const body: unknown = await request.json().catch(() => null)
+      if (
+        !record(body) ||
+        Object.keys(body).some(
+          (key) => !['name', 'address', 'opening_time', 'closing_time'].includes(key),
+        ) ||
+        !nonBlankText(body.name, 150) ||
+        !nonBlankText(body.address, 255) ||
+        !hhmmTime(body.opening_time) ||
+        !hhmmTime(body.closing_time) ||
+        body.opening_time >= body.closing_time
+      ) {
+        return invalid(request)
+      }
+      const nextId = places.length ? Math.max(...places.map((entry) => entry.id)) + 1 : 1
+      const created: Place = {
+        id: nextId,
+        photo: null,
+        name: body.name,
+        address: body.address,
+        status: 'OPEN',
+        paused_until: null,
+        opening_time: body.opening_time,
+        closing_time: body.closing_time,
+      }
+      places.push(created)
+      const response = complete(currentPlace(created), 201)
+      if (response.type !== 'error') {
+        response.headers.set('Location', `/api/v1/business/places/${created.id}`)
+      }
+      return response
+    }),
+    http.post('*/api/v1/admin/places/:placeId/managers', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const denied = adminGuard(request)
+      if (denied) return denied
+      const placeId = Number(params.placeId)
+      if (!Number.isSafeInteger(placeId) || placeId < 1) return invalid(request)
+      if (!places.some((entry) => entry.id === placeId)) {
+        return error(request, 404, 'RESOURCE_NOT_FOUND', 'Точка не найдена.')
+      }
+      const body: unknown = await request.json().catch(() => null)
+      if (
+        !record(body) ||
+        Object.keys(body).some((key) => !['username', 'full_name', 'password'].includes(key)) ||
+        !nonBlankText(body.username, 50) ||
+        !nonBlankText(body.full_name, 100) ||
+        !text(body.password, 64, true)
+      ) {
+        return invalid(request)
+      }
+      const employee = insertEmployeeRecord(
+        placeId,
+        body.username,
+        body.full_name,
+        body.password,
+        'MANAGER',
+      )
+      if (!employee) {
+        return error(request, 409, 'EMPLOYEE_USERNAME_ALREADY_REGISTERED', 'Логин уже занят.')
+      }
+      return complete(view(employee), 201)
+    }),
+    http.get('*/api/v1/admin/promo-codes', async ({ request }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const denied = adminGuard(request)
+      if (denied) return denied
+      return listPromoPage(request, null)
+    }),
+    http.post('*/api/v1/admin/promo-codes', async ({ request }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const denied = adminGuard(request)
+      if (denied) return denied
+      return createPromoRecord(request, null)
+    }),
+    http.delete('*/api/v1/admin/promo-codes/:promoId', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const denied = adminGuard(request)
+      if (denied) return denied
+      return disablePromoRecord(request, params.promoId, null)
+    }),
+    http.all('*/api/v1/admin/*', async ({ request }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const denied = adminGuard(request)
+      if (denied) return denied
+      return error(request, 403, 'ACCESS_DENIED', 'Операция запрещена.')
+    }),
   ]
   return {
     handlers,
@@ -851,6 +984,9 @@ export function createManagementMock(deps: Dependencies) {
             role: employee.role,
           }
         : undefined
+    },
+    publicPlaces() {
+      return places.map((place) => currentPlace(place))
     },
     publicPlace(id: number) {
       const place = places.find((entry) => entry.id === id)

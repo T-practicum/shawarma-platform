@@ -56,10 +56,21 @@ const codeMessages: Record<string, string> = {
 
 export function errorMessage(
   error: unknown,
-  context?: 'order' | 'place' | 'employee' | 'password' | 'login' | 'menu' | 'photo' | 'promo',
+  context?:
+    | 'order'
+    | 'place'
+    | 'employee'
+    | 'password'
+    | 'login'
+    | 'menu'
+    | 'photo'
+    | 'promo'
+    | 'admin',
 ): string {
   if (!(error instanceof ApiError)) return 'Что-то пошло не так. Попробуйте обновить данные.'
   if (error.outcomeUnknown) {
+    if (context === 'admin')
+      return 'Не удалось подтвердить выполнение операции. Проверьте список перед повтором.'
     if (context === 'password')
       return 'Не удалось подтвердить смену пароля. Пароль мог измениться; автоматически повторять запрос нельзя.'
     if (context === 'place')
@@ -85,6 +96,12 @@ export function errorMessage(
   if (error.kind === 'access-changed')
     return 'Права доступа изменились. Обновите профиль перед продолжением.'
   if (error.kind === 'cancelled') return 'Загрузка прервана.'
+  if (context === 'admin') {
+    if (error.status === 401 || error.code === 'AUTHENTICATION_FAILED')
+      return 'Неверный пароль администратора или доступ отключён на сервере.'
+    if (error.status === 403 || error.code === 'ACCESS_DENIED')
+      return 'Эта операция пока не разрешена на сервере.'
+  }
   if (error.status === 401 && context !== 'login') return 'Сессия завершилась. Войдите снова.'
   const knownMessage = error.code ? codeMessages[error.code] : undefined
   if (knownMessage) return knownMessage
