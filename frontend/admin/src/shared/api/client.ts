@@ -5,7 +5,8 @@ import type { paths as BusinessPaths } from './generated/business'
 import type { paths as ClientPaths } from './generated/client'
 import { ApiError, isDocumentedRefusal } from './errors'
 
-type ApiPaths = BusinessPaths & Pick<ClientPaths, '/business/places/{placeId}'>
+type ApiPaths = BusinessPaths &
+  Pick<ClientPaths, '/business/places' | '/business/places/{placeId}'>
 type ApiResult = { data?: unknown; error?: unknown; response: Response }
 type RequestContext = { signal: AbortSignal; headers: Record<string, string> }
 
@@ -78,9 +79,10 @@ export async function apiRequest<T>(
   // A failed profile read happens before any command is sent, so its outcome is known.
   const startingGeneration = session.generation
   const startingAccess = session.accessGeneration
-  if (options.mutation || options.manager) {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false)
-      throw new ApiError('Нет связи. Обновите данные перед действием.', { kind: 'validation' })
+  if (options.mutation && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError('Нет связи. Обновите данные перед действием.', { kind: 'validation' })
+  }
+  if (!options.public && (options.mutation || options.manager)) {
     await session.ensureProfile()
     if (session.generation !== startingGeneration)
       throw new ApiError('Session changed', { kind: 'session-changed' })
