@@ -1,12 +1,11 @@
 package shawarma.customer.cart.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import shawarma.customer.cart.application.CartView;
 import shawarma.shared.menu.ModifierType;
 
@@ -17,6 +16,10 @@ public record CartResponse(
         List<Item> items,
         @JsonProperty("total_amount") BigDecimal totalAmount,
         @JsonProperty("updated_at") Instant updatedAt) {
+
+    public CartResponse {
+        items = List.copyOf(items);
+    }
 
     public static CartResponse from(CartView cart) {
         List<Item> items = new ArrayList<>();
@@ -38,17 +41,12 @@ public record CartResponse(
                     item.menuItemId(),
                     item.dishName(),
                     item.quantity(),
-                    List.copyOf(modifiers),
+                    modifiers,
                     item.available(),
                     item.subtotal()));
         }
 
-        return new CartResponse(
-                cart.cartId(),
-                cart.placeId(),
-                List.copyOf(items),
-                cart.totalAmount(),
-                cart.updatedAt());
+        return new CartResponse(cart.cartId(), cart.placeId(), items, cart.totalAmount(), cart.updatedAt());
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -60,6 +58,10 @@ public record CartResponse(
             @JsonProperty("selected_modifiers") List<Modifier> modifiers,
             @JsonProperty("is_available") boolean available,
             BigDecimal subtotal) {
+
+        public Item {
+            modifiers = List.copyOf(modifiers);
+        }
     }
 
     public record Modifier(
@@ -67,6 +69,5 @@ public record CartResponse(
             ModifierType type,
             String name,
             BigDecimal price,
-            @JsonProperty("is_available") boolean available) {
-    }
+            @JsonProperty("is_available") boolean available) {}
 }

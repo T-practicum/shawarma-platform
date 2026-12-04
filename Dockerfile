@@ -3,11 +3,13 @@ FROM eclipse-temurin:25-jdk-noble AS build
 WORKDIR /workspace
 
 # копируем все с локального компьютера в контейнер по пути /workspace
-COPY gradlew build.gradle settings.gradle ./
+COPY gradlew build.gradle settings.gradle lombok.config ./
 # тут будет путь (пк)->(контейнер/workspace) /workspace/gradle
 COPY gradle ./gradle
+COPY config ./config
 RUN chmod +x gradlew
 COPY src ./src
+COPY docs/api ./docs/api
 # bootJar собирает приложение в JAR; тесты запускаются отдельно через make test.
 RUN ./gradlew --no-daemon bootJar
 

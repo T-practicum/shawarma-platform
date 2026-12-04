@@ -1437,9 +1437,10 @@ a.order-title:hover {
   .sidebar {
     position: static;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 40px;
-    padding: 16px 24px;
+    gap: 12px 24px;
+    padding: 14px 20px;
     border-top: 0;
     border-bottom: 1px solid var(--color-border);
   }
@@ -1448,16 +1449,18 @@ a.order-title:hover {
     font-size: 20px;
   }
   .navigation {
-    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 6px;
   }
   .navigation a {
     flex: initial;
     flex-direction: row;
-    gap: 10px;
-    min-height: 48px;
-    padding: 12px 20px;
-    font-size: 16px;
-    line-height: 24px;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 15px;
+    line-height: 22px;
   }
   .workspace {
     padding-bottom: 0;
@@ -1704,6 +1707,17 @@ a.order-title:hover {
 }
 
 @media (max-width: 479px) {
+  .sidebar {
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+  .navigation {
+    gap: 4px;
+  }
+  .navigation a {
+    padding: 4px 2px;
+    font-size: 11px;
+    line-height: 15px;
+  }
   .page-heading > .button {
     width: 100%;
   }

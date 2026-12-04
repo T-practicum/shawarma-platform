@@ -15,10 +15,12 @@ export class ApiError extends Error {
 export function documentedRefusal(operation: string, status: number, code: string | null): boolean {
   if (status === 401 && code === 'AUTHENTICATION_FAILED') return true
   if (status === 403 && code === 'ACCESS_DENIED') return true
-  if (operation === 'createOrder') return (status === 400 && (code === 'CART_EMPTY' || code === 'VALIDATION_ERROR')) || (status === 409 && ['PLACE_NOT_ACCEPTING_ORDERS', 'ITEM_UNAVAILABLE', 'ORDER_AMOUNT_LIMIT_EXCEEDED'].includes(code ?? ''))
+  if (operation === 'createOrder' || operation === 'previewPromoCode') return (status === 400 && (code === 'CART_EMPTY' || code === 'VALIDATION_ERROR')) || (status === 409 && ['PLACE_NOT_ACCEPTING_ORDERS', 'ITEM_UNAVAILABLE', 'ORDER_AMOUNT_LIMIT_EXCEEDED', 'PROMO_CODE_NOT_APPLICABLE'].includes(code ?? ''))
   if (operation === 'register') return (status === 400 && code === 'VALIDATION_ERROR') || (status === 409 && code === 'PHONE_ALREADY_REGISTERED')
   if (operation === 'login') return status === 400 && code === 'VALIDATION_ERROR'
-  if (['addCartItem', 'updateCartItem', 'removeCartItem', 'clearCart'].includes(operation)) return (status === 400 && code === 'VALIDATION_ERROR') || (status === 404 && code === 'RESOURCE_NOT_FOUND') || (status === 409 && ['CART_PLACE_CONFLICT', 'ITEM_UNAVAILABLE', 'CART_QUANTITY_LIMIT_EXCEEDED'].includes(code ?? ''))
+  if (operation === 'addFavorite' || operation === 'removeFavorite') return (status === 400 && code === 'VALIDATION_ERROR') || (operation === 'addFavorite' && status === 404 && code === 'RESOURCE_NOT_FOUND')
+  if (operation === 'submitOrderReview') return (status === 400 && code === 'VALIDATION_ERROR') || (status === 404 && code === 'RESOURCE_NOT_FOUND') || (status === 409 && (code === 'ORDER_NOT_REVIEWABLE' || code === 'ORDER_ALREADY_REVIEWED'))
+  if (['addCartItem', 'updateCartItem', 'removeCartItem', 'clearCart'].includes(operation)) return (status === 400 && code === 'VALIDATION_ERROR') || (status === 404 && code === 'RESOURCE_NOT_FOUND') || (status === 409 && ['CART_PLACE_CONFLICT', 'ITEM_UNAVAILABLE', 'CART_QUANTITY_LIMIT_EXCEEDED', 'ORDER_AMOUNT_LIMIT_EXCEEDED'].includes(code ?? ''))
   return false
 }
 export function errorMessage(error: unknown): string {
@@ -30,6 +32,8 @@ export function errorMessage(error: unknown): string {
     CART_QUANTITY_LIMIT_EXCEEDED: 'Превышено допустимое количество', ORDER_AMOUNT_LIMIT_EXCEEDED: 'Сумма заказа превышает допустимый лимит',
     PLACE_NOT_ACCEPTING_ORDERS: 'Точка сейчас не принимает заказы. Корзина сохранена', RESOURCE_NOT_FOUND: 'Не удалось найти данные',
     VALIDATION_ERROR: 'Проверьте введённые данные',
+    ORDER_NOT_REVIEWABLE: 'Оценить можно только выданный заказ', ORDER_ALREADY_REVIEWED: 'Отзыв для этого заказа уже сохранён',
+    PROMO_CODE_NOT_APPLICABLE: 'Промокод не подходит к этому заказу или больше не действует',
   }
   if (error.kind === 'local') return error.message
   if (error.kind === 'session-changed') return 'Сессия изменилась. Обновите данные'

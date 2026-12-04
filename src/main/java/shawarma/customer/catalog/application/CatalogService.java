@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,30 +17,26 @@ public class CatalogService {
 
     private final CatalogRepository catalog;
 
+    public void requirePlace(long placeId) {
+        if (!catalog.placeExists(placeId)) {
+            throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка не найдена");
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<PublicMenuItemView> getMenu(long placeId) {
-        if (!catalog.placeExists(placeId)) {
-            throw new ApiException(
-                    ErrorCode.RESOURCE_NOT_FOUND,
-                    "Точка не найдена");
-        }
+        requirePlace(placeId);
 
         var items = catalog.findMenuItems(placeId);
         var modifiers = catalog.findModifiers(placeId);
 
-        Map<Long, List<PublicModifierView>> modifiersByItem =
-                new HashMap<>();
+        Map<Long, List<PublicModifierView>> modifiersByItem = new HashMap<>();
 
         for (var modifier : modifiers) {
             var view = new PublicModifierView(
-                    modifier.id(),
-                    modifier.name(),
-                    modifier.price(),
-                    modifier.type(),
-                    modifier.available());
+                    modifier.id(), modifier.name(), modifier.price(), modifier.type(), modifier.available());
 
-            var itemModifiers =
-                    modifiersByItem.get(modifier.menuItemId());
+            var itemModifiers = modifiersByItem.get(modifier.menuItemId());
 
             if (itemModifiers == null) {
                 itemModifiers = new ArrayList<>();
@@ -67,7 +62,8 @@ public class CatalogService {
                     item.basePrice(),
                     item.category(),
                     item.available(),
-                    List.copyOf(itemModifiers)));
+                    itemModifiers,
+                    item.photo()));
         }
 
         return List.copyOf(result);

@@ -3,7 +3,6 @@ package shawarma.customer.auth.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
@@ -25,18 +24,15 @@ public class CustomerAuthService {
     private final BusinessMetrics metrics;
 
     @Transactional
-    public RegisteredCustomer register(
-            String name,
-            String phone,
-            String password) {
+    public RegisteredCustomer register(String name, String phone, String password) {
 
         String passwordHash = passwords.encodeForRegistration(password);
         Instant now = clock.instant();
 
-        long userId = customers.insert(phone, passwordHash, name, now)
+        long userId = customers
+                .insert(phone, passwordHash, name, now)
                 .orElseThrow(() -> new ApiException(
-                        ErrorCode.PHONE_ALREADY_REGISTERED,
-                        "Этот номер телефона уже зарегистрирован"));
+                        ErrorCode.PHONE_ALREADY_REGISTERED, "Этот номер телефона уже зарегистрирован"));
 
         metrics.recordCustomerRegistered();
         return new RegisteredCustomer(userId, name, phone, now);
@@ -48,8 +44,7 @@ public class CustomerAuthService {
 
         var customer = customers.findByPhone(phone).orElse(null);
 
-        String passwordHash =
-                customer == null ? null : customer.passwordHash();
+        String passwordHash = customer == null ? null : customer.passwordHash();
 
         boolean matches = passwords.matches(password, passwordHash);
 
@@ -58,10 +53,12 @@ public class CustomerAuthService {
             throw new BadCredentialsException("Неверные учётные данные");
         }
 
-        String token = tokens.issue(customer.phone(), Map.of(
-                "user_id", customer.id(),
-                "name", customer.name(),
-                "role", "ROLE_CUSTOMER"));
+        String token = tokens.issue(
+                customer.phone(),
+                Map.of(
+                        "user_id", customer.id(),
+                        "name", customer.name(),
+                        "role", "ROLE_CUSTOMER"));
         metrics.recordCustomerLogin(true);
         return token;
     }

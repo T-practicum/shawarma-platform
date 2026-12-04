@@ -1,5 +1,5 @@
 // Generated from docs/api/client_api.yaml; do not edit.
-// Backend: 41361b75c7cb878b5a75ba25819c8a3fcdd2e7a6
+// Backend: 9ed421800d12c3359610cca2dbe5cf82e3564329
 
 export interface paths {
     "/auth/register": {
@@ -42,6 +42,23 @@ export interface paths {
          *     При успехе возвращает Bearer JWT.
          */
         post: operations["loginCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Получить опубликованное фото */
+        get: operations["getPublishedPhoto"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -108,6 +125,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/places/{placeId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Отзывы о точке
+         * @description Возвращает авторизованному клиенту отзывы о заказах точки, включая оценки без комментария.
+         *     Принадлежность к точке определяется по `orders.place_id`.
+         *     В ответ входят оценка, комментарий и время сохранения отзыва.
+         *     Порядок — `reviews.created_at DESC, reviews.id DESC`.
+         */
+        get: operations["listCustomerPlaceReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Список избранных точек
+         * @description Возвращает актуальные карточки точек из избранного текущего клиента.
+         *     Закрытые и временно недоступные точки сохраняются в списке. Последние
+         *     добавленные точки идут первыми; при одинаковом времени порядок
+         *     определяется по убыванию идентификатора записи избранного.
+         */
+        get: operations["listFavorites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/favorites/{placeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Добавление точки в избранное
+         * @description Сохраняет точку для текущего клиента при любом статусе точки.
+         *     Повторный запрос возвращает `204` и сохраняет исходную дату добавления.
+         *     Тело запроса не требуется.
+         */
+        put: operations["addFavorite"];
+        post?: never;
+        /**
+         * Удаление точки из избранного
+         * @description Удаляет точку из списка текущего клиента и возвращает `204`, даже если записи уже нет.
+         */
+        delete: operations["removeFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cart": {
         parameters: {
             query?: never;
@@ -134,6 +226,29 @@ export interface paths {
          *     Очистка нужна в том числе перед сменой точки.
          */
         delete: operations["clearCart"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cart/promo-code/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Предварительный расчёт скидки по промокоду
+         * @description Проверяет промокод, точку и актуальный состав корзины на момент запроса.
+         *     Скидка может покрыть всю сумму корзины, тогда `total_amount` равен `0.00`.
+         *     Корзина не меняется, использование не резервируется. При оформлении
+         *     передайте код снова в `POST /orders`, чтобы сервер повторил проверки.
+         */
+        post: operations["previewPromoCode"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -215,11 +330,16 @@ export interface paths {
         /**
          * Оформление заказа из корзины
          * @description Создает заказ в `ACCEPTED` и неизменяемые снимки позиций `order_items`.
-         *     Оплата — на кассе при получении (`CASH`); оформление не подтверждает оплату
-         *     и не создает запись в `payments`. Этап `CREATED` и платежи через API отложены.
+         *     При ненулевой сумме клиент платит на кассе при получении (`CASH`).
+         *     Оформление не подтверждает оплату и не создает запись в `payments`.
+         *     Этап `CREATED` и платежи через API отложены.
          *
          *     `user_id` и `customer_name` берет из профиля клиента, `place_id` и состав —
          *     из корзины. Сервер рассчитывает `total_amount` по ценам на момент оформления.
+         *     При наличии `promo_code` сервер проверяет его заново и сохраняет итог со скидкой.
+         *     Фиксированная скидка ограничена суммой заказа. Если скидка покрывает всю сумму,
+         *     `total_amount` равен `0.00`, заказ выдаётся без оплаты.
+         *     Успешное создание заказа расходует одно использование. Отмена его не возвращает.
          *
          *     Перед созданием повторно читает БД и проверяет:
          *     1. Корзина не пуста. Точка в `OPEN`; прием заказов уже начался,
@@ -227,11 +347,11 @@ export interface paths {
          *     2. Блюда существуют, принадлежат точке корзины, доступны и неархивны.
          *     3. Модификаторы существуют, принадлежат выбранным блюдам и доступны.
          *        Названия и цены в JSONB корзины не заменяют проверку существования.
-         *     4. `subtotal` каждой позиции и `total_amount` по текущим ценам не превышают
+         *     4. `subtotal` каждой позиции и `subtotal_amount` заказа до скидки не превышают
          *        `99999999.99` (`NUMERIC(10,2)`). Расчет — в точной десятичной арифметике
          *        до записи в БД, без округления или обрезания превышений до лимита.
          *
-         *     Проверки, фиксация цен и состава, создание `orders`/`order_items`
+         *     Проверки, списание использования промокода, фиксация цен и состава, создание `orders`/`order_items`
          *     и удаление корзины с позициями выполняются в одной транзакции.
          *     Изменения доступности до оформления учитываются без гонки между проверкой и записью.
          *     Пустая корзина — `400`; неподходящий статус точки или время, недоступный состав
@@ -312,6 +432,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/completed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Завершённые заказы текущего клиента
+         * @description Возвращает свои заказы в статусе COMPLETED, с отзывами и без них.
+         *     Порядок — `created_at DESC, id DESC`. Если заказов нет, `items` пуст.
+         */
+        get: operations["getCompletedOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{orderId}": {
         parameters: {
             query?: never;
@@ -321,7 +462,7 @@ export interface paths {
         };
         /**
          * Заказ и его статус
-         * @description Читает состояние заказа и снимок состава из общей БД. Статусы и временные метки
+         * @description Читает состояние, снимок состава и сохранённый отзыв своего заказа из общей БД. Статусы и временные метки
          *     изменяет только К2, без обратного вызова в К1.
          *     При `READY` клиент показывает «Заберите заказ»; при `CANCELLED` получает
          *     причину и время отмены. Автоматического возврата нет: оплата — на кассе,
@@ -330,6 +471,28 @@ export interface paths {
         get: operations["getOrder"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Оценить завершённый заказ
+         * @description Только владелец заказа может сохранить один неизменяемый отзыв для статуса COMPLETED.
+         *     Повтор с той же оценкой и комментарием возвращает уже сохранённый отзыв.
+         *     Отсутствующий, пустой или пробельный комментарий считается null.
+         */
+        post: operations["submitOrderReview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -432,6 +595,7 @@ export interface components {
             created_at: string;
         };
         Place: {
+            photo: components["schemas"]["Photo"];
             /**
              * Format: int64
              * @example 1
@@ -460,6 +624,7 @@ export interface components {
         };
         /** @description Блюдо в публичном меню. */
         PublicMenuItem: {
+            photo: components["schemas"]["Photo"];
             /**
              * Format: int64
              * @example 12
@@ -667,6 +832,43 @@ export interface components {
         };
         CreateOrderRequest: {
             order_type?: components["schemas"]["OrderType"];
+            promo_code?: components["schemas"]["PromoCode"];
+        };
+        OrderReviewRequest: {
+            /** @description Целое JSON-число от 1 до 5. Строки и числа с дробной частью отклоняются. */
+            rating: number;
+            /** @description Необязательный текст до 500 кодовых точек Unicode. Пробельный текст сохраняется как null. */
+            comment?: string | null;
+        };
+        OrderReview: {
+            rating: number;
+            comment: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CustomerPlaceReviews: {
+            items: components["schemas"]["OrderReview"][];
+            /** @description Курсор следующей страницы, если остались отзывы. */
+            next_cursor: string | null;
+        };
+        /** @description Отзыв клиента или null, если отзыва нет. */
+        NullableOrderReview: components["schemas"]["OrderReview"] | (never | null);
+        CompletedOrders: {
+            items: components["schemas"]["CompletedOrder"][];
+            next_cursor: string | null;
+        };
+        CompletedOrder: {
+            /** Format: int64 */
+            order_id: number;
+            /** Format: int64 */
+            place_id: number;
+            /** Format: double */
+            total_amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+            review: components["schemas"]["NullableOrderReview"];
         };
         /**
          * @description Заказ из общей БД. При `CANCELLED` причина и время отмены обязательны
@@ -690,9 +892,14 @@ export interface components {
             customer_name: string;
             /**
              * Format: double
+             * @description Итог с учётом скидки. Ноль означает выдачу без оплаты.
              * @example 300
              */
             total_amount: number;
+            /** @description Сохранённая сумма заказа до скидки. */
+            subtotal_amount: number;
+            /** @description Сохранённая скидка по промокоду. Для заказов без промокода равна 0. */
+            discount_amount: number;
             /** @description Причина отмены; при `CANCELLED` обязательна, `null` запрещен. */
             cancellation_reason?: components["schemas"]["CancellationReason"] | (null);
             /** @example Закончился фирменный соус */
@@ -723,6 +930,7 @@ export interface components {
              * @example null
              */
             cancelled_at?: string | null;
+            review: components["schemas"]["NullableOrderReview"];
             items: components["schemas"]["OrderItemSnapshot"][];
         } & ({
             /** @enum {string} */
@@ -778,7 +986,7 @@ export interface components {
          *
          *     | Код | HTTP | Когда возвращается |
          *     |---|---|---|
-         *     | VALIDATION_ERROR | 400 | Некорректные параметры или тело: неизвестные значения, пропущенные обязательные поля, дубли идентификаторов, недопустимая цена или количество, непарные суррогаты UTF-16 в пароле. Также модификатор другого блюда при добавлении в корзину. |
+         *     | VALIDATION_ERROR | 400 | Некорректные параметры или тело: неизвестные значения, пропущенные обязательные поля, дубли идентификаторов, недопустимая цена или количество, непарные суррогаты UTF-16 в пароле. |
          *     | AUTHENTICATION_FAILED | 401 | Нет действительного JWT; неверные учётные данные или пароль длиннее 64 символов Unicode (кодовых точек) при входе; отсутствующая или отключённая учётная запись при входе, чтении профиля сотрудника или управлении персоналом. |
          *     | ACCESS_DENIED | 403 | Недостаточно прав или обращение сотрудника к чужой точке. |
          *     | RESOURCE_NOT_FOUND | 404 | Ресурс не найден; также чужой заказ или позиция корзины при клиентском чтении/изменении. |
@@ -787,24 +995,30 @@ export interface components {
          *     | EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED | 409 | Менеджер пытается отключить себя или понизить собственную роль до COOK. |
          *     | CART_EMPTY | 400 | Оформление пустой корзины. |
          *     | CART_PLACE_CONFLICT | 409 | Добавление блюда другой точки в непустую корзину. |
-         *     | ITEM_UNAVAILABLE | 409 | Добавление архивного/недоступного блюда или недоступного модификатора; при оформлении — отсутствующий, недоступный или не принадлежащий точке/блюду состав. |
+         *     | ITEM_UNAVAILABLE | 409 | Добавление отсутствующего, архивного или недоступного блюда либо отсутствующего, недоступного или относящегося к другому блюду модификатора; при оформлении — отсутствующий, недоступный или не принадлежащий точке/блюду состав. |
          *     | CART_QUANTITY_LIMIT_EXCEEDED | 409 | Количество после объединения позиций корзины больше 2147483647. |
          *     | PLACE_NOT_ACCEPTING_ORDERS | 409 | Оформление заказа при неподходящем статусе точки или вне интервала приёма. |
-         *     | ORDER_AMOUNT_LIMIT_EXCEEDED | 409 | При оформлении subtotal позиции или total_amount превышает 99999999.99. |
+         *     | ORDER_AMOUNT_LIMIT_EXCEEDED | 409 | Сумма корзины после добавления или изменения количества либо сумма позиции или заказа до скидки при оформлении превышает 99999999.99. |
          *     | ORDER_STATUS_TRANSITION_NOT_ALLOWED | 409 | Пропуск этапа, обратный переход, повтор статуса или переход из финального статуса заказа. |
+         *     | ORDER_NOT_REVIEWABLE | 409 | Клиент пытается оценить заказ в статусе, отличном от COMPLETED. |
+         *     | ORDER_ALREADY_REVIEWED | 409 | На заказ уже сохранён отзыв с другой оценкой или комментарием. |
+         *     | PROMO_CODE_ALREADY_EXISTS | 409 | Нормализованный промокод уже выпущен. |
+         *     | PROMO_CODE_NOT_APPLICABLE | 409 | Код отсутствует, отключён, вне срока действия, исчерпан или не подходит клиенту, точке либо сумме. |
          *     | CANCELLATION_NOT_ALLOWED | 409 | При допустимом переходе к CANCELLED известная причина не подходит текущему статусу или сроку. |
          *     | PLACE_PAUSE_NOT_ALLOWED | 409 | Пауза точки из статуса, отличного от OPEN, или вне интервала приёма. |
+         *     | PHOTO_TOO_LARGE | 413 | Файл фотографии или размер изображения превышает установленный лимит. |
+         *     | PHOTO_UNSUPPORTED_FORMAT | 415 | Файл не является изображением JPEG или PNG. |
+         *     | PHOTO_STORAGE_UNAVAILABLE | 503 | Хранилище фотографий недоступно. |
+         *     | PHOTO_UPLOAD_EXPIRED | 409 | Время загрузки фотографии истекло. |
          *     | REQUEST_ERROR | 4xx | Техническая ошибка запроса без подходящего бизнес-кода: например, неподдерживаемый метод (405), формат ответа (406) или тела запроса (415). Исходный HTTP-статус сохраняется. |
          *     | INTERNAL_ERROR | 5xx | Внутренняя ошибка сервера. |
          *
          *     Для 400 используется VALIDATION_ERROR, кроме явно указанного CART_EMPTY.
          *     Для бизнес-ошибок 409 выбирается код соответствующего условия. Если одновременно нарушено
          *     несколько независимых условий, допускается любой из применимых кодов.
-         *     Несуществующий модификатор при добавлении — RESOURCE_NOT_FOUND (404),
-         *     а уже удалённый модификатор в оформляемой корзине — ITEM_UNAVAILABLE (409).
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "ORDER_NOT_REVIEWABLE" | "ORDER_ALREADY_REVIEWED" | "PROMO_CODE_ALREADY_EXISTS" | "PROMO_CODE_NOT_APPLICABLE" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "PHOTO_TOO_LARGE" | "PHOTO_UNSUPPORTED_FORMAT" | "PHOTO_STORAGE_UNAVAILABLE" | "PHOTO_UPLOAD_EXPIRED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
         /**
          * @description Унифицированное тело ответа при ошибках 4xx/5xx. `code` — стабильная причина
          *     из ErrorCode; `status` — HTTP-статус, `error` — его название.
@@ -835,6 +1049,16 @@ export interface components {
             /** @example /api/v1/kitchen/orders/105/status */
             path: string;
         };
+        Photo: {
+            /**
+             * Format: uri-reference
+             * @description Относительный адрес фото на текущем домене.
+             * @example /api/v1/media/58c656af-778f-4c21-940b-fc5645f18e98
+             */
+            url: string;
+            width: number;
+            height: number;
+        } | null;
         /**
          * @description Статус работы точки питания. OPEN — интервал приёма заказов; PAUSED — ручная
          *     пауза внутри этого интервала; CLOSING_SOON — точка ещё работает, до закрытия меньше 15 минут;
@@ -858,6 +1082,11 @@ export interface components {
          * @enum {string}
          */
         ModifierType: "ADDON" | "EXCLUSION";
+        /**
+         * @description От 3 до 32 латинских букв, цифр, дефисов или подчёркиваний. Регистр и пробелы по краям не учитываются.
+         * @example SHAWARMA10
+         */
+        PromoCode: string;
         /**
          * @description Тип заказа. В MVP поддерживается строго самовывоз (PICKUP) со значением по умолчанию.
          * @enum {string}
@@ -885,7 +1114,44 @@ export interface components {
          */
         OrderStatus: "CREATED" | "ACCEPTED" | "COOKING" | "READY" | "COMPLETED" | "CANCELLED";
     };
-    responses: never;
+    responses: {
+        /** @description Требуется роль клиента (ACCESS_DENIED). */
+        CartForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Клиент не аутентифицирован (AUTHENTICATION_FAILED). */
+        FavoriteUnauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Недостаточно прав (ACCESS_DENIED). */
+        FavoriteForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Некорректный идентификатор точки питания (VALIDATION_ERROR). */
+        FavoriteInvalidPlaceId: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+    };
     parameters: {
         /** @description Идентификатор точки питания. */
         PlaceId: number;
@@ -984,6 +1250,66 @@ export interface operations {
             };
         };
     };
+    getPublishedPhoto: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Изображение карточки. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Фото по указанному ETag доступно в кэше. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Некорректный идентификатор. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Фото отсутствует, снято или скрыто при архивации блюда. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Хранилище фото временно недоступно. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPlaces: {
         parameters: {
             query?: never;
@@ -1068,6 +1394,149 @@ export interface operations {
             };
         };
     };
+    listCustomerPlaceReviews: {
+        parameters: {
+            query?: {
+                /** @description Максимальное количество отзывов на странице. */
+                limit?: number;
+                /** @description Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница отзывов существующей точки. При отсутствии записей `items` пуст, на последней странице `next_cursor` равен `null`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPlaceReviews"];
+                };
+            };
+            /** @description Некорректный формат `placeId`, недопустимый лимит или некорректный курсор (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Токен не передан, недействителен или истёк (AUTHENTICATION_FAILED). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Требуется роль клиента (ACCESS_DENIED). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Точка не найдена (RESOURCE_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список избранных точек или пустой массив. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Place"][];
+                };
+            };
+            401: components["responses"]["FavoriteUnauthorized"];
+            403: components["responses"]["FavoriteForbidden"];
+        };
+    };
+    addFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Точка сохранена в избранном. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["FavoriteInvalidPlaceId"];
+            401: components["responses"]["FavoriteUnauthorized"];
+            403: components["responses"]["FavoriteForbidden"];
+            /** @description Точка или клиент не найдены (RESOURCE_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Идентификатор точки питания. */
+                placeId: components["parameters"]["PlaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Точки нет в избранном. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["FavoriteInvalidPlaceId"];
+            401: components["responses"]["FavoriteUnauthorized"];
+            403: components["responses"]["FavoriteForbidden"];
+        };
+    };
     getCart: {
         parameters: {
             query?: never;
@@ -1095,6 +1564,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            403: components["responses"]["CartForbidden"];
         };
     };
     clearCart: {
@@ -1115,6 +1585,73 @@ export interface operations {
             };
             /** @description Клиент не аутентифицирован. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: components["responses"]["CartForbidden"];
+            /** @description Клиент не найден (RESOURCE_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewPromoCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    promo_code: components["schemas"]["PromoCode"];
+                };
+            };
+        };
+        responses: {
+            /** @description Актуальная сумма до скидки, скидка и итог к оплате. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        subtotal_amount: number;
+                        discount_amount: number;
+                        total_amount: number;
+                    };
+                };
+            };
+            /** @description Неверный формат кода или пустая корзина. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Клиент не аутентифицирован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Неприменимый промокод, недоступный состав, закрытая точка или превышение лимита суммы заказа. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1155,7 +1692,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description Некорректные данные, повтор `modifier_id` или модификатор другого блюда. */
+            /** @description Некорректные данные или повтор `modifier_id` (VALIDATION_ERROR). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1173,7 +1710,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Блюдо или модификатор не найден. Корзина не изменена. */
+            403: components["responses"]["CartForbidden"];
+            /** @description Клиент не найден (RESOURCE_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1183,8 +1721,11 @@ export interface operations {
                 };
             };
             /**
-             * @description Корзина другой точки, архивное или недоступное блюдо, недоступный модификатор
-             *     либо количество после объединения больше `2147483647`. Корзина не изменена.
+             * @description Корзина другой точки (`CART_PLACE_CONFLICT`), блюдо отсутствует, архивное или
+             *     недоступное, либо модификатор отсутствует, недоступен или относится к другому
+             *     блюду (`ITEM_UNAVAILABLE`). Также возвращается при количестве после объединения
+             *     свыше `2147483647` (`CART_QUANTITY_LIMIT_EXCEEDED`) или сумме корзины свыше
+             *     `99999999.99` (`ORDER_AMOUNT_LIMIT_EXCEEDED`). Корзина не изменена.
              */
             409: {
                 headers: {
@@ -1217,6 +1758,15 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
+            /** @description Некорректный идентификатор позиции корзины (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Клиент не аутентифицирован. */
             401: {
                 headers: {
@@ -1226,7 +1776,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Позиция не найдена. */
+            403: components["responses"]["CartForbidden"];
+            /** @description Клиент, корзина или позиция не найдены (RESOURCE_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1280,8 +1831,18 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Позиция не найдена. */
+            403: components["responses"]["CartForbidden"];
+            /** @description Клиент, корзина или позиция не найдены (RESOURCE_NOT_FOUND). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Сумма корзины после изменения количества превышает `99999999.99` (ORDER_AMOUNT_LIMIT_EXCEEDED). Корзина не изменена. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1304,7 +1865,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Заказ создан в `ACCEPTED`, корзина очищена; оплата на кассе при получении. */
+            /** @description Заказ создан в `ACCEPTED`, корзина очищена. Итоговая сумма указана в `total_amount`. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1338,8 +1899,9 @@ export interface operations {
              * @description Точка не принимает заказы по статусу или расписанию; блюдо отсутствует,
              *     архивировано, в стоп-листе или относится к другой точке; модификатор удален,
              *     недоступен или не принадлежит блюду.
-             *     При `subtotal` позиции или `total_amount` больше `99999999.99`
+             *     При `subtotal` позиции или сумме до скидки больше `99999999.99`
              *     поле `message` содержит превышенную сумму и лимит.
+             *     Неприменимый промокод возвращает `PROMO_CODE_NOT_APPLICABLE`.
              *     Заказ не создан, корзина сохранена.
              */
             409: {
@@ -1420,6 +1982,57 @@ export interface operations {
             };
         };
     };
+    getCompletedOrders: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Значение `next_cursor` из предыдущей страницы. Для первой страницы параметр не нужен. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница заказов. На последней странице `next_cursor` равен null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletedOrders"];
+                };
+            };
+            /** @description Некорректный лимит или курсор (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Нет действительного JWT. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Требуется роль клиента. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getOrder: {
         parameters: {
             query?: never;
@@ -1452,6 +2065,87 @@ export interface operations {
             };
             /** @description Заказ не найден или принадлежит другому клиенту. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitOrderReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Номер заказа. */
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Такой отзыв уже сохранён для заказа. Возвращается исходная дата сохранения. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReview"];
+                };
+            };
+            /** @description Отзыв сохранён. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReview"];
+                };
+            };
+            /** @description Некорректный идентификатор, оценка или комментарий (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Нет действительного JWT. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Требуется роль клиента. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Заказ отсутствует или принадлежит другому клиенту (RESOURCE_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Заказ в другом статусе (ORDER_NOT_REVIEWABLE) или отзыв отличается (ORDER_ALREADY_REVIEWED). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

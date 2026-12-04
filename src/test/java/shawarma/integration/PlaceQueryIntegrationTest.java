@@ -1,5 +1,11 @@
 package shawarma.integration;
 
+import static java.util.Objects.requireNonNull;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,38 +19,40 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import shawarma.support.PostgresTestConfiguration;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import(PostgresTestConfiguration.class)
 @Transactional
 class PlaceQueryIntegrationTest {
-	@Autowired private MockMvc mvc;
-	@Autowired private JdbcTemplate jdbc;
+    @Autowired
+    private MockMvc mvc;
 
-	@Test
-	void listAndDetailsArePublicAndIncludeClosedPlaces() throws Exception {
-		long id = jdbc.queryForObject("""
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Test
+    void listAndDetailsArePublicAndIncludeClosedPlaces() throws Exception {
+        long id = requireNonNull(
+                jdbc.queryForObject("""
 				INSERT INTO places (name, address, status, opening_time, closing_time, created_at)
 				VALUES ('Закрытая точка', 'Адрес', 'CLOSED', '10:00', '22:00', ?) RETURNING id
-				""", Long.class, java.sql.Timestamp.from(Instant.parse("2026-11-08T07:00:00Z")));
-		mvc.perform(get("/api/v1/business/places")).andExpect(status().isOk())
-				.andExpect(jsonPath("$[?(@.id == " + id + ")].name").value("Закрытая точка"));
-		mvc.perform(get("/api/v1/business/places/{id}", id)).andExpect(status().isOk())
-				.andExpect(content().json("""
+				""", Long.class, java.sql.Timestamp.from(Instant.parse("2026-11-08T07:00:00Z"))));
+        mvc.perform(get("/api/v1/business/places"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].name").value("Закрытая точка"));
+        mvc.perform(get("/api/v1/business/places/{id}", id))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
 						{"id":%d,"name":"Закрытая точка","address":"Адрес","status":"CLOSED",
-						 "paused_until":null,"opening_time":"10:00","closing_time":"22:00"}
+						 "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null}
 						""".formatted(id), JsonCompareMode.STRICT));
-	}
+    }
 
-	@Test
-	void unknownPlaceReturnsNotFoundWithoutAuthentication() throws Exception {
-		mvc.perform(get("/api/v1/business/places/{id}", Long.MAX_VALUE)).andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
-	}
+    @Test
+    void unknownPlaceReturnsNotFoundWithoutAuthentication() throws Exception {
+        mvc.perform(get("/api/v1/business/places/{id}", Long.MAX_VALUE))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
 }

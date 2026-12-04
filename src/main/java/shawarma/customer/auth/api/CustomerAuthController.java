@@ -1,6 +1,5 @@
 package shawarma.customer.auth.api;
 
-import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,32 +24,18 @@ public class CustomerAuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    @SecurityRequirements
-    public RegisterResponse register(
-            @Valid @RequestBody RegisterRequest request) {
+    public RegisterResponse register(@Valid @RequestBody RegisterRequest request) {
 
-        var customer = auth.register(
-                request.name(),
-                request.phone(),
-                request.password());
+        var customer = auth.register(request.name(), request.phone(), request.password());
 
-        return new RegisterResponse(
-                customer.userId(),
-                customer.name(),
-                customer.phone(),
-                customer.createdAt());
+        return new RegisterResponse(customer.userId(), customer.name(), customer.phone(), customer.createdAt());
     }
 
     @PostMapping("/login")
-    @SecurityRequirements
-    public TokenResponse login(
-            @Valid @RequestBody LoginRequest request) {
+    public TokenResponse login(@Valid @RequestBody LoginRequest request) {
 
         String token = auth.login(request.phone(), request.password());
 
-        return new TokenResponse(
-                token,
-                "Bearer",
-                JwtTokenIssuer.LIFETIME_SECONDS);
+        return new TokenResponse(token, "Bearer", JwtTokenIssuer.LIFETIME_SECONDS);
     }
 }

@@ -11,10 +11,15 @@ import { routeId } from '@/shared/lib/navigation'
 import { useSessionStore } from '@/modules/auth/session'
 import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
+import OrderReorderAction from './OrderReorderAction.vue'
+import OrderReviewCard from './OrderReviewCard.vue'
+import { useOrderReorder } from './useOrderReorder'
 
 const route = useRoute()
 const session = useSessionStore()
+const { addingOrderId, feedback: reorderFeedback, disabled: reorderDisabled, needsCartCheck, addOrderToCart } = useOrderReorder()
 const id = computed(() => routeId(route.params.orderId))
+const currentReorderFeedback = computed(() => reorderFeedback.value?.orderId === id.value ? reorderFeedback.value : null)
 const announcement = ref('')
 const order = useQuery({
   queryKey: computed(() => [...ordersKey(session.user?.user_id, session.generation), id.value]),
@@ -29,7 +34,7 @@ const copy: Record<string, { title: string; text: string }> = {
   CREATED: { title: 'Заказ создан', text: 'Проверяйте его состояние здесь.' },
   ACCEPTED: { title: 'Заказ принят', text: 'На точке увидели ваш заказ. Скоро начнут готовить.' },
   COOKING: { title: 'Готовим ваш заказ', text: 'Обновим состояние, когда всё будет готово.' },
-  READY: { title: 'Можно забирать', text: 'Назовите номер заказа на кассе. Оплата при получении.' },
+  READY: { title: 'Можно забирать', text: 'Назовите номер заказа на кассе.' },
   COMPLETED: { title: 'Заказ выдан', text: 'Спасибо за заказ. Приятного аппетита!' },
   CANCELLED: { title: 'Заказ отменён', text: 'Этот заказ не нужно забирать.' },
 }
@@ -39,6 +44,11 @@ const reasons: Record<string, string> = {
 const statusCopy = computed(() => copy[order.data.value?.status || 'ACCEPTED']!)
 const step = computed(() => ({ CREATED: -1, ACCEPTED: 0, COOKING: 1, READY: 2, COMPLETED: 3, CANCELLED: -1 }[order.data.value?.status || 'ACCEPTED']))
 watch(() => order.data.value?.status, (status, previous) => { if (status && previous && status !== previous) announcement.value = copy[status]?.title || 'Состояние заказа изменилось' })
+
+function repeatOrder() {
+  const current = order.data.value
+  if (current?.status === 'COMPLETED') void addOrderToCart(current)
+}
 </script>
 
 <template>
@@ -60,15 +70,53 @@ watch(() => order.data.value?.status, (status, previous) => { if (status && prev
             <p v-if="order.data.value.cancellation_reason" class="cancellation-reason">{{ reasons[order.data.value.cancellation_reason] }}</p><p v-if="order.data.value.cancellation_comment" class="muted">{{ order.data.value.cancellation_comment }}</p>
             <p v-if="order.data.value.ready_at" class="small muted">Готов с {{ formatTime(order.data.value.ready_at) }}</p><p v-if="order.data.value.completed_at" class="small muted">Выдан {{ formatDate(order.data.value.completed_at) }}</p><p v-if="order.data.value.cancelled_at" class="small muted">Отменён {{ formatDate(order.data.value.cancelled_at) }}</p>
           </section>
+          <OrderReviewCard
+            v-if="order.data.value.status === 'COMPLETED' && order.data.value.review !== undefined"
+            :key="`${session.generation}:${order.data.value.order_id}`"
+            :order-id="order.data.value.order_id"
+            :place-id="order.data.value.place_id"
+            :review="order.data.value.review"
+          />
           <section class="order-items surface"><h2>Состав заказа</h2><article v-for="(item,index) in order.data.value.items" :key="index" class="order-item"><div><h3>{{ item.dish_name }} <span class="muted small">× {{ item.quantity }}</span></h3><p v-for="(modifier,mIndex) in item.modifiers_snapshot || []" :key="mIndex" class="muted small">{{ modifier.type === 'EXCLUSION' ? 'Без: ' : '+ ' }}{{ modifier.name }}<span v-if="modifier.price"> · {{ formatMoney(modifier.price) }}</span></p></div><strong class="money">{{ formatMoney(item.subtotal) }}</strong></article></section>
         </div>
-        <aside class="order-pickup surface"><ReceiptText :size="24" aria-hidden="true" /><span class="eyebrow">Номер для получения</span><strong class="pickup-number">№{{ order.data.value.order_id }}</strong><div class="pickup-address"><MapPin :size="20" aria-hidden="true" /><div v-if="place.data.value"><strong>{{ place.data.value.name }}</strong><p class="muted">{{ place.data.value.address }}</p><p class="small muted">{{ place.data.value.opening_time }}–{{ place.data.value.closing_time }}</p></div><div v-else><p class="muted">{{ place.isPending.value ? 'Загружаем адрес…' : 'Не удалось загрузить адрес' }}</p><button v-if="place.isError.value" type="button" class="text-link" @click="place.refetch()">Обновить адрес</button></div></div><div class="pickup-payment"><span class="muted">{{ order.data.value.status === 'CANCELLED' ? 'Стоимость заказа' : order.data.value.status === 'COMPLETED' ? 'Стоимость заказа' : 'К оплате на кассе' }}</span><strong class="money">{{ formatMoney(order.data.value.total_amount) }}</strong></div><p class="small muted">Самовывоз. {{ order.data.value.status === 'CANCELLED' ? 'Заказ отменён.' : 'Оплата при получении.' }}</p><RouterLink v-if="['COMPLETED','CANCELLED'].includes(order.data.value.status)" to="/" class="button button--primary button--full">Выбрать еду</RouterLink></aside>
+        <aside class="order-pickup surface">
+          <ReceiptText :size="24" aria-hidden="true" />
+          <span class="eyebrow">Номер для получения</span>
+          <strong class="pickup-number">№{{ order.data.value.order_id }}</strong>
+          <div class="pickup-address"><MapPin :size="20" aria-hidden="true" /><div v-if="place.data.value"><strong>{{ place.data.value.name }}</strong><p class="muted">{{ place.data.value.address }}</p><p class="small muted">{{ place.data.value.opening_time }}–{{ place.data.value.closing_time }}</p></div><div v-else><p class="muted">{{ place.isPending.value ? 'Загружаем адрес…' : 'Не удалось загрузить адрес' }}</p><button v-if="place.isError.value" type="button" class="text-link" @click="place.refetch()">Обновить адрес</button></div></div>
+          <div class="pickup-payment">
+            <template v-if="order.data.value.discount_amount > 0">
+              <div class="pickup-payment__line small muted"><span>Без скидки</span><span class="money">{{ formatMoney(order.data.value.subtotal_amount) }}</span></div>
+              <div class="pickup-payment__line small"><span>Скидка по промокоду</span><span class="money">−{{ formatMoney(order.data.value.discount_amount) }}</span></div>
+            </template>
+            <span class="muted">{{ ['COMPLETED', 'CANCELLED'].includes(order.data.value.status) ? 'Стоимость заказа' : 'К оплате на кассе' }}</span>
+            <strong class="money">{{ formatMoney(order.data.value.total_amount) }}</strong>
+          </div>
+          <p class="small muted">Самовывоз. {{ order.data.value.status === 'CANCELLED' ? 'Заказ отменён.' : order.data.value.total_amount === 0 ? 'Без оплаты.' : 'Оплата при получении.' }}</p>
+          <template v-if="order.data.value.status === 'COMPLETED'">
+            <div v-if="needsCartCheck && !currentReorderFeedback?.linkToCart" class="notice notice--warning reorder-notice small" role="status">
+              <p>Уточните результат предыдущего добавления. <RouterLink to="/cart" class="text-link">Проверить корзину</RouterLink></p>
+            </div>
+            <OrderReorderAction
+              primary
+              label="Повторить заказ"
+              :order-id="order.data.value.order_id"
+              :busy="addingOrderId === order.data.value.order_id"
+              :disabled="reorderDisabled"
+              :feedback="currentReorderFeedback"
+              @add="repeatOrder"
+            />
+          </template>
+          <RouterLink v-else-if="order.data.value.status === 'CANCELLED'" to="/" class="button button--primary button--full">Выбрать еду</RouterLink>
+        </aside>
       </div>
     </template>
   </main>
 </template>
 
 <style scoped>
+.reorder-notice { margin: 0; }
+.pickup-payment__line { display: flex; justify-content: space-between; gap: 8px; }
 .order-layout { display: grid; grid-template-columns: minmax(0,1fr) 320px; gap: 24px; align-items: start; }.order-main { display: grid; gap: 24px; }.order-status { padding: 32px; display: grid; justify-items: start; gap: 16px; }.order-status__icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; color: #245bcc; background: #eaf1ff; }.order-status--ready .order-status__icon { background: #e6f5ec; color: #187443; }.order-status--cancelled .order-status__icon { background: #feecea; color: #b42318; }.order-status h2 { font-size: 28px; }.order-steps { padding: 0; margin: 8px 0 0; list-style: none; display: flex; width: 100%; }.order-steps li { flex: 1; display: grid; gap: 8px; position: relative; font-size: 13px; color: #6b7078; }.order-steps li::before { content: ''; height: 2px; background: #e3e5e8; position: absolute; left: 30px; right: 0; top: 15px; }.order-steps li:last-child::before { display: none; }.order-steps li > span { width: 30px; height: 30px; position: relative; z-index: 1; display: grid; place-items: center; background: #f0f1f3; border-radius: 50%; font-weight: 600; }.order-steps .order-step--done { color: #242528; }.order-steps .order-step--done > span { background: #ffdd2d; }.order-steps .order-step--done::before { background: #ffdd2d; }.order-items { padding: 24px 32px; }.order-items h2 { margin-bottom: 8px; }.order-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 0; }.order-item + .order-item { border-top: 1px solid var(--color-border); }.order-item h3 { margin-bottom: 6px; overflow-wrap: anywhere; }.order-pickup { padding: 28px; display: grid; gap: 16px; }.pickup-number { font-size: 44px; letter-spacing: -.04em; line-height: 1; overflow-wrap: anywhere; }.pickup-address { display: flex; gap: 12px; padding: 12px 0; }.pickup-address strong { overflow-wrap: anywhere; }.pickup-payment { padding-top: 20px; border-top: 1px solid var(--color-border); display: grid; gap: 4px; }.pickup-payment strong { font-size: 28px; }.cancellation-reason { font-weight: 600; color: var(--color-danger); }
 @media(max-width: 900px) { .order-layout { grid-template-columns: 1fr; gap: 16px; }.order-pickup { grid-row: 1; }.order-status { padding: 24px; }.order-items { padding: 20px 24px; }.order-main { gap: 16px; } }@media(max-width: 390px) { .order-item { flex-wrap: wrap; }.order-status h2 { font-size: 24px; } }
 </style>

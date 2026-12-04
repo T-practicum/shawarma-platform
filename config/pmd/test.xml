@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Shawarma tests"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+    <description>Проверки тестового кода с учётом фикстур и ограниченного по времени ожидания.</description>
+    <rule ref="category/java/errorprone.xml/CloseResource">
+        <!-- Пулы в конкурентных тестах останавливаются принудительно с ограниченным ожиданием. -->
+        <properties>
+            <property name="closeTargets" value="shutdownNow"/>
+        </properties>
+    </rule>
+    <rule ref="category/java/errorprone.xml/AvoidDuplicateLiterals">
+        <!-- Похожие сценарии часто приводят своё значение явно. Правило выявляет массовые повторы. -->
+        <properties>
+            <property name="maxDuplicateLiterals" value="9"/>
+        </properties>
+    </rule>
+    <rule ref="category/java/bestpractices.xml/ControlFlowInTest">
+        <!-- Проверяем ветки, которые могут пропустить утверждение или верификацию. -->
+        <properties>
+            <property name="violationSuppressXPath">
+                <value><![CDATA[
+                    .[not((self::IfStatement or self::SwitchStatement or self::SwitchExpression)
+                        and *[position() > 1]/descendant-or-self::MethodCall[
+                            matches(@MethodName, '^(assert.*|andExpect|verify.*|fail)$')])]
+                ]]></value>
+            </property>
+        </properties>
+    </rule>
+</ruleset>

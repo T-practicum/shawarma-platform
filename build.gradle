@@ -1,7 +1,10 @@
 plugins {
 	id 'java'
+	id 'pmd'
 	id 'org.springframework.boot' version '4.1.1'
 	id 'io.spring.dependency-management' version '1.1.7'
+	id 'com.diffplug.spotless' version '8.12.0'
+	id 'com.github.spotbugs' version '6.5.15'
 }
 
 group = 'ru.practicum'
@@ -17,7 +20,40 @@ repositories {
 	mavenCentral()
 }
 
+spotless {
+	enforceCheck = true
+	lineEndings = com.diffplug.spotless.LineEnding.UNIX
+
+	java {
+		target 'src/main/java/**/*.java', 'src/test/java/**/*.java'
+		palantirJavaFormat('2.103.0')
+		removeUnusedImports()
+		trimTrailingWhitespace()
+		endWithNewline()
+	}
+}
+
+pmd {
+	toolVersion = '7.30.0'
+	ruleSets = []
+	ruleSetFiles = files('config/pmd/ruleset.xml', 'config/pmd/main.xml')
+	consoleOutput = true
+	ignoreFailures = false
+}
+
+def pmdJrt = javaToolchains.launcherFor(java.toolchain).map {
+	it.metadata.installationPath.file('lib/jrt-fs.jar')
+}
+
+spotbugs {
+	toolVersion = '4.10.5'
+	excludeFilter = layout.projectDirectory.file('config/spotbugs/exclude.xml')
+	ignoreFailures = false
+}
+
 dependencies {
+	pmdAux files(pmdJrt)
+
 	compileOnly 'org.projectlombok:lombok'
 	annotationProcessor 'org.projectlombok:lombok'
 	testCompileOnly 'org.projectlombok:lombok'
@@ -33,6 +69,13 @@ dependencies {
 	implementation 'io.micrometer:micrometer-registry-prometheus'
 	implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
 	implementation 'org.bouncycastle:bcprov-jdk18on:1.86'
+	implementation platform('software.amazon.awssdk:bom:2.32.15')
+	implementation('software.amazon.awssdk:s3') {
+		exclude group: 'software.amazon.awssdk', module: 'apache-client'
+		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+	}
+	implementation 'software.amazon.awssdk:url-connection-client'
+	implementation 'com.drewnoakes:metadata-extractor:2.19.0'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
@@ -41,6 +84,40 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	inputs.file(layout.projectDirectory.file('lombok.config'))
+			.withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+tasks.withType(Pmd).configureEach {
+	reports {
+		html.required = true
+		xml.required = true
+	}
+}
+
+tasks.named('pmdTest', Pmd) {
+	ruleSetFiles = files('config/pmd/ruleset.xml', 'config/pmd/test.xml')
+}
+
+tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {
+	reports {
+		create('html') {
+			required = true
+		}
+		create('xml') {
+			required = true
+		}
+	}
+}
+
+tasks.named('processResources') {
+	from('docs/api') {
+		include 'client_api.yaml', 'backend_api.yaml', '_common.yaml'
+		into 'openapi'
+	}
 }
 
 tasks.withType(Test).configureEach {

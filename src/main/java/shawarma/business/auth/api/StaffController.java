@@ -1,6 +1,5 @@
 package shawarma.business.auth.api;
 
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -23,26 +22,27 @@ import shawarma.business.auth.application.EmployeeService;
 @RequiredArgsConstructor
 public class StaffController {
 
-	private final EmployeeService employees;
+    private final EmployeeService employees;
 
-	@GetMapping
-	public List<EmployeeResponse> list(@PathVariable long placeId) {
-		return employees.list(placeId).stream().map(EmployeeResponse::from).toList();
-	}
+    @GetMapping
+    public List<EmployeeResponse> list(@PathVariable long placeId) {
+        return employees.list(placeId).stream().map(EmployeeResponse::from).toList();
+    }
 
-	@PostMapping
-	@ApiResponse(responseCode = "201", useReturnTypeSchema = true)
-	public ResponseEntity<EmployeeResponse> create(@PathVariable long placeId,
-			@Valid @RequestBody EmployeeCreateRequest request) {
-		var employee = employees.create(placeId, request.getUsername(), request.getPassword(),
-				request.getFullName(), request.getRole());
-		return ResponseEntity.created(URI.create("/api/v1/business/places/" + placeId + "/employees/" + employee.id()))
-				.body(EmployeeResponse.from(employee));
-	}
+    @PostMapping
+    public ResponseEntity<EmployeeResponse> create(
+            @PathVariable long placeId, @Valid @RequestBody EmployeeCreateRequest request) {
+        var employee = employees.create(
+                placeId, request.getUsername(), request.getPassword(), request.getFullName(), request.getRole());
+        return ResponseEntity.created(URI.create("/api/v1/business/places/" + placeId + "/employees/" + employee.id()))
+                .body(EmployeeResponse.from(employee));
+    }
 
-	@PatchMapping("/{employeeId}")
-	public EmployeeResponse update(@PathVariable long placeId, @PathVariable long employeeId,
-			@Valid @RequestBody EmployeeUpdateRequest request) {
-		return EmployeeResponse.from(employees.update(placeId, employeeId, request.toUpdate()));
-	}
+    @PatchMapping("/{employeeId}")
+    public EmployeeResponse update(
+            @PathVariable long placeId,
+            @PathVariable long employeeId,
+            @Valid @RequestBody EmployeeUpdateRequest request) {
+        return EmployeeResponse.from(employees.update(placeId, employeeId, request.toUpdate()));
+    }
 }

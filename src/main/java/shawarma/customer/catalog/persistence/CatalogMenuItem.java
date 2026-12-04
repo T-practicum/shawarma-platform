@@ -1,7 +1,7 @@
 package shawarma.customer.catalog.persistence;
 
 import java.math.BigDecimal;
-
+import shawarma.shared.media.PhotoView;
 import shawarma.shared.menu.MenuCategory;
 
 public record CatalogMenuItem(
@@ -10,5 +10,5 @@ public record CatalogMenuItem(
         String description,
         BigDecimal basePrice,
         MenuCategory category,
-        boolean available) {
-}
+        boolean available,
+        PhotoView photo) {}

@@ -118,7 +118,14 @@ make init
 | `make build` | Запускает сборку Gradle с проверками (нужны JDK 25 и Docker). |
 | `make run` | Вызывает `./gradlew bootRun` напрямую (требует уже настроенного PostgreSQL). |
 | `make test` | Запускает Java-тесты с Testcontainers (нужны JDK 25 и Docker). |
+| `make lint` | Проверяет формат Java через Spotless и запускает PMD и SpotBugs для основного кода и тестов. |
+| `make format` | Применяет форматирование Java через Spotless. |
 | `make ci` | Проверяет миграции, Java, схему, health и восстановление после отказа БД в изолированном стенде (нужны JDK 25 и Docker). |
+
+В PowerShell анализ можно запустить командой `.\gradlew.bat --continue spotlessCheck pmdMain pmdTest spotbugsMain spotbugsTest`.
+PMD и SpotBugs сохраняют HTML и XML в `build/reports/pmd/` и `build/reports/spotbugs/`.
+`./gradlew check` включает обязательные Spotless, PMD и SpotBugs. В CI отчёты PMD и SpotBugs доступны в артефакте `ci-reports`.
+Общие правила PMD находятся в `config/pmd/ruleset.xml`, настройки для приложения и тестов — в `main.xml` и `test.xml` в том же каталоге.
 
 Подробное описание проверок — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
 
@@ -256,7 +263,16 @@ CI проверяет конфиг с тестовыми значениями; �
 `access_token` и вставьте его в **Authorize** без слова `Bearer`.
 С профилем `dev` можно войти как `dev_vuz_manager` с паролем `shawarma-dev`.
 
-Swagger показывает только реализованные методы. YAML-контракты из `docs/api/` в UI не загружаются.
+В списке **Select a definition** выберите **Client API** или **Backend API**.
+Swagger UI загружает контракты из `docs/api/`, которые Gradle упаковывает в JAR и публикует под `/v3/api-docs/`.
+Запросы через **Try it out** отправляются на `/api/v1` того же сервера.
+
+### Создание точки и менеджера
+
+1. Задайте случайный `ADMIN_PASSWORD` в `.env` для локального стенда или в серверном файле окружения и пересоздайте контейнер `app`. При прямом запуске задайте переменную в окружении процесса. При пустом значении админские операции возвращают `401`.
+2. В Swagger UI выберите **Backend API**, нажмите **Authorize** и введите секрет в поле `adminPassword`. На сервере открывайте Swagger по HTTPS.
+3. Вызовите `POST /api/v1/admin/places`. Возьмите `id` из ответа или возьмите ID существующей точки из `GET /api/v1/business/places`.
+4. Вызовите `POST /api/v1/admin/places/{placeId}/managers` с логином, паролем и именем сотрудника. Менеджер входит в веб-интерфейс персонала с этими данными.
 
 ## Данные для разработки
 

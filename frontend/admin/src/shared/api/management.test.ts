@@ -6,7 +6,10 @@ import { employeeFixture, orderFixture, tokenFixture } from './fixtures.test-sup
 import {
   changeOrderStatus,
   createEmployee,
+  createPlacePromoCode,
+  disablePlacePromoCode,
   getEmployees,
+  getPlacePromoCodes,
   updateEmployee,
   updatePlaceSchedule,
 } from './operations'
@@ -149,6 +152,7 @@ describe('manager API', () => {
         expect(await request.json()).toEqual({ closing_time: '23:00' })
         return Response.json({
           place_id: 1,
+          photo: null,
           name: 'Точка',
           status: 'OPEN',
           paused_until: null,
@@ -262,5 +266,20 @@ describe('manager API', () => {
     expect(useSessionStore().canManage).toBe(false)
     await expect(getEmployees(1)).rejects.toMatchObject({ status: 403 })
     expect(paths).toHaveLength(2)
+  })
+  it('recognizes PROMO_CODE_ALREADY_EXISTS as a known refusal and validates promo operations', async () => {
+    const fetchMock = vi.fn(async () => refusal(409, 'PROMO_CODE_ALREADY_EXISTS'))
+    vi.stubGlobal('fetch', fetchMock)
+    const error = await createPlacePromoCode(1, {
+      code: 'shawarma10',
+      discount_type: 'PERCENT',
+      discount_value: 10,
+    }).catch((cause: unknown) => cause)
+    expect(error).toMatchObject({ code: 'PROMO_CODE_ALREADY_EXISTS', outcomeUnknown: false })
+    expect(errorMessage(error, 'promo')).not.toContain('подтвердить')
+    expect(fetchMock).toHaveBeenCalledOnce()
+
+    await expect(getPlacePromoCodes(1, { limit: 0 })).rejects.toMatchObject({ kind: 'validation' })
+    await expect(disablePlacePromoCode(1, 0)).rejects.toMatchObject({ kind: 'validation' })
   })
 })

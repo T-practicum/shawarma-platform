@@ -2,16 +2,19 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api, ApiError, createOrderCaptured, errorMessage } from '../../shared/api/client'
 import { cartKey, ordersKey, queryClient } from '../../shared/api/cache'
-import type { Cart, Order } from '../../shared/api/schemas'
+import type { Cart, Order, PromoPreviewResponse } from '../../shared/api/schemas'
 import { environment } from '../../shared/lib/storage'
 import { useSessionStore } from '../auth/session'
 import { withCustomerLock } from './coordinator'
 import { cartFingerprint, closeMarker, hasPendingAttempt, inspectPendingAttempt, readMarker, readReceipt, sameAttempt, saveMarker, saveReceipt, updateMarker, type CheckoutMarker } from './marker'
 
 export type CheckoutState = 'idle' | 'checking' | 'submitting' | 'confirmed' | 'refused' | 'unknown'
+export type AppliedPromo = PromoPreviewResponse & { code: string }
+
 export const useCheckoutStore = defineStore('checkout', () => {
   const session = useSessionStore()
   const state = ref<CheckoutState>('idle'), error = ref<string | null>(null), latestCart = ref<Cart | null>(null), checkingOrders = ref(false)
+  const promoNeedsReview = ref(false)
   const markerTick = ref(0)
   const marker = computed(() => {
     void markerTick.value
@@ -24,6 +27,7 @@ export const useCheckoutStore = defineStore('checkout', () => {
   })
   function restoreMarker() {
     markerTick.value += 1; latestCart.value = null; error.value = null
+    promoNeedsReview.value = false
     const inspected = session.user ? inspectPendingAttempt(session.user.user_id) : { pending: false, error: null }
     state.value = inspected.pending ? 'unknown' : 'idle'
     error.value = inspected.error
@@ -33,11 +37,11 @@ export const useCheckoutStore = defineStore('checkout', () => {
     window.addEventListener('customer-session-change', restoreMarker)
   }
   restoreMarker()
-  async function submit(displayedCart: Cart): Promise<Order | null> {
+  async function submit(displayedCart: Cart, promo?: AppliedPromo): Promise<Order | null> {
     const context = session.capture()
     if (!context) { error.value = 'Войдите, чтобы оформить заказ'; return null }
     if (state.value === 'checking' || state.value === 'submitting' || hasPendingAttempt(context.userId)) { state.value = hasPendingAttempt(context.userId) ? 'unknown' : state.value; error.value = 'Проверяем результат предыдущего оформления'; return null }
-    error.value = null; state.value = 'checking'
+    error.value = null; promoNeedsReview.value = false; state.value = 'checking'
     let attempt: CheckoutMarker | null = null
     let postStarted = false
     try {
@@ -54,11 +58,23 @@ export const useCheckoutStore = defineStore('checkout', () => {
         const place = await api.getPlace(fresh.place_id)
         if (!session.matches(context)) return null
         if (place.status !== 'OPEN') { state.value = 'refused'; error.value = 'Точка сейчас не принимает заказы. Корзина сохранена'; return null }
+        const body = promo ? { promo_code: promo.code } : {}
+        if (promo) {
+          const current = await api.previewPromoCode({ promo_code: promo.code })
+          if (!session.matches(context)) return null
+          if (current.subtotal_amount !== promo.subtotal_amount || current.discount_amount !== promo.discount_amount || current.total_amount !== promo.total_amount) {
+            promoNeedsReview.value = true
+            state.value = 'refused'
+            error.value = 'Сумма со скидкой изменилась. Примените промокод ещё раз'
+            void queryClient.invalidateQueries({ queryKey: cartKey(context.userId, context.generation) })
+            return null
+          }
+        }
         attempt = { environment, userId: context.userId, attemptId: crypto.randomUUID(), startedAt: new Date().toISOString(), placeId: fresh.place_id, fingerprint: cartFingerprint(fresh), state: 'submitting', orderId: null }
         saveMarker(attempt); markerTick.value += 1; state.value = 'submitting'
         postStarted = true
         try {
-          const order = await createOrderCaptured(context)
+          const order = await createOrderCaptured(context, body)
           // The lock still belongs to this account; the marker identity also protects A2.
           saveReceipt(attempt, order.order_id)
           closeMarker(attempt)
@@ -72,13 +88,21 @@ export const useCheckoutStore = defineStore('checkout', () => {
           if (cause instanceof ApiError && !cause.outcomeUnknown) closeMarker(attempt)
           else { try { updateMarker({ ...attempt, state: 'unknown' }) } catch { /* The durable submitting marker already preserves recovery. */ } }
           markerTick.value += 1
-          if (session.matches(context)) { state.value = cause instanceof ApiError && !cause.outcomeUnknown ? 'refused' : 'unknown'; error.value = errorMessage(cause) }
+          if (session.matches(context)) {
+            promoNeedsReview.value = cause instanceof ApiError && !cause.outcomeUnknown && cause.code === 'PROMO_CODE_NOT_APPLICABLE'
+            state.value = cause instanceof ApiError && !cause.outcomeUnknown ? 'refused' : 'unknown'
+            error.value = errorMessage(cause)
+          }
           return null
         }
       })
     } catch (cause) {
       if (attempt && !postStarted) closeMarker(attempt)
-      if (session.matches(context)) { state.value = postStarted ? 'unknown' : 'idle'; error.value = errorMessage(cause) }
+      if (session.matches(context)) {
+        promoNeedsReview.value = cause instanceof ApiError && cause.operation === 'previewPromoCode' && cause.kind === 'http'
+        state.value = postStarted ? 'unknown' : 'idle'
+        error.value = errorMessage(cause)
+      }
       return null
     } finally {
       if (session.matches(context) && state.value === 'checking') state.value = 'idle'
@@ -109,5 +133,5 @@ export const useCheckoutStore = defineStore('checkout', () => {
     } catch (cause) { if (session.matches(context)) error.value = errorMessage(cause); return [] }
     finally { checkingOrders.value = false }
   }
-  return { state, error, marker, pendingAttempt, latestCart, checkingOrders, submit, recover, restoreMarker }
+  return { state, error, marker, pendingAttempt, latestCart, checkingOrders, promoNeedsReview, submit, recover, restoreMarker }
 })

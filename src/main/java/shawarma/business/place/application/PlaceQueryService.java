@@ -12,14 +12,23 @@ import shawarma.common.error.ErrorCode;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class PlaceQueryService {
-	private final PlaceRepository places;
+    private final PlaceRepository places;
 
-	public List<PlaceView> list() {
-		return places.findAllByOrderByIdAsc().stream().map(PlaceView::from).toList();
-	}
+    public List<PlaceView> list() {
+        return places.findAllByOrderByIdAsc().stream().map(PlaceView::from).toList();
+    }
 
-	public PlaceView get(long id) {
-		return places.findById(id).map(PlaceView::from)
-				.orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка не найдена"));
-	}
+    public PlaceView get(long id) {
+        return places.findById(id).map(PlaceView::from).orElseThrow(PlaceQueryService::notFound);
+    }
+
+    public void requireExists(long id) {
+        if (!places.existsById(id)) {
+            throw notFound();
+        }
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Точка не найдена");
+    }
 }

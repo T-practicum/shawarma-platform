@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, RouterLink, RouterView } from 'vue-router'
-import { CookingPot, MapPin, LogOut, ArrowUpRight, Users } from '@lucide/vue'
+import {
+  CookingPot,
+  MapPin,
+  LogOut,
+  ArrowUpRight,
+  TicketPercent,
+  Users,
+  UtensilsCrossed,
+} from '@lucide/vue'
 import { useSessionStore, isDemoMode } from '../modules/auth/session'
 import { usePlace, useManagedPlace, useProfile, useClock, placeStatusLabels } from './query'
 import { errorMessage } from '../shared/api/errors'
@@ -21,7 +29,9 @@ const placeStale = computed(
     !statusQuery.value.dataUpdatedAt.value ||
     now.value - statusQuery.value.dataUpdatedAt.value > 30_000,
 )
-const showShell = computed(() => session.isAuthenticated && route.path !== '/login')
+const showShell = computed(
+  () => session.isAuthenticated && route.path !== '/login' && !route.meta.admin,
+)
 const employeeName = computed(() => session.profile?.full_name ?? session.employee?.full_name ?? '')
 const employeeRole = computed(() =>
   (session.profile?.role ?? session.employee?.role) === 'MANAGER' ? 'Менеджер' : 'Повар',
@@ -49,6 +59,18 @@ const initials = computed(() =>
         >
         <RouterLink to="/place" active-class="active"
           ><MapPin :size="21" /><span>Точка</span></RouterLink
+        >
+        <RouterLink
+          v-if="session.canManage"
+          to="/menu"
+          :class="{ active: route.path.startsWith('/menu') }"
+          ><UtensilsCrossed :size="21" /><span>Меню</span></RouterLink
+        >
+        <RouterLink
+          v-if="session.canManage"
+          to="/promos"
+          :class="{ active: route.path.startsWith('/promos') }"
+          ><TicketPercent :size="21" /><span>Промокоды</span></RouterLink
         >
         <RouterLink
           v-if="session.canManage"

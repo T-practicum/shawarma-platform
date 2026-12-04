@@ -3,7 +3,6 @@ package shawarma.customer.catalog.persistence;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -20,10 +19,7 @@ public class CartCatalogRepository {
                 SELECT place_id
                 FROM menu_items
                 WHERE id = :menuItemId
-                """)
-                .param("menuItemId", menuItemId)
-                .query(Long.class)
-                .optional();
+                """).param("menuItemId", menuItemId).query(Long.class).optional();
     }
 
     public List<DishRow> findDishes(long placeId, boolean lock) {
@@ -79,20 +75,8 @@ public class CartCatalogRepository {
                 .list();
     }
 
-    public record DishRow(
-            long id,
-            String name,
-            BigDecimal price,
-            boolean available,
-            boolean archived) {
-    }
+    public record DishRow(long id, String name, BigDecimal price, boolean available, boolean archived) {}
 
     public record ModifierRow(
-            long id,
-            long menuItemId,
-            String name,
-            BigDecimal price,
-            ModifierType type,
-            boolean available) {
-    }
+            long id, long menuItemId, String name, BigDecimal price, ModifierType type, boolean available) {}
 }

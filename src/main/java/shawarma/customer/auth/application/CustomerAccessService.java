@@ -17,9 +17,7 @@ public class CustomerAccessService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockCustomer(long userId) {
         if (!customers.lockById(userId)) {
-            throw new ApiException(
-                    ErrorCode.RESOURCE_NOT_FOUND,
-                    "Клиент не найден");
+            throw new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Клиент не найден");
         }
     }
 }

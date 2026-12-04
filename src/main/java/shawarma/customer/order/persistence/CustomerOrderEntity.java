@@ -1,6 +1,13 @@
 package shawarma.customer.order.persistence;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.Instant;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -8,9 +15,6 @@ import org.hibernate.annotations.Immutable;
 import shawarma.shared.order.CancellationReason;
 import shawarma.shared.order.OrderStatus;
 import shawarma.shared.order.OrderType;
-
-import java.math.BigDecimal;
-import java.time.Instant;
 
 @Entity(name = "CustomerOrder")
 @Table(name = "orders")
@@ -31,9 +35,11 @@ public class CustomerOrderEntity {
     @Column(name = "place_id", nullable = false)
     private Long placeId;
 
-    @Column(name = "total_amount", nullable = false,
-            precision = 10, scale = 2)
+    @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
     private BigDecimal totalAmount;
+
+    @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal discountAmount;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
@@ -64,5 +70,4 @@ public class CustomerOrderEntity {
 
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
-
 }

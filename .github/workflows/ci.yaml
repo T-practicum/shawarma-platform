@@ -89,8 +89,8 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - name: Run Java tests & Liquibase migrations
-        run: ./gradlew --no-daemon check
+      - name: Run Java tests, Liquibase migrations and static analysis
+        run: ./gradlew --no-daemon --continue check
 
       # =========== Этап 2: runtime-образ и отказоустойчивость ===========
       # Проверяем собранный Docker-образ приложения, схему БД, health и восстановление после сбоя БД.
@@ -98,7 +98,7 @@ jobs:
         run: python3 infra/ci/checks.py --runtime-only
 
       # ========= Финальный этап: диагностика =========
-      - name: Save test reports and runtime logs
+      - name: Save test and analysis reports and runtime logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -106,6 +106,8 @@ jobs:
           path: |
             build/test-results/test/
             build/reports/tests/test/
+            build/reports/pmd/
+            build/reports/spotbugs/
             build/ci/
           if-no-files-found: warn
           retention-days: 7

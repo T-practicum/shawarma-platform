@@ -1,22 +1,22 @@
 openapi: 3.0.3
 info:
   title: Shawarma Platform — Клиентский контур (Client API)
-  version: 1.1.0
+  version: 1.2.0
   description: |
-    Клиентский API: регистрация, каталог точек и меню, корзина, оформление и отслеживание заказов.
+    Клиентский API: регистрация, каталог точек и меню, избранное, корзина, оформление и отслеживание заказов.
     Ответственная команда — №1. Формат данных — `application/json; charset=utf-8`.
     Пути указаны относительно базового URL `http://localhost:8080/api/v1`.
     Ответы об ошибках содержат обязательный `code`; значения и соответствие HTTP-статусам
     определены в `_common.yaml`, схемы `ErrorCode` и `ErrorResponse`.
 
     ## MVP
-    Заказ создается в `ACCEPTED`, оплата — на кассе при получении (`CASH`).
+    Заказ создается в `ACCEPTED`. При ненулевой сумме клиент платит на кассе при получении (`CASH`).
     Оформление не подтверждает оплату и не создает запись в `payments`.
     `CREATED`, онлайн- и mock-оплата, учет платежей через API отложены.
 
     ## Доступ
     Регистрация, вход, каталог и меню публичны.
-    Корзина и заказы требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
+    Корзина, заказы, избранное и отзывы о точках требуют Bearer JWT клиента с ролью `ROLE_CUSTOMER`.
 
     ## Общая БД
     Каталог, меню и стоп-лист изменяет только Бизнес-контур (Команда №2);
@@ -26,13 +26,15 @@ info:
     Взаимодействие — только через БД, без межконтурных вызовов, HTTP-эндпоинтов,
     callback и событий (см. `../diagrams/c4_architecture.md` и `../diagrams/order_sequence.md`).
 servers:
-  - url: http://localhost:8080/api/v1
-    description: Локальная разработка
+  - url: /api/v1
+    description: Текущий сервер
 tags:
   - name: Auth
     description: Регистрация и вход клиента
   - name: Catalog
-    description: Каталог точек и меню
+    description: Каталог точек, меню и отзывы
+  - name: Favorite
+    description: Избранные точки клиента
   - name: Cart
     description: Корзина клиента
   - name: Order
@@ -119,6 +121,60 @@ paths:
   # ================================================================
   # КАТАЛОГ (чтение данных Бизнес-контура)
   # ================================================================
+  /media/{id}:
+    get:
+      tags: [Catalog]
+      summary: Получить опубликованное фото
+      operationId: getPublishedPhoto
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Изображение карточки.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=300
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Фото по указанному ETag доступно в кэше.
+        '400':
+          description: Некорректный идентификатор.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Фото отсутствует, снято или скрыто при архивации блюда.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '503':
+          description: Хранилище фото временно недоступно.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /business/places:
     get:
       tags: [Catalog]
@@ -184,6 +240,129 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /places/{placeId}/reviews:
+    get:
+      tags: [Catalog]
+      summary: Отзывы о точке
+      description: |
+        Возвращает авторизованному клиенту отзывы о заказах точки, включая оценки без комментария.
+        Принадлежность к точке определяется по `orders.place_id`.
+        В ответ входят оценка, комментарий и время сохранения отзыва.
+        Порядок — `reviews.created_at DESC, reviews.id DESC`.
+      operationId: listCustomerPlaceReviews
+      parameters:
+        - $ref: '#/components/parameters/PlaceId'
+        - name: limit
+          in: query
+          description: Максимальное количество отзывов на странице.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Значение `next_cursor` из предыдущей страницы. На первой странице параметр не передаётся.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница отзывов существующей точки. При отсутствии записей `items` пуст, на последней странице `next_cursor` равен `null`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerPlaceReviews'
+        '400':
+          description: Некорректный формат `placeId`, недопустимый лимит или некорректный курсор (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Токен не передан, недействителен или истёк (AUTHENTICATION_FAILED).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль клиента (ACCESS_DENIED).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Точка не найдена (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
+  # ================================================================
+  # ИЗБРАННОЕ (POST-MVP)
+  # ================================================================
+  /favorites:
+    get:
+      tags: [Favorite]
+      summary: Список избранных точек
+      description: |
+        Возвращает актуальные карточки точек из избранного текущего клиента.
+        Закрытые и временно недоступные точки сохраняются в списке. Последние
+        добавленные точки идут первыми; при одинаковом времени порядок
+        определяется по убыванию идентификатора записи избранного.
+      operationId: listFavorites
+      responses:
+        '200':
+          description: Список избранных точек или пустой массив.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Place'
+        '401':
+          $ref: '#/components/responses/FavoriteUnauthorized'
+        '403':
+          $ref: '#/components/responses/FavoriteForbidden'
+  /favorites/{placeId}:
+    parameters:
+      - $ref: '#/components/parameters/PlaceId'
+    put:
+      tags: [Favorite]
+      summary: Добавление точки в избранное
+      description: |
+        Сохраняет точку для текущего клиента при любом статусе точки.
+        Повторный запрос возвращает `204` и сохраняет исходную дату добавления.
+        Тело запроса не требуется.
+      operationId: addFavorite
+      responses:
+        '204':
+          description: Точка сохранена в избранном.
+        '400':
+          $ref: '#/components/responses/FavoriteInvalidPlaceId'
+        '401':
+          $ref: '#/components/responses/FavoriteUnauthorized'
+        '403':
+          $ref: '#/components/responses/FavoriteForbidden'
+        '404':
+          description: Точка или клиент не найдены (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Favorite]
+      summary: Удаление точки из избранного
+      description: Удаляет точку из списка текущего клиента и возвращает `204`, даже если записи уже нет.
+      operationId: removeFavorite
+      responses:
+        '204':
+          description: Точки нет в избранном.
+        '400':
+          $ref: '#/components/responses/FavoriteInvalidPlaceId'
+        '401':
+          $ref: '#/components/responses/FavoriteUnauthorized'
+        '403':
+          $ref: '#/components/responses/FavoriteForbidden'
 
   # ================================================================
   # КОРЗИНА
@@ -213,6 +392,8 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
     delete:
       tags: [Cart]
       summary: Очистка корзины
@@ -230,6 +411,69 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
+        '404':
+          description: Клиент не найден (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /cart/promo-code/preview:
+    post:
+      tags: [Cart]
+      summary: Предварительный расчёт скидки по промокоду
+      operationId: previewPromoCode
+      description: |
+        Проверяет промокод, точку и актуальный состав корзины на момент запроса.
+        Скидка может покрыть всю сумму корзины, тогда `total_amount` равен `0.00`.
+        Корзина не меняется, использование не резервируется. При оформлении
+        передайте код снова в `POST /orders`, чтобы сервер повторил проверки.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [promo_code]
+              properties:
+                promo_code:
+                  $ref: './_common.yaml#/components/schemas/PromoCode'
+      responses:
+        '200':
+          description: Актуальная сумма до скидки, скидка и итог к оплате.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subtotal_amount, discount_amount, total_amount]
+                properties:
+                  subtotal_amount:
+                    type: number
+                  discount_amount:
+                    type: number
+                  total_amount:
+                    type: number
+                    minimum: 0
+        '400':
+          description: Неверный формат кода или пустая корзина.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Клиент не аутентифицирован.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Неприменимый промокод, недоступный состав, закрытая точка или превышение лимита суммы заказа.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /cart/items:
     post:
       tags: [Cart]
@@ -275,7 +519,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Cart'
         '400':
-          description: Некорректные данные, повтор `modifier_id` или модификатор другого блюда.
+          description: Некорректные данные или повтор `modifier_id` (VALIDATION_ERROR).
           content:
             application/json:
               schema:
@@ -286,16 +530,21 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
         '404':
-          description: Блюдо или модификатор не найден. Корзина не изменена.
+          description: Клиент не найден (RESOURCE_NOT_FOUND).
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '409':
           description: |
-            Корзина другой точки, архивное или недоступное блюдо, недоступный модификатор
-            либо количество после объединения больше `2147483647`. Корзина не изменена.
+            Корзина другой точки (`CART_PLACE_CONFLICT`), блюдо отсутствует, архивное или
+            недоступное, либо модификатор отсутствует, недоступен или относится к другому
+            блюду (`ITEM_UNAVAILABLE`). Также возвращается при количестве после объединения
+            свыше `2147483647` (`CART_QUANTITY_LIMIT_EXCEEDED`) или сумме корзины свыше
+            `99999999.99` (`ORDER_AMOUNT_LIMIT_EXCEEDED`). Корзина не изменена.
           content:
             application/json:
               schema:
@@ -335,8 +584,16 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
         '404':
-          description: Позиция не найдена.
+          description: Клиент, корзина или позиция не найдены (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Сумма корзины после изменения количества превышает `99999999.99` (ORDER_AMOUNT_LIMIT_EXCEEDED). Корзина не изменена.
           content:
             application/json:
               schema:
@@ -357,14 +614,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cart'
+        '400':
+          description: Некорректный идентификатор позиции корзины (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
         '401':
           description: Клиент не аутентифицирован.
           content:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CartForbidden'
         '404':
-          description: Позиция не найдена.
+          description: Клиент, корзина или позиция не найдены (RESOURCE_NOT_FOUND).
           content:
             application/json:
               schema:
@@ -379,11 +644,16 @@ paths:
       summary: Оформление заказа из корзины
       description: |
         Создает заказ в `ACCEPTED` и неизменяемые снимки позиций `order_items`.
-        Оплата — на кассе при получении (`CASH`); оформление не подтверждает оплату
-        и не создает запись в `payments`. Этап `CREATED` и платежи через API отложены.
+        При ненулевой сумме клиент платит на кассе при получении (`CASH`).
+        Оформление не подтверждает оплату и не создает запись в `payments`.
+        Этап `CREATED` и платежи через API отложены.
 
         `user_id` и `customer_name` берет из профиля клиента, `place_id` и состав —
         из корзины. Сервер рассчитывает `total_amount` по ценам на момент оформления.
+        При наличии `promo_code` сервер проверяет его заново и сохраняет итог со скидкой.
+        Фиксированная скидка ограничена суммой заказа. Если скидка покрывает всю сумму,
+        `total_amount` равен `0.00`, заказ выдаётся без оплаты.
+        Успешное создание заказа расходует одно использование. Отмена его не возвращает.
 
         Перед созданием повторно читает БД и проверяет:
         1. Корзина не пуста. Точка в `OPEN`; прием заказов уже начался,
@@ -391,11 +661,11 @@ paths:
         2. Блюда существуют, принадлежат точке корзины, доступны и неархивны.
         3. Модификаторы существуют, принадлежат выбранным блюдам и доступны.
            Названия и цены в JSONB корзины не заменяют проверку существования.
-        4. `subtotal` каждой позиции и `total_amount` по текущим ценам не превышают
+        4. `subtotal` каждой позиции и `subtotal_amount` заказа до скидки не превышают
            `99999999.99` (`NUMERIC(10,2)`). Расчет — в точной десятичной арифметике
            до записи в БД, без округления или обрезания превышений до лимита.
 
-        Проверки, фиксация цен и состава, создание `orders`/`order_items`
+        Проверки, списание использования промокода, фиксация цен и состава, создание `orders`/`order_items`
         и удаление корзины с позициями выполняются в одной транзакции.
         Изменения доступности до оформления учитываются без гонки между проверкой и записью.
         Пустая корзина — `400`; неподходящий статус точки или время, недоступный состав
@@ -416,7 +686,7 @@ paths:
               $ref: '#/components/schemas/CreateOrderRequest'
       responses:
         '201':
-          description: Заказ создан в `ACCEPTED`, корзина очищена; оплата на кассе при получении.
+          description: Заказ создан в `ACCEPTED`, корзина очищена. Итоговая сумма указана в `total_amount`.
           content:
             application/json:
               schema:
@@ -444,8 +714,9 @@ paths:
             Точка не принимает заказы по статусу или расписанию; блюдо отсутствует,
             архивировано, в стоп-листе или относится к другой точке; модификатор удален,
             недоступен или не принадлежит блюду.
-            При `subtotal` позиции или `total_amount` больше `99999999.99`
+            При `subtotal` позиции или сумме до скидки больше `99999999.99`
             поле `message` содержит превышенную сумму и лимит.
+            Неприменимый промокод возвращает `PROMO_CODE_NOT_APPLICABLE`.
             Заказ не создан, корзина сохранена.
           content:
             application/json:
@@ -522,12 +793,58 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /orders/completed:
+    get:
+      tags: [Order]
+      summary: Завершённые заказы текущего клиента
+      description: |
+        Возвращает свои заказы в статусе COMPLETED, с отзывами и без них.
+        Порядок — `created_at DESC, id DESC`. Если заказов нет, `items` пуст.
+      operationId: getCompletedOrders
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Значение `next_cursor` из предыдущей страницы. Для первой страницы параметр не нужен.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница заказов. На последней странице `next_cursor` равен null.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompletedOrders'
+        '400':
+          description: Некорректный лимит или курсор (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль клиента.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
   /orders/{orderId}:
     get:
       tags: [Order]
       summary: Заказ и его статус
       description: |
-        Читает состояние заказа и снимок состава из общей БД. Статусы и временные метки
+        Читает состояние, снимок состава и сохранённый отзыв своего заказа из общей БД. Статусы и временные метки
         изменяет только К2, без обратного вызова в К1.
         При `READY` клиент показывает «Заберите заказ»; при `CANCELLED` получает
         причину и время отмены. Автоматического возврата нет: оплата — на кассе,
@@ -554,7 +871,66 @@ paths:
             application/json:
               schema:
                 $ref: './_common.yaml#/components/schemas/ErrorResponse'
-
+  /orders/{orderId}/review:
+    post:
+      tags: [Order]
+      summary: Оценить завершённый заказ
+      description: |
+        Только владелец заказа может сохранить один неизменяемый отзыв для статуса COMPLETED.
+        Повтор с той же оценкой и комментарием возвращает уже сохранённый отзыв.
+        Отсутствующий, пустой или пробельный комментарий считается null.
+      operationId: submitOrderReview
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderReviewRequest'
+      responses:
+        '201':
+          description: Отзыв сохранён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderReview'
+        '200':
+          description: Такой отзыв уже сохранён для заказа. Возвращается исходная дата сохранения.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderReview'
+        '400':
+          description: Некорректный идентификатор, оценка или комментарий (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Нет действительного JWT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль клиента.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Заказ отсутствует или принадлежит другому клиенту (RESOURCE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Заказ в другом статусе (ORDER_NOT_REVIEWABLE) или отзыв отличается (ORDER_ALREADY_REVIEWED).
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
 
 components:
   securitySchemes:
@@ -567,6 +943,31 @@ components:
         Поле `role` содержит ровно `ROLE_CUSTOMER`, включая префикс.
         Вариант `CUSTOMER` не принимается (401 AUTHENTICATION_FAILED).
         При проверке доступа используется та же Spring authority `ROLE_CUSTOMER` без изменения строки.
+  responses:
+    CartForbidden:
+      description: Требуется роль клиента (ACCESS_DENIED).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    FavoriteUnauthorized:
+      description: Клиент не аутентифицирован (AUTHENTICATION_FAILED).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    FavoriteForbidden:
+      description: Недостаточно прав (ACCESS_DENIED).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    FavoriteInvalidPlaceId:
+      description: Некорректный идентификатор точки питания (VALIDATION_ERROR).
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
   parameters:
     PlaceId:
       name: placeId
@@ -705,8 +1106,10 @@ components:
     # ---------- Каталог ----------
     Place:
       type: object
-      required: [id, name, address, status, opening_time, closing_time]
+      required: [id, name, address, status, opening_time, closing_time, photo]
       properties:
+        photo:
+          $ref: './_common.yaml#/components/schemas/Photo'
         id:
           type: integer
           format: int64
@@ -735,8 +1138,10 @@ components:
     PublicMenuItem:
       type: object
       description: Блюдо в публичном меню.
-      required: [id, name, base_price, category, is_available]
+      required: [id, name, base_price, category, is_available, photo]
       properties:
+        photo:
+          $ref: './_common.yaml#/components/schemas/Photo'
         id:
           type: integer
           format: int64
@@ -1023,15 +1428,99 @@ components:
       properties:
         order_type:
           $ref: './_common.yaml#/components/schemas/OrderType'
+        promo_code:
+          $ref: './_common.yaml#/components/schemas/PromoCode'
       # TODO(спецификация): в MVP поддерживается строго PICKUP; текущий контракт
       # допускает omit и подставляет PICKUP по умолчанию.
+    OrderReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Целое JSON-число от 1 до 5. Строки и числа с дробной частью отклоняются.
+        comment:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: Необязательный текст до 500 кодовых точек Unicode. Пробельный текст сохраняется как null.
+    OrderReview:
+      type: object
+      required: [rating, comment, created_at]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+          maxLength: 500
+        created_at:
+          type: string
+          format: date-time
+    CustomerPlaceReviews:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderReview'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы, если остались отзывы.
+    NullableOrderReview:
+      description: Отзыв клиента или null, если отзыва нет.
+      oneOf:
+        - $ref: '#/components/schemas/OrderReview'
+        - type: object
+          nullable: true
+          enum: [null]
+    CompletedOrders:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CompletedOrder'
+        next_cursor:
+          type: string
+          nullable: true
+    CompletedOrder:
+      type: object
+      required: [order_id, place_id, total_amount, created_at, completed_at, review]
+      properties:
+        order_id:
+          type: integer
+          format: int64
+        place_id:
+          type: integer
+          format: int64
+        total_amount:
+          type: number
+          format: double
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        review:
+          $ref: '#/components/schemas/NullableOrderReview'
     Order:
       type: object
       description: |
         Заказ из общей БД. При `CANCELLED` причина и время отмены обязательны
         и не равны `null`; в остальных статусах `null` допустим.
         К2 сохраняет их вместе со статусом, К1 только читает.
-      required: [order_id, place_id, status, order_type, customer_name, total_amount, created_at, items]
+      required: [order_id, place_id, status, order_type, customer_name, subtotal_amount, discount_amount, total_amount, created_at, items, review]
       properties:
         order_id:
           type: integer
@@ -1052,10 +1541,16 @@ components:
           type: number
           format: double
           minimum: 0
-          exclusiveMinimum: true
           maximum: 99999999.99
           multipleOf: 0.01
+          description: Итог с учётом скидки. Ноль означает выдачу без оплаты.
           example: 300.00
+        subtotal_amount:
+          type: number
+          description: Сохранённая сумма заказа до скидки.
+        discount_amount:
+          type: number
+          description: Сохранённая скидка по промокоду. Для заказов без промокода равна 0.
         cancellation_reason:
           description: Причина отмены; при `CANCELLED` обязательна, `null` запрещен.
           oneOf:
@@ -1092,6 +1587,8 @@ components:
           nullable: true
           description: Время отмены; при `CANCELLED` обязательно, `null` запрещен.
           example: null
+        review:
+          $ref: '#/components/schemas/NullableOrderReview'
         items:
           type: array
           minItems: 1

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { api, ApiError } from '../../src/shared/api/client'
-import { cartSchema, orderSchema, type Cart, type Order } from '../../src/shared/api/schemas'
-import { queryClient } from '../../src/shared/api/cache'
+import { cartSchema, orderSchema, reviewCommentSchema, type Cart, type Order } from '../../src/shared/api/schemas'
+import { cartKey, queryClient } from '../../src/shared/api/cache'
 import { decodeCustomerToken, useSessionStore } from '../../src/modules/auth/session'
 import { useCheckoutStore } from '../../src/modules/checkout/store'
 import { cartFingerprint, closeMarker, markerKey, readMarker, readReceipt, saveMarker, type CheckoutMarker } from '../../src/modules/checkout/marker'
@@ -11,10 +11,11 @@ import { environment } from '../../src/shared/lib/storage'
 import { selectionTotal, toCents } from '../../src/shared/lib/money'
 import { safeReturnPath } from '../../src/shared/lib/navigation'
 import type { components } from '../../src/shared/api/generated/client'
+import { FixtureBackend } from '../../src/mocks/model'
 
 const body = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const cart: Cart = { cart_id: 1, place_id: 1, items: [{ item_id: 1, menu_item_id: 1, dish_name: 'Классическая', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 270 }], total_amount: 270, updated_at: '2026-11-18T12:00:00Z' }
-const order: Order = { order_id: 105, place_id: 1, status: 'COOKING', order_type: 'PICKUP', customer_name: 'Иван', total_amount: 270, created_at: '2026-11-18T12:00:00Z', items: [{ dish_name: 'Классическая', quantity: 1, base_price: 270, subtotal: 270, modifiers_snapshot: [] }] }
+const order: Order = { order_id: 105, place_id: 1, status: 'COOKING', order_type: 'PICKUP', customer_name: 'Иван', subtotal_amount: 270, discount_amount: 0, total_amount: 270, created_at: '2026-11-18T12:00:00Z', items: [{ dish_name: 'Классическая', quantity: 1, base_price: 270, subtotal: 270, modifiers_snapshot: [] }] }
 const place = { id: 1, name: 'На кампусе', address: 'Улица, 1', status: 'OPEN', opening_time: '09:00', closing_time: '23:00' }
 function token(id = 7, role = 'ROLE_CUSTOMER', expires = Math.floor(Date.now() / 1000) + 3600) {
   return `header.${Buffer.from(JSON.stringify({ user_id: id, name: 'Иван', role, exp: expires })).toString('base64url')}.signature`
@@ -49,6 +50,14 @@ describe('money and JSON boundaries', () => {
     expect(orderSchema.parse(order).status).toBe('COOKING')
     expect(orderSchema.safeParse({ ...order, status: 'CANCELLED' }).success).toBe(false)
     expect(orderSchema.safeParse({ ...order, items: [{ ...order.items[0]!, base_price: 250 }] }).success).toBe(false)
+  })
+  it('preserves legacy totals and requires discount amounts to match the order snapshot', () => {
+    const legacy = { ...order, subtotal_amount: undefined, discount_amount: undefined }
+    expect(orderSchema.parse(legacy)).toMatchObject({ subtotal_amount: 270, discount_amount: 0, total_amount: 270 })
+    expect(orderSchema.safeParse({ ...order, discount_amount: undefined }).success).toBe(false)
+    expect(orderSchema.safeParse({ ...order, subtotal_amount: 300, discount_amount: 30 }).success).toBe(false)
+    expect(orderSchema.safeParse({ ...order, discount_amount: 30 }).success).toBe(false)
+    expect(orderSchema.parse({ ...order, discount_amount: 270, total_amount: 0 }).total_amount).toBe(0)
   })
   it('keeps an empty CreateOrderRequest optional after type generation', () => {
     const request: components['schemas']['CreateOrderRequest'] = {}
@@ -101,6 +110,67 @@ describe('customer session', () => {
     login(8); release()
     await expect(pending).rejects.toMatchObject({ kind: 'session-changed' })
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('order reviews contract', () => {
+  it('counts Unicode code points and rejects text PostgreSQL cannot store', () => {
+    expect(reviewCommentSchema.safeParse('🍋'.repeat(500)).success).toBe(true)
+    expect(reviewCommentSchema.safeParse('🍋'.repeat(501)).success).toBe(false)
+    expect(reviewCommentSchema.safeParse('\ud800').success).toBe(false)
+    expect(reviewCommentSchema.safeParse('\0').success).toBe(false)
+    expect(orderSchema.parse(order).review).toBeUndefined()
+    expect(orderSchema.parse({ ...order, review: null }).review).toBeNull()
+  })
+
+  it('uses private cursor pagination and allows only the owner to review a completed order once', async () => {
+    const backend = new FixtureBackend()
+    backend.state.orders[7] = [
+      { ...order, order_id: 107 },
+      { ...order, order_id: 105, status: 'COMPLETED' },
+      { ...order, order_id: 106, status: 'COMPLETED' },
+    ]
+    login()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(input => backend.handle(input as Request))
+    const first = await api.getCompletedOrders({ limit: 1 })
+    expect(first.items.map(item => item.order_id)).toEqual([106])
+    expect(first.next_cursor).toBeTruthy()
+    const second = await api.getCompletedOrders({ limit: 1, cursor: first.next_cursor! })
+    expect(second.items.map(item => item.order_id)).toEqual([105])
+    expect(second.next_cursor).toBeNull()
+    await expect(api.submitOrderReview(107, { rating: 4 })).rejects.toMatchObject({ code: 'ORDER_NOT_REVIEWABLE', outcomeUnknown: false })
+
+    const saved = await api.submitOrderReview(105, { rating: 4, comment: ' \t\n' })
+    expect(saved).toMatchObject({ rating: 4, comment: null })
+    await expect(api.submitOrderReview(105, { rating: 4 })).resolves.toEqual(saved)
+    await expect(api.submitOrderReview(105, { rating: 5 })).rejects.toMatchObject({ code: 'ORDER_ALREADY_REVIEWED', outcomeUnknown: false })
+    await expect(api.getOrder(105)).resolves.toMatchObject({ review: saved })
+
+    login(8)
+    await expect(api.getCompletedOrders()).resolves.toEqual({ items: [], next_cursor: null })
+    await expect(api.submitOrderReview(105, { rating: 4 })).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', outcomeUnknown: false })
+  })
+})
+
+describe('batch cart additions', () => {
+  it('skips a confirmed unavailable item and stops on an unknown outcome', async () => {
+    login()
+    const requested: number[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const { menu_item_id } = await (input as Request).json() as { menu_item_id: number }
+      requested.push(menu_item_id)
+      if (menu_item_id === 1) return body(cart, 201)
+      if (menu_item_id === 2) return body({ code: 'ITEM_UNAVAILABLE', status: 409 }, 409)
+      throw new TypeError('Connection lost')
+    })
+    const commands = useCartCommands()
+    const items = [1, 2, 3, 4].map(menu_item_id => ({ menu_item_id, quantity: 1 }))
+
+    expect(await commands.addItems(items)).toMatchObject({ added: 1, skipped: 1, failure: { outcomeUnknown: true } })
+    expect(commands.unknown).toBe(true)
+    expect(queryClient.getQueryData(cartKey(7, useSessionStore().generation))).toEqual(cart)
+    expect(await commands.addItems(items)).toMatchObject({ added: 0, failure: { kind: 'local' } })
+    expect(requested).toEqual([1, 2, 3])
   })
 })
 

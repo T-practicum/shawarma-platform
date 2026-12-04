@@ -23,34 +23,37 @@ import shawarma.shared.order.OrderStatus;
 @RequiredArgsConstructor
 public class KitchenOrderController {
 
-	private final KitchenOrderStatusService orders;
-	private final KitchenOrderQueryService queue;
+    private final KitchenOrderStatusService orders;
+    private final KitchenOrderQueryService queue;
 
-	@GetMapping
-	public List<KitchenOrderResponse> getQueue(@RequestParam("place_id") long placeId,
-			@RequestParam(value = "status", required = false) String status) {
-		return queue.getQueue(placeId, parseStatus(status)).stream().map(KitchenOrderResponse::from).toList();
-	}
+    @GetMapping
+    public List<KitchenOrderResponse> getQueue(
+            @RequestParam("place_id") long placeId, @RequestParam(value = "status", required = false) String status) {
+        return queue.getQueue(placeId, parseStatus(status)).stream()
+                .map(KitchenOrderResponse::from)
+                .toList();
+    }
 
-	@GetMapping("/{orderId}")
-	public KitchenOrderResponse getOrder(@PathVariable long orderId) {
-		return KitchenOrderResponse.from(queue.getOrder(orderId));
-	}
+    @GetMapping("/{orderId}")
+    public KitchenOrderResponse getOrder(@PathVariable long orderId) {
+        return KitchenOrderResponse.from(queue.getOrder(orderId));
+    }
 
-	@PatchMapping("/{orderId}/status")
-	public KitchenOrderResponse updateStatus(@PathVariable long orderId, @Valid @RequestBody OrderStatusUpdateRequest request) {
-		return KitchenOrderResponse.from(orders.updateStatus(orderId, request.getStatus(),
-				request.getCancellationReason(), request.getCancellationComment()));
-	}
+    @PatchMapping("/{orderId}/status")
+    public KitchenOrderResponse updateStatus(
+            @PathVariable long orderId, @Valid @RequestBody OrderStatusUpdateRequest request) {
+        return KitchenOrderResponse.from(orders.updateStatus(
+                orderId, request.getStatus(), request.getCancellationReason(), request.getCancellationComment()));
+    }
 
-	private static OrderStatus parseStatus(String status) {
-		if (status == null) {
-			return null;
-		}
-		try {
-			return OrderStatus.valueOf(status);
-		} catch (IllegalArgumentException exception) {
-			throw new ApiException(ErrorCode.VALIDATION_ERROR, "Неизвестный статус очереди");
-		}
-	}
+    private static OrderStatus parseStatus(String status) {
+        if (status == null) {
+            return null;
+        }
+        try {
+            return OrderStatus.valueOf(status);
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Неизвестный статус очереди", exception);
+        }
+    }
 }

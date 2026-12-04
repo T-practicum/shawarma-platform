@@ -30,6 +30,32 @@ services:
       timeout: 3s
       retries: 12
       start_period: 10s
+
+  photo-storage:
+    image: chrislusf/seaweedfs:4.56
+    profiles: ["${MEDIA_S3_COMPOSE_PROFILE:-media}"]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/seaweedfs/start-photos.sh"]
+    environment:
+      MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-shawarma-photos}
+      MEDIA_S3_ACCESS_KEY: ${MEDIA_S3_ACCESS_KEY:-}
+      MEDIA_S3_SECRET_KEY: ${MEDIA_S3_SECRET_KEY:-}
+    ports:
+      # Нужен Spring на хосте при make backend и make dev.
+      - "127.0.0.1:${MEDIA_S3_PORT:-8333}:8333"
+    networks: [photo_storage]
+    volumes:
+      - photo_storage_data:/data
+      - ./infra/storage/start-photos.sh:/etc/seaweedfs/start-photos.sh:ro
+    tmpfs:
+      - /run/photo-storage:mode=0700
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
   app:
     build: .
     # Docker перезапустит завершившийся процесс, но сохранит ручную остановку.
@@ -41,12 +67,20 @@ services:
       SERVER_FORWARD_HEADERS_STRATEGY: framework
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-shawarma}
       DB_USER: ${DB_USER:-shawarma}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-}
+      MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-shawarma-photos}
+      MEDIA_S3_REGION: ${MEDIA_S3_REGION:-us-east-1}
+      MEDIA_S3_ACCESS_KEY: ${MEDIA_S3_ACCESS_KEY:-}
+      MEDIA_S3_SECRET_KEY: ${MEDIA_S3_SECRET_KEY:-}
+      MEDIA_CLEANUP_ENABLED: ${MEDIA_CLEANUP_ENABLED:-true}
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
+    networks: [default, photo_storage]
     # При запуске ждём готовности PostgreSQL, а не только старта её процесса.
     depends_on:
       db:
@@ -211,8 +245,12 @@ services:
 
 volumes:
   postgres_data:
+  photo_storage_data:
   caddy_data:
   caddy_config:
   prometheus_data:
   alertmanager_data:
   grafana_data:
+
+networks:
+  photo_storage:

@@ -1,13 +1,13 @@
 package shawarma.customer.order.application;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import shawarma.customer.order.domain.OrderReview;
 import shawarma.shared.order.CancellationReason;
 import shawarma.shared.order.OrderItemSnapshot;
 import shawarma.shared.order.OrderStatus;
 import shawarma.shared.order.OrderType;
-
-import java.math.BigDecimal;
-import java.time.Instant;
-import java.util.List;
 
 public record CustomerOrderView(
         Long orderId,
@@ -16,6 +16,7 @@ public record CustomerOrderView(
         OrderType orderType,
         String customerName,
         BigDecimal totalAmount,
+        BigDecimal discountAmount,
         CancellationReason cancellationReason,
         String cancellationComment,
         Instant createdAt,
@@ -23,10 +24,9 @@ public record CustomerOrderView(
         Instant readyAt,
         Instant completedAt,
         Instant cancelledAt,
-        List<OrderItemSnapshot> items
-) {
+        OrderReview review,
+        List<OrderItemSnapshot> items) {
     public CustomerOrderView {
         items = List.copyOf(items);
     }
 }
-

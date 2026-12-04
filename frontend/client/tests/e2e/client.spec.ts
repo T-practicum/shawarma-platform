@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { FixtureBackend, demoPhone, demoPassword } from '../../src/mocks/model'
+import type { Order } from '../../src/shared/api/schemas'
 
 async function installBackend(page: Page, backend: FixtureBackend) {
   await page.route('**/api/v1/**', async route => {
@@ -13,6 +14,13 @@ async function login(page: Page) {
   await page.getByLabel('Пароль', { exact: true }).fill(demoPassword)
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
 }
+function completedOrder(orderId: number): Order {
+  return {
+    order_id: orderId, place_id: 1, status: 'COMPLETED', order_type: 'PICKUP', customer_name: 'Иван',
+    subtotal_amount: 270, discount_amount: 0, total_amount: 270, created_at: '2026-11-18T12:00:00Z', completed_at: '2026-11-18T12:20:00Z', review: null,
+    items: [{ dish_name: 'Шаурма классическая', quantity: 1, base_price: 270, subtotal: 270 }],
+  }
+}
 async function addClassic(page: Page) {
   await page.goto('/places/1/items/12')
   await page.getByRole('button', { name: /Добавить ·/ }).click()
@@ -24,6 +32,110 @@ async function addClassic(page: Page) {
   await page.goto('/cart')
   await expect(page.getByRole('button', { name: /Заказать ·/ })).toBeEnabled()
 }
+
+test('catalog loads published photos and falls back when a dish photo is unavailable', async ({ page }) => {
+  const backend = new FixtureBackend()
+  const published = '/api/v1/media/58c656af-778f-4c21-940b-fc5645f18e98'
+  const missing = '/api/v1/media/9a6f93a0-2ec9-4d95-96ff-0997407629f9'
+  backend.places[0]!.photo = { url: published, width: 152, height: 132 }
+  const dishes = backend.menus.get(1)!
+  dishes[0]!.photo = { url: published, width: 152, height: 132 }
+  dishes[1]!.photo = { url: missing, width: 152, height: 132 }
+  await installBackend(page, backend)
+  await page.route(`**${published}`, route => route.fulfill({ path: 'public/images/menu/shawarma.svg' }))
+  await page.route(`**${missing}`, route => route.fulfill({ status: 404 }))
+
+  await page.goto('/')
+  const placeImage = page.locator('.place-card img')
+  await expect(placeImage).toHaveAttribute('src', new RegExp(`${published}$`))
+  await expect.poll(() => placeImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await page.goto('/places/1')
+  await expect(page.locator('.place-intro img')).toHaveAttribute('src', new RegExp(`${published}$`))
+  const menuImages = page.locator('.menu-card__art img')
+  await expect(menuImages.first()).toHaveAttribute('src', new RegExp(`${published}$`))
+  await menuImages.nth(1).scrollIntoViewIfNeeded()
+  await expect(menuImages.nth(1)).toHaveAttribute('src', '/images/menu/shawarma.svg')
+  await page.goto('/places/1/items/12')
+  const dishImage = page.locator('.item-overview__art img')
+  await expect(dishImage).toHaveAttribute('alt', '')
+  await expect.poll(() => dishImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+})
+
+test('promo validation leaves the cart intact and a full discount reaches checkout', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.promoDiscounts.set('FREE100', 100)
+  await installBackend(page, backend)
+  await addClassic(page)
+  await page.setViewportSize({ width: 320, height: 800 })
+  const input = page.getByLabel('Промокод', { exact: true })
+  const apply = page.getByRole('button', { name: 'Применить', exact: true })
+  const orderButton = page.getByRole('button', { name: /Заказать ·/ })
+  await input.fill('Неверно')
+  await apply.click()
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
+  await input.fill('unknown')
+  await apply.click()
+  await expect(page.getByText('Промокод не подходит к этому заказу или больше не действует')).toBeVisible()
+  await expect(orderButton).toBeDisabled()
+
+  await input.fill('  free100  ')
+  await input.press('Enter')
+  await expect(input).toHaveValue('FREE100')
+  await expect(orderButton).toHaveText(/0\s*₽/)
+  await page.getByRole('button', { name: /Увеличить количество/ }).click()
+  await expect(page.getByText('Корзина обновилась. Примените промокод ещё раз')).toBeVisible()
+  await expect(orderButton).toBeDisabled()
+  await apply.click()
+  await expect(orderButton).toBeEnabled()
+  await expect(page.getByText('К оплате 0 ₽. Заказ выдадут без оплаты')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(backend.state.carts[7]?.items[0]?.quantity).toBe(2)
+  expect(backend.createCount).toBe(0)
+
+  await orderButton.click()
+  await expect(page).toHaveURL('/orders/105')
+  await expect(page.getByText('Самовывоз. Без оплаты.')).toBeVisible()
+  await expect(page.getByText('Скидка по промокоду')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Самовывоз. Без оплаты.')).toBeVisible()
+  expect(backend.state.orders[7]?.[0]).toMatchObject({ subtotal_amount: 540, discount_amount: 540, total_amount: 0 })
+  expect(backend.createCount).toBe(1)
+})
+
+test('changed promo price and final promo refusal require the customer to confirm again', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await addClassic(page)
+  const input = page.getByLabel('Промокод', { exact: true })
+  const apply = page.getByRole('button', { name: 'Применить', exact: true })
+  const orderButton = page.getByRole('button', { name: /Заказать ·/ })
+  await input.fill('SHAWARMA10')
+  await apply.click()
+  await expect(orderButton).toHaveText(/243\s*₽/)
+  backend.promoDiscounts.set('SHAWARMA10', 20)
+  await orderButton.click()
+  await expect(page.getByText('Сумма со скидкой изменилась. Примените промокод ещё раз')).toBeVisible()
+  await expect(orderButton).toBeDisabled()
+  expect(backend.createCount).toBe(0)
+  await apply.click()
+  await expect(orderButton).toHaveText(/216\s*₽/)
+
+  await page.route('**/api/v1/orders', async route => {
+    expect(route.request().postDataJSON()).toEqual({ promo_code: 'SHAWARMA10' })
+    backend.promoDiscounts.delete('SHAWARMA10')
+    await route.fallback()
+  }, { times: 1 })
+  await orderButton.click()
+  await expect(page.getByText('Промокод не подходит к этому заказу или больше не действует')).toBeVisible()
+  await expect(page.getByText('Проверяем, оформился ли заказ')).toHaveCount(0)
+  await expect(orderButton).toBeDisabled()
+  expect(backend.state.carts[7]?.items).toHaveLength(1)
+  await page.getByRole('button', { name: 'Убрать промокод' }).click()
+  await expect(orderButton).toHaveText(/270\s*₽/)
+  await orderButton.click()
+  await expect(page).toHaveURL('/orders/105')
+  expect(backend.state.orders[7]?.[0]?.total_amount).toBe(270)
+})
 
 test('guest selection survives login; explicit add creates one order; kitchen status is readable', async ({ page }) => {
   const backend = new FixtureBackend(); await installBackend(page, backend)
@@ -61,6 +173,253 @@ test('guest selection survives login; explicit add creates one order; kitchen st
   await page.goto('/orders')
   await expect(page.getByRole('heading', { name: 'Заказ №105', exact: true })).toHaveCount(1)
   expect(backend.createCount).toBe(1)
+})
+
+test('completed order history loads more and saves a review from the order detail', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = Array.from({ length: 21 }, (_, index) => completedOrder(125 - index))
+  await installBackend(page, backend)
+  await page.goto('/orders')
+  await login(page)
+  await expect(page).toHaveURL('/orders')
+  await page.setViewportSize({ width: 320, height: 800 })
+  const reviewLink = page.getByRole('link', { name: 'Оставить отзыв о заказе №105', exact: true })
+  await expect(reviewLink).toHaveCount(0)
+  await page.getByRole('button', { name: 'Показать ещё', exact: true }).click()
+  await expect(reviewLink).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await reviewLink.click()
+  await expect(page).toHaveURL('/orders/105#review')
+  await expect(page.getByRole('heading', { name: 'Как вам заказ?' })).toBeFocused()
+  await page.getByRole('button', { name: 'Отправить отзыв' }).click()
+  await expect(page.getByRole('radio', { name: '1 из 5' })).toBeFocused()
+  await page.getByRole('radio', { name: '5 из 5' }).press('Space')
+  const comment = page.getByRole('textbox', { name: /Комментарий/ })
+  await comment.fill('🍋'.repeat(501))
+  await expect(comment).toHaveAttribute('aria-invalid', 'true')
+  await comment.fill('Заказ выдали быстро. Спасибо!')
+  await page.getByRole('button', { name: 'Отправить отзыв' }).click()
+  const saved = page.getByRole('region', { name: 'Ваш отзыв' })
+  await expect(saved.getByText('5 из 5')).toBeVisible()
+  await expect(saved.getByText('Заказ выдали быстро. Спасибо!')).toBeVisible()
+  await page.reload()
+  await expect(saved.getByText('Заказ выдали быстро. Спасибо!')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Все заказы' }).click()
+  await page.getByRole('button', { name: 'Показать ещё', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Посмотреть отзыв о заказе №105, оценка 5 из 5' })).toBeVisible()
+})
+
+test('an older completed order can be added to the cart from history and repeated from its details', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = [completedOrder(105), completedOrder(103)]
+  await installBackend(page, backend)
+  let detailReads = 0
+  let detailsUnavailable = true
+  await page.route('**/api/v1/orders/103', route => {
+    detailReads++
+    if (detailsUnavailable) return route.fulfill({ status: 503, json: { code: 'INTERNAL_ERROR', status: 503 } })
+    return route.fallback()
+  })
+
+  await page.goto('/orders')
+  await login(page)
+  await page.setViewportSize({ width: 320, height: 800 })
+  const addFromHistory = page.getByRole('button', { name: 'Добавить в корзину заказ №103', exact: true })
+  await expect(addFromHistory).toBeEnabled()
+  expect(detailReads).toBe(0)
+  await addFromHistory.click()
+  await expect(page.getByText(/Не удалось загрузить состав заказа/)).toBeVisible()
+  expect(backend.state.carts[7]).toBeUndefined()
+
+  detailsUnavailable = false
+  await addFromHistory.click()
+  await expect(page.getByText('Добавлено позиций: 1.', { exact: true })).toBeVisible()
+  expect(detailReads).toBe(2)
+  expect(backend.state.carts[7]?.items[0]?.quantity).toBe(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+  await page.getByRole('link', { name: 'Открыть заказ №103', exact: true }).click()
+  const repeatOrder = page.getByRole('button', { name: 'Повторить заказ №103', exact: true })
+  await expect(repeatOrder).toHaveClass(/button--primary/)
+  await expect(page.getByRole('link', { name: 'Выбрать еду', exact: true })).toHaveCount(0)
+  await repeatOrder.click()
+  await expect(page.getByText('Добавлено позиций: 1.', { exact: true })).toBeVisible()
+  expect(backend.state.carts[7]?.items[0]?.quantity).toBe(2)
+})
+
+test('a lost review response is recovered from the server without repeating the write', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = [completedOrder(105)]
+  await installBackend(page, backend)
+  let attempts = 0
+  await page.route('**/api/v1/orders/105/review', async route => {
+    attempts++
+    const request = route.request()
+    const response = await backend.handle(new Request(request.url(), { method: request.method(), headers: request.headers(), body: request.postData() }))
+    expect(response.status).toBe(201)
+    await route.abort('connectionreset')
+  })
+  await page.goto('/orders/105#review')
+  await login(page)
+  await expect(page).toHaveURL('/orders/105#review')
+  await page.getByRole('radio', { name: '4 из 5' }).press('Space')
+  await page.getByRole('button', { name: 'Отправить отзыв' }).click()
+  await expect(page.getByRole('region', { name: 'Ваш отзыв' }).getByText('4 из 5')).toBeVisible()
+  expect(attempts).toBe(1)
+  expect(backend.state.orders[7]?.[0]?.review).toMatchObject({ rating: 4, comment: null })
+})
+
+test('reviews of a place require login and load the next page after a read failure', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[8] = Array.from({ length: 21 }, (_, index) => ({
+    ...completedOrder(130 - index),
+    review: {
+      rating: index === 0 ? 3 : 5,
+      comment: index === 0 ? null : `Отзыв покупателя ${index}`,
+      created_at: new Date(Date.UTC(2026, 10, 18, 12, 30 - index)).toISOString(),
+    },
+  }))
+  await installBackend(page, backend)
+  const cursors: (string | null)[] = []
+  let nextPageUnavailable = true
+  await page.route(/\/api\/v1\/places\/1\/reviews(?:\?|$)/, route => {
+    expect(route.request().headers().authorization).toMatch(/^Bearer /)
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    cursors.push(cursor)
+    if (cursor && nextPageUnavailable) return route.fulfill({ status: 503, json: { code: 'INTERNAL_ERROR', status: 503 } })
+    return route.fallback()
+  })
+
+  await page.goto('/places/1?category=DRINKS')
+  await page.getByRole('link', { name: 'Отзывы', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Войдите, чтобы посмотреть отзывы' })).toBeVisible()
+  expect(cursors).toEqual([])
+  await login(page)
+  await expect(page).toHaveURL('/places/1/reviews?category=DRINKS')
+  await page.setViewportSize({ width: 320, height: 800 })
+  await expect(page.getByRole('heading', { name: 'Отзывы о точке' })).toBeVisible()
+  await expect(page.getByText('3 из 5', { exact: true })).toBeVisible()
+  await expect(page.getByText('Отзыв покупателя 20', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Показать ещё', exact: true }).click()
+  await expect(page.getByText('Отзыв покупателя 1', { exact: true })).toBeVisible()
+  const retry = page.getByRole('button', { name: 'Повторить загрузку', exact: true })
+  await expect(retry).toBeVisible()
+  nextPageUnavailable = false
+  await retry.click()
+  await expect(page.getByText('Отзыв покупателя 20', { exact: true })).toBeVisible()
+  expect(cursors[0]).toBeNull()
+  expect(new Set(cursors.slice(1)).size).toBe(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByRole('link', { name: 'К меню', exact: true }).click()
+  await expect(page).toHaveURL('/places/1?category=DRINKS')
+
+  await page.goto('/places/2/reviews')
+  await expect(page.getByRole('heading', { name: 'У этой точки пока нет отзывов' })).toBeVisible()
+  await page.goto('/places/999/reviews')
+  await expect(page.getByRole('heading', { name: 'Точка не найдена' })).toBeVisible()
+})
+
+test('a saved order review refreshes the cached reviews of its place', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = [completedOrder(105)]
+  await installBackend(page, backend)
+  await page.goto('/places/1/reviews')
+  await login(page)
+  await expect(page.getByRole('heading', { name: 'У этой точки пока нет отзывов' })).toBeVisible()
+  await page.getByRole('link', { name: 'Заказы', exact: true }).click()
+  await page.getByRole('link', { name: 'Оставить отзыв о заказе №105', exact: true }).click()
+  await page.getByRole('radio', { name: '5 из 5' }).check()
+  await page.getByRole('textbox', { name: /Комментарий/ }).fill('Сытно и свежо')
+  await page.getByRole('button', { name: 'Отправить отзыв' }).click()
+  await expect(page.getByRole('heading', { name: 'Ваш отзыв' })).toBeVisible()
+  await page.getByRole('link', { name: 'Все отзывы о точке', exact: true }).click()
+  await expect(page).toHaveURL('/places/1/reviews')
+  await expect(page.getByText('Сытно и свежо', { exact: true })).toBeVisible()
+})
+
+test('saved places keep their server order and can be removed with the keyboard', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.places[1]!.status = 'CLOSED'
+  await installBackend(page, backend)
+  await page.goto('/places/2?category=DRINKS')
+  await page.getByRole('link', { name: 'Войти, чтобы сохранить «Шаурма у Парка»' }).click()
+  await expect(page.getByRole('heading', { name: 'Войдите для доступа к избранному' })).toBeVisible()
+  await login(page)
+  await expect(page).toHaveURL('/places/2?category=DRINKS')
+  expect(backend.state.favorites[7]).toBeUndefined()
+  const park = page.getByRole('button', { name: 'Избранное для точки «Шаурма у Парка»' })
+  const university = page.getByRole('button', { name: 'Избранное для точки «Шаурма у Вуза»' })
+  await park.click()
+  await expect(park).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('link', { name: 'Все точки', exact: true }).click()
+  await university.click()
+  await expect(university).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Шаурма у Вуза', 'Шаурма у Парка'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await expect(page.getByRole('article').nth(1).getByText('Закрыто')).toBeVisible()
+  await expect(park).toHaveAttribute('aria-pressed', 'true')
+  await university.press('Enter')
+  await expect(university).toHaveCount(0)
+  await expect(park).toBeFocused()
+  await park.press('Enter')
+  await expect(page.getByRole('heading', { name: 'В избранном пока пусто' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+})
+
+test('favorites recover after failed responses and stay private when changing accounts', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  let readsFail = true
+  await page.route('**/api/v1/favorites', route => readsFail
+    ? route.fulfill({ status: 503, json: { code: 'INTERNAL_ERROR', status: 503, message: 'Unavailable' } })
+    : route.fallback())
+  let additions = 0
+  await page.route('**/api/v1/favorites/1', async route => {
+    const request = route.request()
+    if (request.method() !== 'PUT') return route.fallback()
+    additions += 1
+    if (additions > 1) {
+      const response = await backend.handle(new Request(request.url(), { method: 'PUT', headers: request.headers() }))
+      expect(response.status).toBe(204)
+    }
+    await route.abort('connectionreset')
+  })
+
+  await page.goto('/favorites')
+  await page.getByRole('link', { name: 'Вернуться к выбору' }).click()
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await login(page)
+  await expect(page.getByRole('heading', { name: 'Не удалось загрузить избранное' })).toBeVisible()
+  readsFail = false
+  await page.getByRole('button', { name: 'Попробовать ещё раз' }).click()
+  await page.getByRole('link', { name: 'Выбрать точку', exact: true }).click()
+  const university = page.getByRole('button', { name: 'Избранное для точки «Шаурма у Вуза»' })
+  await university.click()
+  const unconfirmed = page.getByRole('alert').filter({ hasText: 'Не удалось подтвердить изменение избранного' })
+  await expect(unconfirmed).toBeVisible()
+  await expect(university).toHaveAttribute('aria-pressed', 'false')
+  expect(additions).toBe(1)
+  await university.click()
+  await expect(university).toHaveAttribute('aria-pressed', 'true')
+  await expect(unconfirmed).toHaveCount(0)
+  expect(additions).toBe(2)
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Шаурма у Вуза' })).toBeVisible()
+
+  await page.getByLabel('Меню аккаунта').click()
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click()
+  await page.getByRole('link', { name: 'Создать аккаунт' }).click()
+  await page.getByLabel('Имя', { exact: true }).fill('Мария')
+  await page.getByLabel('Телефон', { exact: true }).fill('+79000000002')
+  await page.getByLabel('Пароль', { exact: true }).fill(demoPassword)
+  await page.getByRole('button', { name: 'Создать аккаунт' }).click()
+  await expect(page.getByRole('heading', { name: 'В избранном пока пусто' })).toBeVisible()
+  expect(backend.state.favorites[7]).toEqual([1])
 })
 
 for (const status of [404, 500]) {
