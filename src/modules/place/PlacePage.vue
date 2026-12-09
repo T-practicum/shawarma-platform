@@ -11,6 +11,7 @@ import { resolvePhotoUrl } from '../../shared/lib/media'
 import PhotoUploader from '../../shared/ui/PhotoUploader.vue'
 import { useSessionStore } from '../auth/session'
 import { usePlaceActions } from './usePlaceActions'
+import PlaceMapDialog from './PlaceMapDialog.vue'
 import {
   coordinatesEqual,
   coordinatesToDraft,
@@ -62,7 +63,11 @@ const coordinatesBaseline = ref<PlaceCoordinates>(null)
 const coordinatesDraft = reactive<CoordinatesDraft>({ latitude: '', longitude: '' })
 const coordinatesTried = ref(false)
 const coordinatesHeading = ref<HTMLElement | null>(null)
+const mapVisible = ref(false)
 const parsedCoordinates = computed(() => parseCoordinatesDraft(coordinatesDraft))
+const mapCoordinates = computed(() =>
+  parsedCoordinates.value.ok ? parsedCoordinates.value.value : coordinatesBaseline.value,
+)
 const coordinatesErrors = computed(() =>
   coordinatesTried.value && !parsedCoordinates.value.ok ? parsedCoordinates.value.errors : {},
 )
@@ -131,6 +136,7 @@ watch(
     coordinatesBaseline.value = null
     Object.assign(coordinatesDraft, { latitude: '', longitude: '' })
     coordinatesTried.value = false
+    mapVisible.value = false
     pauseVisible.value = false
     answerLeave(true)
   },
@@ -162,15 +168,18 @@ function keepDraft() {
   resetSchedule(current)
   Object.assign(draft, changes)
 }
+function applyMapCoordinates(coordinates: NonNullable<PlaceCoordinates>) {
+  if (!session.canManage || !coordinatesLoaded.value || actions.blocked.value) return
+  Object.assign(coordinatesDraft, coordinatesToDraft(coordinates))
+  coordinatesTried.value = false
+}
 async function saveCoordinates() {
   coordinatesTried.value = true
   if (!coordinatesLoaded.value || controlsDisabled.value) return
   const parsed = parsedCoordinates.value
   if (!parsed.ok) {
     await nextTick()
-    document
-      .getElementById(parsed.errors.latitude ? 'place-latitude' : 'place-longitude')
-      ?.focus()
+    document.getElementById(parsed.errors.latitude ? 'place-latitude' : 'place-longitude')?.focus()
     return
   }
   const result = await actions.saveCoordinates(coordinatesBaseline.value, parsed.value)
@@ -243,9 +252,7 @@ const dialogPt = {
 <template>
   <header class="page-heading">
     <div>
-      <p class="eyebrow">КОНТЕКСТ СМЕНЫ</p>
       <h1>Ваша точка</h1>
-      <p class="muted">Здесь вы работаете с заказами.</p>
     </div>
     <button
       class="button secondary"
@@ -290,9 +297,8 @@ const dialogPt = {
         >
       </p>
       <p class="detail-line">
-        <Clock :size="20" aria-hidden="true" />Ежедневно {{ displayPlace.opening_time.slice(0, 5) }}–{{
-          displayPlace.closing_time.slice(0, 5)
-        }}
+        <Clock :size="20" aria-hidden="true" />Ежедневно
+        {{ displayPlace.opening_time.slice(0, 5) }}–{{ displayPlace.closing_time.slice(0, 5) }}
       </p>
       <p class="muted">Местное время точки · Уфа (UTC+5)</p>
       <p v-if="displayPlace.status === 'PAUSED'">
@@ -458,8 +464,7 @@ const dialogPt = {
     <section class="surface management-block" aria-labelledby="coordinates-heading">
       <h2 id="coordinates-heading" ref="coordinatesHeading" tabindex="-1">Координаты точки</h2>
       <p id="coordinates-hint" class="muted">
-        WGS 84 в десятичных градусах (до 6 знаков после запятой). Чтобы убрать точку с карты,
-        сбросьте координаты.
+        Выберите место на карте или введите координаты вручную.
       </p>
       <form
         v-if="coordinatesLoaded"
@@ -467,6 +472,15 @@ const dialogPt = {
         novalidate
         @submit.prevent="saveCoordinates"
       >
+        <button
+          type="button"
+          class="button secondary coordinates-map-button"
+          aria-haspopup="dialog"
+          :disabled="actions.blocked.value"
+          @click="mapVisible = true"
+        >
+          <MapPin :size="18" aria-hidden="true" />Выбрать на карте
+        </button>
         <div class="schedule-fields">
           <div class="field">
             <label for="place-latitude">Широта</label>
@@ -502,7 +516,7 @@ const dialogPt = {
           </div>
         </div>
         <p id="coordinates-range-hint" class="small-label">
-          Допустимые диапазоны: широта от −90 до 90, долгота от −180 до 180.
+          До 6 знаков после запятой. Широта от −90 до 90, долгота от −180 до 180.
         </p>
         <div v-if="actions.coordinatesConflict.value" class="notice warning" role="alert">
           <p>
@@ -572,6 +586,13 @@ const dialogPt = {
       </template>
     </PhotoUploader>
   </div>
+  <PlaceMapDialog
+    v-if="session.canManage"
+    v-model:visible="mapVisible"
+    :initial="mapCoordinates"
+    :address="place.data.value?.address"
+    @select="applyMapCoordinates"
+  />
   <Dialog
     :visible="pauseVisible"
     modal
@@ -671,6 +692,9 @@ const dialogPt = {
   flex-wrap: wrap;
   gap: 12px;
 }
+.coordinates-map-button {
+  justify-self: start;
+}
 .schedule-fields .field-error:empty {
   display: none;
 }
@@ -705,7 +729,8 @@ const dialogPt = {
   .schedule-actions {
     flex-direction: column;
   }
-  .schedule-actions .button {
+  .schedule-actions .button,
+  .coordinates-map-button {
     width: 100%;
   }
   .notice > .button + .button {

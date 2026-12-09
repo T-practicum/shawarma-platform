@@ -196,6 +196,43 @@ test('keyboard tabs and layout fit phone, tablet and desktop', async ({ page }) 
   }
 })
 
+test('card size and one-column layout persist and can reset', async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await login(page)
+
+  const settings = page.getByRole('button', { name: 'Настройки карточек' })
+  const dialog = page.getByRole('dialog', { name: 'Настройки карточек' })
+  const slider = dialog.getByRole('slider', { name: 'Размер карточек' })
+  const itemName = page.locator('.order-card:visible .item-name').first()
+  await expect(itemName).toHaveCSS('font-size', '16px')
+
+  await settings.click()
+  await expect(slider).toHaveValue('100')
+  await slider.press('End')
+  await dialog.getByRole('checkbox', { name: 'Одна колонка' }).check()
+  await dialog.getByRole('button', { name: 'Готово' }).click()
+  await expect(page.locator('.order-column:visible')).toHaveCount(1)
+  await expect(itemName).toHaveCSS('font-size', '28.8px')
+  await page.setViewportSize({ width: 320, height: 900 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  await page.reload()
+  await expect(page.locator('.order-column:visible')).toHaveCount(1)
+  await settings.click()
+  await expect(slider).toHaveValue('180')
+  await slider.press('Home')
+  await expect(slider).toHaveValue('60')
+  await dialog.getByRole('button', { name: 'Готово' }).click()
+  await expect(itemName).toHaveCSS('font-size', '16px')
+  await settings.click()
+  await dialog.getByRole('button', { name: 'Сбросить' }).click()
+  await expect(slider).toHaveValue('100')
+  await dialog.getByRole('button', { name: 'Готово' }).click()
+  await expect(page.locator('.order-column:visible')).toHaveCount(3)
+})
+
 test('restores session via refresh, recovers from 401 on queue, and logs out', async ({ page }) => {
   const api = await fixture(page)
   await login(page)

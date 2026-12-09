@@ -105,9 +105,7 @@ onMounted(async () => {
   <template v-if="session.canManage">
     <header class="page-heading">
       <div>
-        <p class="eyebrow">МЕНЮ ТОЧКИ</p>
         <h1>Меню</h1>
-        <p class="muted">Блюда, цены и модификаторы вашей точки.</p>
       </div>
       <RouterLink class="button primary" :to="{ path: '/menu/new', query: route.query }"
         ><Plus :size="20" />Добавить блюдо</RouterLink
@@ -161,13 +159,13 @@ onMounted(async () => {
 
     <section class="surface menu-toolbar" aria-label="Поиск и фильтр меню">
       <div class="field search-field">
-        <label for="menu-search"><Search :size="18" />Поиск по блюдам и модификаторам</label>
+        <label for="menu-search"><Search :size="18" aria-hidden="true" />Поиск по меню</label>
         <input
           id="menu-search"
           v-model="search"
           class="input"
           type="search"
-          placeholder="Например: классическая, сыр, морс"
+          placeholder="Например, сыр или морс"
           autocomplete="off"
         />
       </div>
@@ -218,10 +216,10 @@ onMounted(async () => {
             </div>
           </div>
           <div class="menu-status">
-            <span class="badge" :class="item.is_available ? 'success' : 'warning'">
+            <span v-if="item.is_archived" class="badge neutral">В архиве</span>
+            <span v-else class="badge" :class="item.is_available ? 'success' : 'warning'">
               <span class="status-dot" />{{ item.is_available ? 'Доступно' : 'В стоп-листе' }}
             </span>
-            <span v-if="item.is_archived" class="badge neutral">В архиве</span>
           </div>
           <div class="menu-price numeric">{{ formatMoney(item.base_price) }}</div>
           <RouterLink
@@ -283,7 +281,6 @@ onMounted(async () => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
-  margin-top: 16px;
   border: 1px solid var(--color-border);
   border-radius: 16px;
   background: var(--color-surface);
@@ -442,26 +439,36 @@ onMounted(async () => {
     width: 100%;
   }
   .menu-toolbar {
-    padding: 20px;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 16px;
   }
-  .menu-toolbar > * {
-    flex: 1 1 100%;
-    width: 100%;
+  .menu-toolbar .search-field {
+    grid-column: 1 / -1;
+  }
+  .menu-toolbar > .button {
+    padding-inline: 12px;
   }
   .menu-row {
-    grid-template-columns: auto minmax(0, 1fr);
-    padding: 20px;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
+    padding: 16px;
     gap: 12px 16px;
   }
-  .menu-status,
-  .menu-price,
-  .menu-edit {
-    grid-column: 1 / -1;
-    grid-row: auto;
+  .menu-identity {
+    grid-column: 2 / -1;
+  }
+  .menu-status {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .menu-price {
+    grid-area: 2 / 3;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .menu-edit {
-    width: 100%;
+    grid-area: 3 / 1 / 4 / -1;
   }
 }
 </style>

@@ -62,7 +62,6 @@ onMounted(async () => {
   <template v-if="session.canManage">
     <header class="page-heading">
       <div>
-        <p class="eyebrow">КОМАНДА ТОЧКИ</p>
         <h1>Сотрудники</h1>
         <p class="muted">Доступ и роли вашей команды.</p>
       </div>
@@ -229,11 +228,16 @@ onMounted(async () => {
 }
 @media (max-width: 767px) {
   .employee-toolbar {
-    padding: 20px;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 16px;
   }
-  .employee-toolbar > * {
-    width: 100%;
+  .employee-toolbar .search-field {
+    grid-column: 1 / -1;
+  }
+  .employee-toolbar > .button {
+    padding-inline: 12px;
   }
   .employee-row {
     grid-template-columns: minmax(0, 1fr) auto;

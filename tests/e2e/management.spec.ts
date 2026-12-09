@@ -308,3 +308,111 @@ test('manager updates, resolves conflict, and clears place coordinates', async (
   await expect(page.getByText('Координаты точки сброшены.')).toBeVisible()
   await expect(page.getByText('Координаты не указаны')).toBeVisible()
 })
+
+test('manager can choose coordinates on the map and save them separately', async ({ page }) => {
+  const api = await fixture(page)
+  const tile = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+  const yandexTiles = 'https://tiles.api-maps.yandex.ru/v1/tiles/**'
+  await page.route(yandexTiles, (route) => route.fulfill({ contentType: 'image/gif', body: tile }))
+  await page.setViewportSize({ width: 360, height: 840 })
+  await login(page)
+  await page.getByRole('link', { name: 'Точка', exact: true }).click()
+
+  const openMap = page.getByRole('button', { name: 'Выбрать на карте' })
+  const dialog = page.getByRole('dialog', { name: 'Выбор координат на карте' })
+  const map = dialog.getByRole('region', { name: 'Карта для выбора координат' })
+  const status = dialog.getByRole('status')
+  const latitude = page.getByLabel('Широта', { exact: true })
+  const longitude = page.getByLabel('Долгота', { exact: true })
+  const saved = '54.726140, 55.947260'
+
+  const tileRequest = page.waitForRequest(yandexTiles)
+  await openMap.click()
+  const tileParams = new URL((await tileRequest).url()).searchParams
+  expect(tileParams.get('projection')).toBe('web_mercator')
+  expect(tileParams.get('apikey')).toBe('playwright-tiles-key')
+  await expect(dialog.getByAltText('Выбранная точка')).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Яндекс Карты' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Выбрать центр' })).toBeEnabled()
+  await expect(status).toHaveText(saved)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await map.click({ position: { x: 90, y: 120 } })
+  await expect(status).not.toHaveText(saved)
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await expect(latitude).toHaveValue('54.726140')
+
+  await openMap.click()
+  await expect(dialog.getByRole('button', { name: 'Выбрать центр' })).toBeEnabled()
+  await map.click({ position: { x: 90, y: 120 } })
+  await expect(status).not.toHaveText(saved)
+  const [pickedLatitude, pickedLongitude] = (await status.innerText()).split(', ')
+  await dialog.getByRole('button', { name: 'Подставить координаты' }).click()
+  await expect(latitude).toHaveValue(pickedLatitude!)
+  await expect(longitude).toHaveValue(pickedLongitude!)
+  expect(api.writes).toHaveLength(0)
+
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сохранены.')).toBeVisible()
+  expect(api.writes.find(({ path }) => path.endsWith('/coordinates'))?.body).toEqual({
+    coordinates: { latitude: Number(pickedLatitude), longitude: Number(pickedLongitude) },
+    expected_coordinates: demoPlaces[0]!.coordinates,
+  })
+})
+
+test('manager can switch to OpenStreetMap when Yandex is unavailable', async ({ page }) => {
+  const api = await fixture(page)
+  const tile = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+  await page.route('https://tiles.api-maps.yandex.ru/v1/tiles/**', (route) =>
+    route.fulfill({ status: 403, body: 'Invalid api key' }),
+  )
+  await page.route('https://tile.openstreetmap.org/**', (route) =>
+    route.fulfill({ contentType: 'image/gif', body: tile }),
+  )
+  await page.setViewportSize({ width: 360, height: 840 })
+  await login(page)
+  await page.getByRole('link', { name: 'Точка', exact: true }).click()
+
+  const openMap = page.getByRole('button', { name: 'Выбрать на карте' })
+  const dialog = page.getByRole('dialog', { name: 'Выбор координат на карте' })
+  const switchToOsm = dialog.getByRole('button', { name: 'Включить OpenStreetMap' })
+  const switchToYandex = dialog.getByRole('button', { name: 'Включить Яндекс Карты' })
+  const unavailable = dialog.getByText('Яндекс Карты недоступны.', { exact: false })
+  const selectCenter = dialog.getByRole('button', { name: 'Выбрать центр' })
+  const summary = dialog.locator('.map-selection').getByRole('status')
+
+  await openMap.click()
+  await expect(unavailable).toBeVisible()
+  const zoomedYandex = page.waitForRequest((request) => {
+    const url = new URL(request.url())
+    return url.hostname === 'tiles.api-maps.yandex.ru' && url.searchParams.get('z') === '17'
+  })
+  await dialog.getByRole('button', { name: 'Приблизить' }).click()
+  await zoomedYandex
+  const osmTile = page.waitForRequest('https://tile.openstreetmap.org/17/**')
+  await switchToOsm.click()
+  await osmTile
+  await expect(selectCenter).toBeEnabled()
+  await expect(dialog.getByRole('link', { name: 'OpenStreetMap' })).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Яндекс Карты' })).toHaveCount(0)
+  await expect(summary).toHaveText('54.726140, 55.947260')
+  await dialog.getByRole('region', { name: 'Карта для выбора координат' }).click({
+    position: { x: 90, y: 120 },
+  })
+  await expect(summary).not.toHaveText('54.726140, 55.947260')
+  const picked = await summary.innerText()
+
+  await switchToYandex.click()
+  await expect(unavailable).toBeVisible()
+  await expect(summary).toHaveText(picked)
+  await switchToOsm.click()
+  await expect(selectCenter).toBeEnabled()
+  await expect(summary).toHaveText(picked)
+  expect(api.writes).toHaveLength(0)
+
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await page.reload()
+  await openMap.click()
+  await expect(switchToYandex).toBeVisible()
+  await expect(selectCenter).toBeEnabled()
+})
