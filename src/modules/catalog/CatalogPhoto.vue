@@ -32,11 +32,30 @@ function onPhotoError(event: Event) {
   <img
     v-else-if="category"
     :src="`/images/menu/${failedCategory ? 'fallback' : categoryArt[category]}.svg`"
-    width="152"
-    height="132"
+    class="catalog-photo--illustration"
+    width="128"
+    height="128"
     :loading="eager ? 'eager' : 'lazy'"
     alt=""
     @error="failedCategory = true"
   />
   <slot v-else />
 </template>
+
+<style scoped>
+.catalog-photo--published {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--color-surface-subtle);
+}
+.catalog-photo--illustration {
+  width: var(--illustration-size, 104px);
+  max-width: 90%;
+  max-height: 90%;
+  height: auto;
+  object-fit: contain;
+}
+</style>

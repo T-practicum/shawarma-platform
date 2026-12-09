@@ -169,7 +169,7 @@ async function recover() {
 <template>
   <main id="main-content" class="page page--with-action">
     <RouterLink :to="menuLink" class="back-link"><ArrowLeft :size="18" aria-hidden="true" />В меню</RouterLink>
-    <div class="page-heading"><div class="page-heading__copy"><span class="eyebrow">Самовывоз</span><h1>Ваш заказ</h1><p>Проверьте состав перед оформлением.</p></div></div>
+    <div class="page-heading"><div class="page-heading__copy"><h1>Ваш заказ</h1></div></div>
     <section v-if="checkout.pendingAttempt" class="checkout-recovery surface" aria-live="polite">
       <span class="checkout-recovery__icon"><ReceiptText :size="28" aria-hidden="true" /></span>
       <div><h2>Проверяем, оформился ли заказ</h2><p class="muted">Результат пока не подтверждён. Проверьте доступные заказы. Изменение корзины и новое оформление будут доступны, когда исход установлен.</p></div>
@@ -183,6 +183,25 @@ async function recover() {
     <StatePanel v-else-if="!cart.data.value?.items.length && !checkout.pendingAttempt" title="Корзина пока пустая" message="Выберите точку и добавьте то, что хочется сейчас."><RouterLink to="/" class="button button--primary">Выбрать еду</RouterLink></StatePanel>
     <div v-else-if="cart.data.value?.items.length" class="cart-layout">
       <div class="cart-list">
+        <section class="cart-pickup surface" aria-label="Место получения">
+          <div class="cart-pickup__heading">
+            <h2>Самовывоз</h2>
+            <RouterLink to="/" class="text-link small">Сменить точку</RouterLink>
+          </div>
+          <p v-if="place.isPending.value" class="muted small" role="status">Загружаем точку…</p>
+          <template v-else-if="place.data.value">
+            <div class="pickup-place"><MapPin :size="20" aria-hidden="true" /><div>
+              <strong>{{ place.data.value.name }}</strong>
+              <p class="muted small">{{ place.data.value.address }}</p>
+            </div></div>
+            <div class="cart-pickup__meta">
+              <StatusBadge :status="place.data.value.status" />
+              <span class="small muted">{{ place.data.value.opening_time.slice(0,5) }}–{{ place.data.value.closing_time.slice(0,5) }}</span>
+              <a v-if="placeMapUrl(place.data.value.coordinates)" :href="placeMapUrl(place.data.value.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link" :title="formatCoordinates(place.data.value.coordinates) ?? undefined"><Navigation :size="16" aria-hidden="true" />На карте</a>
+            </div>
+          </template>
+          <p v-else class="unavailable-text">Не удалось проверить точку. <button type="button" class="text-link" @click="place.refetch()">Обновить</button></p>
+        </section>
         <div v-if="cart.isError.value" class="notice notice--warning" role="status">Данные не обновились. Показана последняя подтверждённая корзина.<button class="text-link" type="button" @click="cart.refetch()">Обновить</button></div>
         <div class="cart-list__heading"><h2>Состав заказа</h2><button type="button" class="text-link" :disabled="locked" @click="clearDialog = true">Очистить</button></div>
         <article v-for="item in cart.data.value.items" :key="item.item_id" :data-cart-item="item.item_id" class="cart-item surface">
@@ -195,13 +214,8 @@ async function recover() {
           <strong class="cart-item__price money">{{ item.subtotal === null ? 'Недоступно' : formatMoney(item.subtotal) }}</strong>
         </article>
       </div>
-      <aside class="cart-summary surface" aria-label="Итог и место получения">
-        <h2>Самовывоз</h2>
-        <StatePanel v-if="place.isPending.value" kind="loading" title="Загружаем точку" />
-        <div v-else-if="place.data.value" class="pickup-place"><MapPin :size="20" aria-hidden="true" /><div><strong>{{ place.data.value.name }}</strong><p class="muted small">{{ place.data.value.address }}</p><p class="muted small">{{ place.data.value.opening_time }}–{{ place.data.value.closing_time }}</p><a v-if="placeMapUrl(place.data.value.coordinates)" :href="placeMapUrl(place.data.value.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link" :title="formatCoordinates(place.data.value.coordinates) ?? undefined"><Navigation :size="16" aria-hidden="true" /><span>На карте</span></a></div></div>
-        <p v-else class="unavailable-text">Не удалось проверить точку.<button type="button" class="text-link" @click="place.refetch()">Обновить</button></p>
-        <StatusBadge v-if="place.data.value" :status="place.data.value.status" />
-        <RouterLink to="/" class="text-link small">Посмотреть другие точки</RouterLink>
+      <aside class="cart-summary surface" aria-label="Итог заказа">
+        <h2>Итог заказа</h2>
         <form class="promo-form form-field" @submit.prevent="applyPromo">
           <label for="cart-promo">Промокод</label>
           <div class="promo-form__controls">
@@ -230,6 +244,10 @@ async function recover() {
 </template>
 
 <style scoped>
+.cart-pickup { display: grid; gap: 12px; padding: 20px; overflow-wrap: anywhere; }
+.cart-pickup__heading, .cart-pickup__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.cart-pickup__heading { justify-content: space-between; }
+.cart-pickup__heading a { display: inline-flex; align-items: center; min-height: 44px; }
 .cart-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
 .cart-list { display: grid; gap: 12px; }.cart-list__heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 4px; }
 .cart-item { display: flex; align-items: flex-start; gap: 16px; padding: 24px; }.cart-item__symbol { width: 56px; height: 56px; flex-shrink: 0; border-radius: 16px; background: #f5f6f7; display: grid; place-items: center; }

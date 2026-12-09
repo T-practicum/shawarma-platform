@@ -3,16 +3,16 @@ import { dateSchema, idSchema, orderReviewRequestSchema, promoPreviewRequestSche
 export const demoPhone = '+79000000001'
 export const demoPassword = 'shawarma-dev'
 export const places: Place[] = [
-  { id: 1, name: 'Шаурма у Вуза', address: 'Уфа, ул. Заки Валиди, 32', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null, coordinates: { latitude: 54.726138, longitude: 55.943269 } },
-  { id: 2, name: 'Шаурма у Парка', address: 'Уфа, ул. Ленина, 45', status: 'OPEN', opening_time: '10:00', closing_time: '22:00', photo: null, coordinates: null },
+  { id: 1, name: 'Шаурма у Вуза', address: 'Уфа, ул. Заки Валиди, 32', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: { url: '/images/demo/campus.webp', width: 1080, height: 720 }, coordinates: { latitude: 54.726138, longitude: 55.943269 } },
+  { id: 2, name: 'Шаурма у Парка', address: 'Уфа, ул. Ленина, 45', status: 'OPEN', opening_time: '10:00', closing_time: '22:00', photo: { url: '/images/demo/park.webp', width: 1080, height: 720 }, coordinates: null },
 ]
 export const menu: MenuItem[] = [
-  { id: 12, name: 'Шаурма классическая', description: 'Куриное филе, свежие овощи и чесночный соус в тонком лаваше.', base_price: 270, category: 'SHAWARMA', is_available: true, photo: null, modifiers: [{ id: 102, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }, { id: 103, name: 'Сыр', price: 40, type: 'ADDON', is_available: true }, { id: 104, name: 'Лук', price: 0, type: 'EXCLUSION', is_available: true }] },
+  { id: 12, name: 'Шаурма классическая', description: 'Куриное филе, свежие овощи и чесночный соус в тонком лаваше.', base_price: 270, category: 'SHAWARMA', is_available: true, photo: { url: '/images/demo/classic.webp', width: 720, height: 480 }, modifiers: [{ id: 102, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }, { id: 103, name: 'Сыр', price: 40, type: 'ADDON', is_available: true }, { id: 104, name: 'Лук', price: 0, type: 'EXCLUSION', is_available: true }] },
   { id: 13, name: 'Шаурма сырная', description: 'Нежная курица, два вида сыра, овощи и сливочный соус.', base_price: 320, category: 'SHAWARMA', is_available: true, photo: null, modifiers: [{ id: 105, name: 'Халапеньо', price: 30, type: 'ADDON', is_available: true }] },
   { id: 14, name: 'Шаурма овощная', description: 'Овощи, хрустящий салат и фирменный соус.', base_price: 240, category: 'SHAWARMA', is_available: false, photo: null, modifiers: [] },
   { id: 15, name: 'Картофель фри', description: 'Золотистый картофель с хрустящей корочкой.', base_price: 150, category: 'SNACKS', is_available: true, photo: null, modifiers: [{ id: 106, name: 'Сырный соус', price: 30, type: 'ADDON', is_available: true }] },
   { id: 16, name: 'Чёрный чай', description: 'Горячий чай к вашему заказу.', base_price: 70, category: 'DRINKS', is_available: true, photo: null, modifiers: [] },
-  { id: 17, name: 'Лимонад', description: 'Освежающий напиток с лимоном.', base_price: 120, category: 'DRINKS', is_available: true, photo: null, modifiers: [] },
+  { id: 17, name: 'Лимонад', description: 'Освежающий напиток с лимоном.', base_price: 120, category: 'DRINKS', is_available: true, photo: { url: '/images/demo/lemonade.webp', width: 720, height: 480 }, modifiers: [] },
 ]
 type Account = { user_id: number; name: string; phone: string }
 type RefreshSessionState = { id: string; userId: number; currentToken: string; usedTokens: string[]; expiresAt: number; absoluteExpiresAt: number; revoked: boolean }
