@@ -42,7 +42,6 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
       <div class="page-heading__copy">
         <span v-if="!favoritesOnly" class="eyebrow">Самовывоз · Оплата на кассе</span>
         <h1 ref="heading" tabindex="-1">{{ favoritesOnly ? 'Избранные точки' : 'Где заберёте заказ?' }}</h1>
-        <p v-if="!favoritesOnly">Выберите удобную точку. Меню можно посмотреть без входа.</p>
       </div>
       <RouterLink v-if="!favoritesOnly" to="/favorites" class="button button--secondary favorites-link"><Heart :size="20" aria-hidden="true" />Избранное</RouterLink>
     </div>
@@ -57,16 +56,29 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
         <StatePanel v-else title="Точки пока не добавлены" message="Здесь появятся места, в которых можно заказать еду. Попробуйте зайти позже." action-label="Обновить" @action="placesQuery.refetch()" />
       </template>
       <div v-else ref="grid" class="place-grid">
-        <article v-for="place in placesQuery.data.value" :key="place.id" class="surface place-card">
-          <div class="place-card__top">
-            <span class="place-card__symbol"><CatalogPhoto :photo="place.photo"><Store :size="28" aria-hidden="true" /></CatalogPhoto></span>
-            <div class="place-card__actions">
+        <article v-for="(place, index) in placesQuery.data.value" :key="place.id" class="surface place-card">
+          <div class="place-card__cover">
+            <RouterLink :to="`/places/${place.id}`" class="catalog-frame place-card__photo" tabindex="-1" aria-hidden="true">
+              <CatalogPhoto :photo="place.photo" :eager="index === 0"><Store :size="40" aria-hidden="true" /></CatalogPhoto>
+            </RouterLink>
+            <FavoriteButton class="place-card__favorite" :name="place.name" :authenticated="session.isAuthenticated" :selected="favorites.selected(place.id)" :locked="favorites.locked.value" :saving="favorites.savingId.value === place.id" @toggle="toggleFavorite(place, $event)" />
+          </div>
+          <div class="place-card__content">
+            <div class="place-card__copy">
+              <h2>{{ place.name }}</h2>
+              <p class="place-card__meta"><MapPin :size="18" aria-hidden="true" />{{ place.address }}</p>
+            </div>
+            <div class="place-card__availability">
               <StatusBadge :status="place.status" />
-              <FavoriteButton :name="place.name" :authenticated="session.isAuthenticated" :selected="favorites.selected(place.id)" :locked="favorites.locked.value" :saving="favorites.savingId.value === place.id" @toggle="toggleFavorite(place, $event)" />
+              <p class="place-card__meta"><Clock :size="16" aria-hidden="true" />{{ hours(place.opening_time) }}–{{ hours(place.closing_time) }}</p>
+            </div>
+            <p v-if="place.status === 'PAUSED' && place.paused_until" class="small muted">Пауза до {{ pauseTime(place.paused_until) }}. Проверим приём перед оформлением.</p>
+            <p v-else-if="place.status === 'CLOSING_SOON'" class="small muted">Точка выдаёт уже принятые заказы.</p>
+            <div class="place-card__links">
+              <RouterLink :to="`/places/${place.id}`" class="button button--secondary">Посмотреть меню<ArrowRight :size="18" aria-hidden="true" /></RouterLink>
+              <a v-if="placeMapUrl(place.coordinates)" :href="placeMapUrl(place.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link" :title="formatCoordinates(place.coordinates) ?? undefined" :aria-label="`Открыть точку «${place.name}» на карте`"><Navigation :size="16" aria-hidden="true" /><span>На карте</span></a>
             </div>
           </div>
-          <div class="place-card__copy"><h2>{{ place.name }}</h2><p class="place-card__meta"><MapPin :size="18" aria-hidden="true" />{{ place.address }}</p><p class="place-card__meta"><Clock :size="18" aria-hidden="true" />{{ hours(place.opening_time) }}–{{ hours(place.closing_time) }} <span>· Уфа</span></p><a v-if="placeMapUrl(place.coordinates)" :href="placeMapUrl(place.coordinates)!" target="_blank" rel="noopener noreferrer" class="map-link place-card__coords" :title="formatCoordinates(place.coordinates) ?? undefined" :aria-label="`Открыть точку «${place.name}» на карте`"><Navigation :size="18" aria-hidden="true" /><span>На карте</span></a><p v-if="place.status === 'PAUSED' && place.paused_until" class="small muted">Пауза до {{ pauseTime(place.paused_until) }}. Проверим приём перед оформлением.</p><p v-else-if="place.status === 'CLOSING_SOON'" class="small muted">Точка выдаёт уже принятые заказы.</p></div>
-          <RouterLink :to="`/places/${place.id}`" class="button button--secondary">Посмотреть меню<ArrowRight :size="18" aria-hidden="true" /></RouterLink>
         </article>
       </div>
     </template>
@@ -76,6 +88,6 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
 <style scoped>
 .places-heading { flex-wrap: wrap; align-items: center; }
 .favorites-link { flex-shrink: 0; }
-.place-card__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.place-card__coords { margin: -4px 0; }
+.place-card__favorite { position: absolute; right: 12px; top: 12px; border-radius: 50%; }
+.place-card__favorite:not([aria-pressed='true']) { background: var(--color-surface); }
 </style>
