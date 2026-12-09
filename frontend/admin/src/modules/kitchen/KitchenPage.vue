@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { RefreshCw, WifiOff, CookingPot, CheckCheck, Inbox } from '@lucide/vue'
+import { RefreshCw, WifiOff, CookingPot, CheckCheck, Inbox, SlidersHorizontal } from '@lucide/vue'
 import { useSessionStore } from '../auth/session'
 import { getOrders } from '../../shared/api/operations'
 import { errorMessage } from '../../shared/api/errors'
@@ -12,14 +12,19 @@ import { useOrderActions } from './useOrderActions'
 import OrderCard from './OrderCard.vue'
 import CancelOrderDialog from './CancelOrderDialog.vue'
 import OrderFeedback from './OrderFeedback.vue'
+import KitchenSettingsDialog from './KitchenSettingsDialog.vue'
+import { loadKitchenDisplay, saveKitchenDisplay } from './kitchenDisplay'
 
 const session = useSessionStore()
 const actions = useOrderActions()
 const { now, online } = useClock()
+const display = ref(loadKitchenDisplay())
+const settingsVisible = ref(false)
+watch(display, saveKitchenDisplay, { deep: true })
 const tabs = [
-  { status: 'ACCEPTED', title: 'Новые', description: 'Ждут вашего внимания', icon: Inbox },
-  { status: 'COOKING', title: 'Готовятся', description: 'Уже в работе', icon: CookingPot },
-  { status: 'READY', title: 'К выдаче', description: 'Можно звать гостей', icon: CheckCheck },
+  { status: 'ACCEPTED', title: 'Новые', empty: 'Нет новых заказов', icon: Inbox },
+  { status: 'COOKING', title: 'Готовятся', empty: 'Нет заказов в работе', icon: CookingPot },
+  { status: 'READY', title: 'К выдаче', empty: 'Нет заказов к выдаче', icon: CheckCheck },
 ] as const
 const selected = ref<string>('ACCEPTED')
 const cancelOrder = ref<KitchenOrder | null>(null)
@@ -76,21 +81,37 @@ function selectTab(event: KeyboardEvent, index: number) {
 
 <template>
   <header class="page-heading">
-    <div>
+    <div class="kitchen-heading-title">
       <h1 tabindex="-1">
-        Кухня <span v-if="queue.data.value" class="heading-count numeric">{{ orders.length }}</span>
+        Кухня
+        <span v-if="queue.data.value" class="heading-count numeric">
+          <span class="sr-only">Активных заказов </span>{{ orders.length }}
+        </span>
       </h1>
-      <p class="muted">Каждый заказ — чуть ближе к гостю.</p>
+      <button
+        type="button"
+        class="icon-button kitchen-settings-button"
+        aria-label="Настройки карточек"
+        title="Настройки карточек"
+        aria-haspopup="dialog"
+        @click="settingsVisible = true"
+      >
+        <SlidersHorizontal :size="20" aria-hidden="true" />
+      </button>
     </div>
     <div class="queue-toolbar">
       <div class="freshness">
-        <span class="connection-label" :class="stale ? 'warning-text' : 'success-text'"
+        <span
+          class="connection-label"
+          :class="queue.isPending.value ? undefined : stale ? 'warning-text' : 'success-text'"
           ><span class="status-dot" />{{
-            stale
-              ? online
-                ? 'Данные требуют обновления'
-                : 'Нет связи'
-              : 'Обновляется автоматически'
+            queue.isPending.value
+              ? 'Загружаем заказы'
+              : stale
+                ? online
+                  ? 'Данные требуют обновления'
+                  : 'Нет связи'
+                : 'Автообновление включено'
           }}</span
         ><span v-if="queue.dataUpdatedAt.value" class="small-label"
           >Обновлено в {{ formatTime(new Date(queue.dataUpdatedAt.value).toISOString()) }}</span
@@ -121,13 +142,19 @@ function selectTab(event: KeyboardEvent, index: number) {
   <div
     v-if="queue.isPending.value"
     class="board-skeleton"
+    :class="{ 'board-skeleton-single': display.singleColumn }"
     aria-label="Загружаем заказы"
     aria-busy="true"
   >
-    <div v-for="index in 3" :key="index" class="skeleton" />
+    <div v-for="index in display.singleColumn ? 1 : 3" :key="index" class="skeleton" />
   </div>
-  <div v-else-if="queue.data.value" class="board">
-    <div class="kitchen-tabs" role="tablist" aria-label="Статусы заказов">
+  <div
+    v-else-if="queue.data.value"
+    class="board"
+    :class="{ 'board-single-column': display.singleColumn }"
+    :style="{ '--order-card-scale': display.scale / 100 }"
+  >
+    <div v-if="orders.length" class="kitchen-tabs" role="tablist" aria-label="Статусы заказов">
       <button
         v-for="(tab, index) in tabs"
         :id="`tab-${tab.status}`"
@@ -146,7 +173,7 @@ function selectTab(event: KeyboardEvent, index: number) {
     <div v-if="!orders.length" class="empty-state all-empty">
       <CookingPot :size="44" :stroke-width="1.4" />
       <h2>Пока нет заказов</h2>
-      <p>Новые появятся здесь автоматически.<br />Можно спокойно подготовиться к следующему.</p>
+      <p>Новые заказы появятся здесь автоматически.</p>
     </div>
     <div v-else class="board-columns">
       <section
@@ -165,7 +192,6 @@ function selectTab(event: KeyboardEvent, index: number) {
             <h2 :id="`heading-${tab.status}`" tabindex="-1">{{ tab.title }}</h2>
             <span class="count numeric">{{ group(tab.status).length }}</span>
           </div>
-          <p class="small-label">{{ tab.description }}</p>
         </header>
         <div class="order-list">
           <OrderCard
@@ -180,7 +206,7 @@ function selectTab(event: KeyboardEvent, index: number) {
           />
           <div v-if="!group(tab.status).length" class="empty-column">
             <component :is="tab.icon" :size="28" :stroke-width="1.5" />
-            <p>{{ tab.status === 'READY' ? 'Нет заказов к выдаче' : 'Пока нет заказов' }}</p>
+            <p>{{ tab.empty }}</p>
           </div>
         </div>
       </section>
@@ -193,5 +219,10 @@ function selectTab(event: KeyboardEvent, index: number) {
     :failure="actions.failure.value"
     @close="cancelOrder = null"
     @confirm="execute"
+  />
+  <KitchenSettingsDialog
+    v-model:visible="settingsVisible"
+    v-model:scale="display.scale"
+    v-model:single-column="display.singleColumn"
   />
 </template>

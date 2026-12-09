@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, RouterLink, RouterView } from 'vue-router'
 import {
   CookingPot,
   MapPin,
   LogOut,
-  ArrowUpRight,
+  Ellipsis,
   TicketPercent,
   Users,
   UtensilsCrossed,
@@ -32,6 +32,28 @@ const placeStale = computed(
 const showShell = computed(
   () => session.isAuthenticated && route.path !== '/login' && !route.meta.admin,
 )
+const managementLinks = [
+  { path: '/menu', title: 'Меню', icon: UtensilsCrossed },
+  { path: '/promos', title: 'Промокоды', icon: TicketPercent },
+  { path: '/employees', title: 'Сотрудники', icon: Users },
+]
+const moreOpen = ref(false)
+const moreToggle = ref<HTMLButtonElement>()
+const isSection = (path: string) => route.path === path || route.path.startsWith(`${path}/`)
+const managementActive = computed(() => managementLinks.some(({ path }) => isSection(path)))
+watch(
+  () => route.path,
+  () => {
+    moreOpen.value = false
+  },
+)
+
+function closeMore(restoreFocus = false) {
+  if (!moreOpen.value) return
+  moreOpen.value = false
+  if (restoreFocus) moreToggle.value?.focus()
+}
+
 const employeeName = computed(() => session.profile?.full_name ?? session.employee?.full_name ?? '')
 const employeeRole = computed(() =>
   (session.profile?.role ?? session.employee?.role) === 'MANAGER' ? 'Менеджер' : 'Повар',
@@ -48,46 +70,59 @@ const initials = computed(() =>
 <template>
   <template v-if="showShell">
     <a class="skip-link" href="#main-content">К содержимому</a>
-    <aside class="sidebar">
-      <RouterLink to="/kitchen" class="brand" aria-label="Shawarma Platform — кухня"
-        >shawarma<span>platform<span class="brand-dot">.</span></span></RouterLink
-      >
-      <p class="sidebar-caption">РАБОЧЕЕ МЕСТО</p>
-      <nav class="navigation" aria-label="Основная навигация">
-        <RouterLink to="/kitchen" :class="{ active: route.path.startsWith('/kitchen') }"
-          ><CookingPot :size="21" /><span>Кухня</span></RouterLink
-        >
-        <RouterLink to="/place" active-class="active"
-          ><MapPin :size="21" /><span>Точка</span></RouterLink
-        >
+    <aside class="sidebar" @keydown.esc="closeMore(true)">
+      <div v-if="moreOpen" class="navigation-dismiss" aria-hidden="true" @click="closeMore(true)" />
+      <div class="sidebar-inner">
         <RouterLink
-          v-if="session.canManage"
-          to="/menu"
-          :class="{ active: route.path.startsWith('/menu') }"
-          ><UtensilsCrossed :size="21" /><span>Меню</span></RouterLink
+          to="/kitchen"
+          class="brand sidebar-brand"
+          aria-label="Shawarma Platform — кухня"
         >
-        <RouterLink
-          v-if="session.canManage"
-          to="/promos"
-          :class="{ active: route.path.startsWith('/promos') }"
-          ><TicketPercent :size="21" /><span>Промокоды</span></RouterLink
-        >
-        <RouterLink
-          v-if="session.canManage"
-          to="/employees"
-          :class="{ active: route.path.startsWith('/employees') }"
-          ><Users :size="21" /><span>Сотрудники</span></RouterLink
-        >
-      </nav>
-      <div class="sidebar-bottom">
-        <span class="small-label">Всё для спокойной смены</span>
-        <p>Заказы под рукой.<br />Команда в одном ритме.</p>
-        <ArrowUpRight :size="20" aria-hidden="true" />
+          <span class="brand-type">Shawarma<span>Platform</span></span>
+        </RouterLink>
+        <nav class="navigation" aria-label="Основная навигация">
+          <RouterLink to="/kitchen" :class="{ active: isSection('/kitchen') }" @click="closeMore()">
+            <CookingPot :size="20" aria-hidden="true" /><span>Кухня</span>
+          </RouterLink>
+          <RouterLink to="/place" active-class="active" @click="closeMore()">
+            <MapPin :size="20" aria-hidden="true" /><span>Точка</span>
+          </RouterLink>
+          <template v-if="session.canManage">
+            <button
+              ref="moreToggle"
+              type="button"
+              class="navigation-more"
+              :class="{ active: moreOpen || managementActive }"
+              :aria-expanded="moreOpen"
+              aria-controls="management-navigation"
+              @click="moreOpen = !moreOpen"
+            >
+              <Ellipsis :size="20" aria-hidden="true" /><span>Ещё</span>
+            </button>
+            <div
+              id="management-navigation"
+              class="navigation-management"
+              :class="{ 'is-open': moreOpen }"
+            >
+              <RouterLink
+                v-for="link in managementLinks"
+                :key="link.path"
+                :to="link.path"
+                :class="{ active: isSection(link.path) }"
+                @click="closeMore(true)"
+              >
+                <component :is="link.icon" :size="20" aria-hidden="true" /><span>{{
+                  link.title
+                }}</span>
+              </RouterLink>
+            </div>
+          </template>
+        </nav>
       </div>
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <div class="place-context">
+        <RouterLink to="/place" class="place-context">
           <MapPin :size="20" aria-hidden="true" />
           <div>
             <strong>{{ statusPlace?.name || place.data.value?.name || 'Ваша точка' }}</strong
@@ -98,7 +133,7 @@ const initials = computed(() =>
               place.isError.value ? 'Не удалось загрузить точку' : 'Загружаем данные точки…'
             }}</span>
           </div>
-        </div>
+        </RouterLink>
         <div class="topbar-right">
           <span
             v-if="statusPlace"
@@ -125,12 +160,7 @@ const initials = computed(() =>
           </button>
         </div>
       </header>
-      <div v-if="isDemoMode" class="demo-strip">
-        <span class="status-dot" />Демо-данные<span class="demo-detail"
-          >Можно спокойно попробовать: изменения остаются в этой вкладке.</span
-        >
-        <span class="demo-detail-mobile">· изменения в этой вкладке</span>
-      </div>
+      <div v-if="isDemoMode" class="demo-strip">Демо-режим · Данные для пробной смены</div>
       <main id="main-content" class="main-content" tabindex="-1">
         <div
           v-if="session.roleChanged || session.managementDenied"
@@ -170,7 +200,6 @@ const initials = computed(() =>
           "
         />
       </main>
-      <footer class="page-footer"><span>Shawarma Platform</span><span>Хорошей смены!</span></footer>
     </div>
   </template>
   <RouterView v-else />

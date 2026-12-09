@@ -144,7 +144,6 @@ onMounted(async () => {
   <template v-if="session.canManage">
     <header class="page-heading">
       <div>
-        <p class="eyebrow">АКЦИИ ТОЧКИ</p>
         <h1>Промокоды</h1>
         <p class="muted">Выпуск скидок и управление действующими кодами точки.</p>
       </div>
