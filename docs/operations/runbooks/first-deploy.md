@@ -339,6 +339,20 @@ EOF
 
 ---
 
+### Подключение gateway для Telegram и MAX
+
+По умолчанию публичный префикс `/integrations/v1` возвращает 404. При развёртывании gateway
+подключите его к сети Compose `shawarma-platform_default` и укажите в `production.env`
+`INTEGRATION_GATEWAY_UPSTREAM=gateway:8080`. Используйте фактическое DNS-имя и порт
+gateway в этой сети. В отдельном Compose-проекте gateway объявите эту сеть как
+`external: true` и подключите к ней сервис gateway. После изменения пересоздайте
+Caddy и приложение штатным развёртыванием.
+
+На стороне платформы задайте `INTEGRATION_IDENTITY_ISSUER` и два раздельных секрета
+`INTEGRATION_IDENTITY_TOKEN` и `INTEGRATION_ORDER_EVENTS_TOKEN`.
+Gateway обращается к служебным ручкам по `http://app:8080/internal/v1` из той же сети.
+Публичный HTTPS-origin используется для входа мини-приложения и установки клиентской cookie.
+
 ## Шаг 4. Настройка пути к файлу переменных в GitHub Actions Variables
 
 Workflow [.github/workflows/cd.yaml](../../../.github/workflows/cd.yaml) считывает путь к серверному файлу через **GitHub Repository Variable** `DEPLOY_ENV_FILE`:

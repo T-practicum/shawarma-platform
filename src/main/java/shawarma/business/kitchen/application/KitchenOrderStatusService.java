@@ -12,6 +12,7 @@ import shawarma.business.kitchen.domain.OrderStatusRules;
 import shawarma.business.kitchen.persistence.KitchenOrderItemRepository;
 import shawarma.business.kitchen.persistence.KitchenOrderItemRepository.OrderItemRow;
 import shawarma.business.kitchen.persistence.KitchenOrderRepository;
+import shawarma.business.kitchen.persistence.OrderStatusEventRepository;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.metrics.BusinessMetrics;
@@ -30,6 +31,7 @@ public class KitchenOrderStatusService {
     private final KitchenOrderItemRepository items;
     private final Clock clock;
     private final BusinessMetrics metrics;
+    private final OrderStatusEventRepository events;
 
     @PreAuthorize("hasAnyRole('COOK', 'MANAGER')")
     @Transactional
@@ -60,6 +62,7 @@ public class KitchenOrderStatusService {
                 .map(OrderItemRow::snapshot)
                 .toList();
         KitchenOrderView view = KitchenOrderView.from(order, snapshots);
+        events.append(orderId, order.status(), now, order.cancellationReason());
         metrics.recordOrderStatusTransition(
                 placeId, target, reason, view.createdAt(), view.cookingStartedAt(), view.readyAt());
         return view;

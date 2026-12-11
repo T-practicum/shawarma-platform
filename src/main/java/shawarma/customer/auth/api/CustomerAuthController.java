@@ -5,9 +5,12 @@ import static shawarma.common.security.session.RefreshScope.CUSTOMER;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,6 +23,7 @@ import shawarma.customer.auth.api.dto.LoginRequest;
 import shawarma.customer.auth.api.dto.RegisterRequest;
 import shawarma.customer.auth.api.dto.RegisterResponse;
 import shawarma.customer.auth.application.CustomerAuthService;
+import shawarma.customer.auth.security.CustomerPrincipal;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -29,6 +33,11 @@ public class CustomerAuthController {
     private final CustomerAuthService auth;
     private final RefreshTokenCookie cookies;
     private final RefreshSessionService sessions;
+
+    @GetMapping("/me")
+    public Map<String, Long> me(@AuthenticationPrincipal CustomerPrincipal customer) {
+        return Map.of("user_id", customer.userId());
+    }
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)

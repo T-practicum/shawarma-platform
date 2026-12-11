@@ -15,9 +15,46 @@
 		reverse_proxy app:8080
 	}
 	# Не передаём остальные пути API в nginx клиента, у которого есть свой API-прокси.
-	@internal path /api /api/* /actuator /actuator/*
+	@internal path /api /api/* /actuator /actuator/* /internal/v1 /internal/v1/*
 	handle @internal {
 		respond 404
+	}
+
+	@integrations path /integrations/v1 /integrations/v1/*
+	handle @integrations {
+		route {
+			@gatewayDisabled expression "'{$INTEGRATION_GATEWAY_UPSTREAM:disabled}' == 'disabled'"
+			respond @gatewayDisabled 404
+
+			# Gateway получает refresh-cookie только при обмене или регистрации клиента.
+			@customerRefresh {
+				method POST
+				path /integrations/v1/auth/miniapp/session /integrations/v1/auth/miniapp/register
+				header_regexp refresh Cookie "(?:^|;[ \t]*)((?:__Host-)?shawarma_customer_refresh=[A-Za-z0-9_-]{43})(?:;|$)"
+			}
+			vars @customerRefresh customer_refresh {re.refresh.1}
+
+			reverse_proxy {$INTEGRATION_GATEWAY_UPSTREAM:disabled} {
+				header_up Cookie "{vars.customer_refresh}"
+
+				handle_response {
+					@issuedCustomerRefresh {
+						method POST
+						path /integrations/v1/auth/miniapp/session /integrations/v1/auth/miniapp/register
+						vars {rp.status_code} 200 201
+						vars_regexp issued {rp.header.Set-Cookie} "^((?:__Host-)?shawarma_customer_refresh=[A-Za-z0-9_-]{43}; Path=/; Max-Age=[0-9]+; Expires=[A-Za-z0-9,: -]+; (?:Secure; )?HttpOnly; SameSite=Strict)$"
+					}
+					handle @issuedCustomerRefresh {
+						header >Set-Cookie {re.issued.1}
+						copy_response
+					}
+					handle {
+						header -Set-Cookie
+						copy_response
+					}
+				}
+			}
+		}
 	}
 
 	# handle_path снимает /admin, поэтому файловый сервер видит /assets и /index.html.

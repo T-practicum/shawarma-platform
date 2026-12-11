@@ -17,8 +17,12 @@ public class ErrorResponseFactory {
             case VALIDATION_ERROR, CART_EMPTY -> HttpStatus.BAD_REQUEST;
             case AUTHENTICATION_FAILED -> HttpStatus.UNAUTHORIZED;
             case ACCESS_DENIED -> HttpStatus.FORBIDDEN;
-            case RESOURCE_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case RESOURCE_NOT_FOUND, EXTERNAL_IDENTITY_NOT_LINKED -> HttpStatus.NOT_FOUND;
             case PHONE_ALREADY_REGISTERED,
+                    EXTERNAL_IDENTITY_CONFLICT,
+                    ORDER_IDEMPOTENCY_CONFLICT,
+                    ORDER_EVENT_CURSOR_AHEAD,
+                    ORDER_EVENT_CURSOR_STALE,
                     EMPLOYEE_USERNAME_ALREADY_REGISTERED,
                     EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED,
                     CART_PLACE_CONFLICT,

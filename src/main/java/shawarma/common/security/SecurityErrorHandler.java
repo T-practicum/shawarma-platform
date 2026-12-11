@@ -30,6 +30,11 @@ public class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDen
         write(request, response, HttpStatus.UNAUTHORIZED);
     }
 
+    void commenceIntegration(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "IntegrationToken");
+        write(request, response, HttpStatus.UNAUTHORIZED);
+    }
+
     void commenceAdmin(HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
             throws IOException {
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "AdminPassword");

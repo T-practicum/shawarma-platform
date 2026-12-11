@@ -1,0 +1,223 @@
+openapi: 3.0.3
+info:
+  title: Shawarma Integration API
+  version: 1.0.0
+  description: Служебный контракт платформы для доверенного gateway.
+servers:
+  - url: /internal/v1
+security:
+  - integrationToken: []
+paths:
+  /external-auth/session:
+    post:
+      operationId: openExternalSession
+      summary: Войти по ранее привязанной внешней идентичности
+      requestBody:
+        $ref: '#/components/requestBodies/Identity'
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          description: Внешняя учётная запись не привязана. Код EXTERNAL_IDENTITY_NOT_LINKED.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  /external-auth/register:
+    post:
+      operationId: registerExternalCustomer
+      summary: Создать клиента, привязать идентичность и открыть сессию
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [subject]
+              properties:
+                subject:
+                  $ref: '#/components/schemas/Subject'
+                display_name:
+                  type: string
+                  nullable: true
+                  minLength: 1
+                  maxLength: 100
+                  description: При отсутствии или null используется «Покупатель».
+      responses:
+        '201':
+          $ref: '#/components/responses/Session'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/IdentityConflict'
+  /external-auth/link:
+    post:
+      operationId: linkExternalIdentity
+      summary: Привязать внешнюю идентичность к владельцу клиентского JWT
+      security:
+        - integrationToken: []
+          customerBearer: []
+      requestBody:
+        $ref: '#/components/requestBodies/Identity'
+      responses:
+        '204':
+          description: Привязка записана или уже принадлежит этому клиенту.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/IdentityConflict'
+  /order-events:
+    get:
+      operationId: listOrderEvents
+      summary: Прочитать зафиксированные изменения статусов заказов
+      description: |
+        Требуется право order.events.read. Без курсора возвращает пустую страницу и текущую позицию.
+        Позиции отражают порядок коммитов. Запись переходов на разных точках кратковременно
+        сериализуется на одной строке счётчика.
+      parameters:
+        - name: cursor
+          in: query
+          description: Непрозрачная позиция из next_cursor. События возвращаются строго после неё.
+          schema:
+            $ref: '#/components/schemas/Cursor'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Страница в порядке возрастания позиции. Повторное чтение не потребляет события.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, next_cursor, has_more]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrderEvent'
+                  next_cursor:
+                    $ref: '#/components/schemas/Cursor'
+                  has_more:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: |
+            ORDER_EVENT_CURSOR_AHEAD означает, что сохранённая позиция больше вершины журнала.
+            ORDER_EVENT_CURSOR_STALE означает, что событие на этой позиции отсутствует, заменено
+            после восстановления базы или передан старый числовой курсор без UUID.
+            В обоих случаях gateway получает новую стартовую позицию запросом без cursor,
+            сверяет актуальные статусы заказов с активной подпиской и читает ленту с новой позиции.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    integrationToken:
+      type: apiKey
+      in: header
+      name: X-Integration-Token
+      description: Для операций external-auth требуется право customer.identity.write.
+    customerBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  requestBodies:
+    Identity:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [subject]
+            properties:
+              subject:
+                $ref: '#/components/schemas/Subject'
+  responses:
+    Session:
+      description: Обычная клиентская сессия. Прежняя клиентская refresh-cookie может быть передана во входном запросе.
+      headers:
+        Set-Cookie:
+          $ref: './_common.yaml#/components/headers/RefreshCookie'
+        Cache-Control:
+          $ref: './_common.yaml#/components/headers/AuthCacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: './client_api.yaml#/components/schemas/TokenResponse'
+    IdentityConflict:
+      description: Внешняя идентичность уже занята. Код EXTERNAL_IDENTITY_CONFLICT.
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+    Error:
+      description: Запрос отклонён.
+      content:
+        application/json:
+          schema:
+            $ref: './_common.yaml#/components/schemas/ErrorResponse'
+  schemas:
+    Subject:
+      type: string
+      minLength: 1
+      maxLength: 255
+      description: |
+        Стабильная внешняя идентичность. Gateway обязан обеспечить её уникальность
+        среди всех провайдеров одного issuer. Для Telegram используется telegram:<id>,
+        для MAX используется max:<id>. Платформа хранит строку как непрозрачное значение.
+      example: telegram:42
+    Cursor:
+      type: string
+      description: Хранится целиком. Значение 0 обозначает пустой журнал. Остальные курсоры связывают позицию с UUID события.
+      pattern: '^(0|[1-9][0-9]{0,18}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'
+    OrderEvent:
+      type: object
+      required: [event_id, type, order_id, status, occurred_at]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+          description: Уникальный идентификатор события для дедупликации. Сохранённая позиция передаётся отдельно в next_cursor.
+        type:
+          type: string
+          enum: [order.status_changed]
+        order_id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [COOKING, READY, COMPLETED, CANCELLED]
+        occurred_at:
+          type: string
+          format: date-time
+        cancellation_reason:
+          $ref: './_common.yaml#/components/schemas/CancellationReason'
