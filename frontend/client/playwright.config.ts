@@ -13,5 +13,13 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
     { name: 'webkit', use: { ...devices['iPhone 13'] } },
   ],
-  webServer: { command: 'npm run dev -- --port 4173 --strictPort', url: 'http://127.0.0.1:4173', reuseExistingServer: !process.env.CI },
+  webServer: {
+    command: 'npm run dev -- --port 4173 --strictPort',
+    url: 'http://127.0.0.1:4173',
+    reuseExistingServer: !process.env.CI,
+    env: {
+      VITE_YANDEX_TILES_API_KEY: 'playwright-tiles-key',
+      VITE_OSM_TILE_URL: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    },
+  },
 })

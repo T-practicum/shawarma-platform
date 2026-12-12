@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { FixtureBackend, demoPhone, demoPassword } from '../../src/mocks/model'
+import { FixtureBackend, demoPhone, demoPassword, tokenFor } from '../../src/mocks/model'
 import type { Order } from '../../src/shared/api/schemas'
 
 async function installBackend(page: Page, backend: FixtureBackend) {
@@ -32,6 +32,107 @@ async function addClassic(page: Page) {
   await page.goto('/cart')
   await expect(page.getByRole('button', { name: /Заказать ·/ })).toBeEnabled()
 }
+
+test('Telegram opens a private order through ticket registration without restoring a browser account', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = [completedOrder(105)]
+  await installBackend(page, backend)
+  let restores = 0
+  await page.route('**/api/v1/auth/refresh', route => { restores++; return route.fulfill({ status: 401 }) })
+  await page.addInitScript(() => {
+    Object.assign(window, { Telegram: { WebApp: { initData: 'user=raw%2Bdata', initDataUnsafe: { start_param: 'order_105' } } } })
+  })
+  await page.route('**/integrations/v1/auth/miniapp/session', route => {
+    expect(route.request().postDataJSON()).toEqual({ provider: 'TELEGRAM', init_data: 'user=raw%2Bdata' })
+    return route.fulfill({ json: { state: 'ACCOUNT_REQUIRED', miniapp_ticket: 'single-use', expires_in: 300 } })
+  })
+  await page.route('**/integrations/v1/auth/miniapp/register', route => {
+    expect(route.request().postDataJSON()).toEqual({ miniapp_ticket: 'single-use' })
+    return route.fulfill({ status: 201, json: { access_token: tokenFor(backend.state.accounts[0]!), token_type: 'Bearer', expires_in: 900 } })
+  })
+  await page.goto('/#tgWebAppData=example')
+  await page.getByRole('button', { name: 'Продолжить с Telegram' }).click()
+  await expect(page).toHaveURL('/orders/105')
+  await expect(page.getByRole('heading', { name: 'Заказ №105' })).toBeVisible()
+  expect(restores).toBe(0)
+})
+
+test('Telegram links an existing customer explicitly and resumes one add before subscribing', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await page.addInitScript(() => {
+    Object.assign(window, { Telegram: { WebApp: { initData: 'signed-launch', initDataUnsafe: { start_param: 'place_1' } } } })
+  })
+  let links = 0
+  let adds = 0
+  let subscribed = false
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/cart/items')) adds++
+  })
+  await page.route('**/integrations/v1/**', route => {
+    const request = route.request()
+    if (request.url().endsWith('/session')) return route.fulfill({ json: { state: 'ACCOUNT_REQUIRED', miniapp_ticket: 'ticket', expires_in: 300 } })
+    if (request.url().endsWith('/link')) {
+      expect(request.headers().authorization).toMatch(/^Bearer /)
+      expect(request.postDataJSON()).toEqual({ miniapp_ticket: 'ticket' })
+      links++
+      return route.fulfill({ status: 204 })
+    }
+    if (request.url().endsWith('/bot-channels')) return route.fulfill({ json: { channels: [{ provider: 'TELEGRAM', linked: true, enabled: true, can_notify: true }] } })
+    if (request.url().endsWith('/subscription')) {
+      if (request.method() === 'PUT') {
+        expect(request.postDataJSON()).toEqual({ enabled: true, provider: 'TELEGRAM' })
+        subscribed = true
+      }
+      return route.fulfill({ json: { enabled: subscribed, provider: subscribed ? 'TELEGRAM' : null } })
+    }
+    return route.fulfill({ status: 404 })
+  })
+  await page.goto('/#tgWebAppData=example')
+  await page.locator('a[href^="/places/1/items/12"]').first().click()
+  await page.getByLabel('Халапеньо').check()
+  await page.getByRole('button', { name: /Добавить ·/ }).click()
+  await page.getByRole('button', { name: 'Войти в аккаунт Шаурмы' }).click()
+  await login(page)
+  await expect(page.getByText(/Привязать Telegram к аккаунту/)).toBeVisible()
+  expect(links).toBe(0)
+  await page.getByRole('button', { name: 'Подтвердить привязку' }).click()
+  await page.getByRole('link', { name: 'Проверить заказ' }).click()
+  expect(links).toBe(1)
+  expect(adds).toBe(1)
+  await page.getByRole('button', { name: 'Telegram' }).click()
+  const orderRequest = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/v1/orders'))
+  await page.getByRole('button', { name: /Заказать ·/ }).click()
+  const request = await orderRequest
+  expect(request.headers()['idempotency-key']).toBeTruthy()
+  expect(request.postDataJSON()).toEqual({})
+  await expect(page).toHaveURL(/\/orders\/\d+$/)
+  await expect(page.getByRole('button', { name: 'Отключить' })).toBeVisible()
+  expect(subscribed).toBe(true)
+})
+
+test('MAX restores a committed registration after a lost response', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = [completedOrder(105)]
+  await installBackend(page, backend)
+  await page.addInitScript(() => {
+    Object.assign(window, { WebApp: { initData: 'max-launch', initDataUnsafe: { start_param: 'order_105' } } })
+  })
+  let registered = false
+  await page.route('**/integrations/v1/auth/miniapp/session', route => {
+    expect(route.request().postDataJSON()).toEqual({ provider: 'MAX', init_data: 'max-launch' })
+    return route.fulfill({ json: registered
+      ? { state: 'AUTHENTICATED', session: { access_token: tokenFor(backend.state.accounts[0]!), token_type: 'Bearer', expires_in: 900 } }
+      : { state: 'ACCOUNT_REQUIRED', miniapp_ticket: 'ticket', expires_in: 300 } })
+  })
+  await page.route('**/integrations/v1/auth/miniapp/register', route => {
+    registered = true
+    return route.abort()
+  })
+  await page.goto('/#WebAppData=example')
+  await page.getByRole('button', { name: 'Продолжить с MAX' }).click()
+  await expect(page.getByRole('heading', { name: 'Заказ №105' })).toBeVisible()
+})
 
 test('catalog loads published photos and preserves frames for missing place and dish photos', async ({ page }) => {
   const backend = new FixtureBackend()
@@ -88,6 +189,151 @@ test('catalog loads published photos and preserves frames for missing place and 
   const dishImage = page.locator('.item-overview__art img')
   await expect(dishImage).toHaveAttribute('alt', '')
   await expectPhotoToFillFrame(dishImage)
+})
+
+const yandexTiles = 'https://tiles.api-maps.yandex.ru/v1/tiles/**'
+const osmTiles = 'https://tile.openstreetmap.org/**'
+const testTile = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF8sAAAAASUVORK5CYII=', 'base64')
+
+test('places map switches layers and restores the selected point and viewport after visiting its menu', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.places[1]!.coordinates = { latitude: 54.735162, longitude: 55.958481 }
+  await installBackend(page, backend)
+  let tileRequests = 0
+  for (const tiles of [yandexTiles, osmTiles]) {
+    await page.route(tiles, route => {
+      tileRequests += 1
+      return route.fulfill({ contentType: 'image/png', body: testTile })
+    })
+  }
+  await page.goto('/')
+  const mapLink = page.getByRole('link', { name: 'Карта точек' })
+  await expect(mapLink).toBeVisible()
+  expect(tileRequests).toBe(0)
+  await mapLink.click()
+  await expect(page).toHaveURL('/?view=map')
+  const map = page.getByRole('region', { name: 'Метки точек самовывоза' })
+  const parkPin = map.getByRole('button', { name: 'Шаурма у Парка' })
+  await expect(map.getByRole('button', { name: /Шаурма/ })).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Яндекс Карты' })).toHaveAttribute('aria-pressed', 'true')
+
+  await parkPin.press('Enter')
+  await expect(parkPin).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Приблизить' }).click()
+  const viewport = await page.evaluate(() => window.history.state.placeMap.viewport)
+  await page.getByRole('button', { name: 'OpenStreetMap' }).click()
+  await expect(page.getByRole('button', { name: 'OpenStreetMap' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(parkPin).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.evaluate(() => window.history.state.placeMap.viewport)).toEqual(viewport)
+
+  await page.getByRole('link', { name: 'Посмотреть меню' }).click()
+  await expect(page).toHaveURL('/places/2')
+  await page.goBack()
+  await expect(parkPin).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.evaluate(() => window.history.state.placeMap.viewport)).toEqual(viewport)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'OpenStreetMap' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'К списку' }).click()
+  await expect(mapLink).toBeFocused()
+})
+
+test('zoom buttons keep the selected pin anchored on both map layers', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.places[1]!.coordinates = { latitude: 54.735162, longitude: 55.958481 }
+  await installBackend(page, backend)
+  for (const tiles of [yandexTiles, osmTiles]) {
+    await page.route(tiles, route => route.fulfill({ contentType: 'image/png', body: testTile }))
+  }
+  await page.goto('/?view=map')
+  const map = page.getByRole('region', { name: 'Метки точек самовывоза' })
+  const pin = map.getByRole('button', { name: 'Шаурма у Парка' })
+  const pinTip = () => pin.evaluate(marker => {
+    const mapBounds = marker.closest('.leaflet-container')!.getBoundingClientRect()
+    const bounds = marker.querySelector('.place-pin__dot')!.getBoundingClientRect()
+    return { x: bounds.left + bounds.width / 2 - mapBounds.left, y: bounds.bottom - mapBounds.top }
+  })
+
+  const unselectedTip = await pinTip()
+  await pin.press('Enter')
+  await expect(pin).toHaveAttribute('aria-pressed', 'true')
+  expect(Math.abs((await pinTip()).y - unselectedTip.y)).toBeLessThan(3)
+
+  for (const provider of ['Яндекс Карты', 'OpenStreetMap', 'Яндекс Карты']) {
+    await page.getByRole('button', { name: provider, exact: true }).click()
+    await page.getByRole('button', { name: 'Показать все точки' }).click()
+    const startZoom = await page.evaluate(() => window.history.state.placeMap.viewport.zoom)
+    const startTip = await pinTip()
+    const zoomIn = page.getByRole('button', { name: 'Приблизить', exact: true })
+    await zoomIn.dblclick()
+    await expect.poll(() => page.evaluate(() => window.history.state.placeMap.viewport.zoom)).toBe(startZoom + 2)
+    const zoomedTip = await pinTip()
+    expect(Math.abs(zoomedTip.x - startTip.x)).toBeLessThan(3)
+    expect(Math.abs(zoomedTip.y - startTip.y)).toBeLessThan(3)
+    await expect(zoomIn).toBeEnabled()
+    await page.getByRole('button', { name: 'Отдалить', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => window.history.state.placeMap.viewport.zoom)).toBe(startZoom + 1)
+  }
+})
+
+test('places map falls back after a Yandex error and can retry OpenStreetMap', async ({ page }) => {
+  await installBackend(page, new FixtureBackend())
+  let osmAvailable = false
+  await page.route(yandexTiles, route => route.fulfill({ status: 403 }))
+  await page.route(osmTiles, route => osmAvailable
+    ? route.fulfill({ contentType: 'image/png', body: testTile })
+    : route.fulfill({ status: 503 }))
+  await page.goto('/?view=map')
+  await expect(page.getByText('Яндекс Карты недоступны. Показываем OpenStreetMap.')).toBeVisible()
+  const retry = page.getByRole('button', { name: 'Повторить загрузку' })
+  await expect(retry).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Все точки' }).getByRole('button')).toHaveCount(2)
+  expect(await page.evaluate(() => localStorage.getItem('shawarma-client:map-provider'))).toBeNull()
+  osmAvailable = true
+  await retry.click()
+  await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible()
+  await expect(retry).toBeHidden()
+})
+
+test('places map ignores late Yandex tiles after switching to OpenStreetMap', async ({ page }) => {
+  await installBackend(page, new FixtureBackend())
+  let releaseTiles!: () => void
+  const delayed = new Promise<void>(resolve => { releaseTiles = resolve })
+  let finishedTile!: () => void
+  const finished = new Promise<void>(resolve => { finishedTile = resolve })
+  await page.route(yandexTiles, async route => {
+    await delayed
+    await route.fulfill({ contentType: 'image/png', body: testTile }).catch(() => undefined)
+    finishedTile()
+  })
+  await page.route(osmTiles, route => route.fulfill({ contentType: 'image/png', body: testTile }))
+  try {
+    await page.goto('/?view=map', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('Яндекс Карты недоступны. Показываем OpenStreetMap.')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible()
+    releaseTiles()
+    await finished
+    await expect(page.getByRole('button', { name: 'OpenStreetMap' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('link', { name: 'OpenStreetMap contributors' })).toBeVisible()
+  } finally { releaseTiles() }
+})
+
+test('a point without coordinates can be selected with the keyboard even if there are no map markers', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.places[1]!.status = 'CLOSED'
+  await installBackend(page, backend)
+  await page.route(yandexTiles, route => route.fulfill({ contentType: 'image/png', body: testTile }))
+  await page.goto('/?view=map')
+  await expect(page.getByRole('region', { name: 'Метки точек самовывоза' }).getByRole('button', { name: /Шаурма/ })).toHaveCount(1)
+  backend.places[0]!.coordinates = null
+  await page.reload()
+  await expect(page.getByText('Точки пока не отмечены на карте.', { exact: false })).toBeVisible()
+  const park = page.getByRole('button', { name: /Шаурма у Парка.*На карте пока не отмечена/ })
+  await park.press('Space')
+  const selected = page.getByRole('region', { name: 'Шаурма у Парка' })
+  await expect(selected.getByRole('heading')).toBeFocused()
+  await expect(selected.getByText('Закрыто')).toBeVisible()
+  await selected.getByRole('link', { name: 'Посмотреть меню' }).click()
+  await expect(page).toHaveURL('/places/2')
 })
 
 test('menu shows an add refusal beside the dish and keeps keyboard focus', async ({ page }) => {

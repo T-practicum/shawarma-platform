@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, ArrowRight, Clock, Heart, MapPin, Navigation, Store } from '@lucide/vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { ArrowLeft, ArrowRight, Clock, Heart, Map as MapIcon, MapPin, Navigation, Store } from '@lucide/vue'
 import { useSessionStore } from '@/modules/auth/session'
 import { api, errorMessage, type Place } from '@/shared/api'
 import { formatCoordinates, placeMapUrl } from '@/shared/lib/coordinates'
@@ -10,16 +11,42 @@ import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import CatalogPhoto from './CatalogPhoto.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import { useFavorites } from './favorites'
+import type { PlaceMapContext } from './usePlaceMap'
 
+const PlacesMap = defineAsyncComponent(() => import('./PlacesMap.vue'))
 const props = defineProps<{ favoritesOnly?: boolean }>()
+const route = useRoute()
+const router = useRouter()
+const mapView = computed(() => !props.favoritesOnly && route.query.view === 'map')
 const session = useSessionStore()
 const favorites = useFavorites()
 const publicPlaces = useQuery({ queryKey: ['places'], queryFn: ({ signal }) => api.listPlaces(signal), enabled: computed(() => !props.favoritesOnly), staleTime: 30_000, refetchInterval: 60_000 })
 const placesQuery = computed(() => props.favoritesOnly ? favorites.query : publicPlaces)
 const grid = ref<HTMLElement>()
 const heading = ref<HTMLHeadingElement>()
+const mapLink = ref<HTMLAnchorElement>()
 const hours = (time: string) => time.slice(0, 5)
 function pauseTime(value?: string | null) { return value ? new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Yekaterinburg', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '' }
+
+watch(mapView, (open) => {
+  const target = open ? heading.value : mapLink.value
+  target?.focus({ preventScroll: true })
+}, { flush: 'post' })
+
+function showList() {
+  if (window.history.state?.fromPlacesList && window.history.state?.back) router.back()
+  else void router.replace({ query: { ...route.query, view: undefined } })
+}
+
+function readMapContext(): PlaceMapContext | undefined {
+  return window.history.state?.placeMap
+}
+
+function saveMapContext(placeMap: PlaceMapContext) {
+  if (route.path === '/' && mapView.value) {
+    window.history.replaceState({ ...window.history.state, placeMap }, '')
+  }
+}
 
 async function toggleFavorite(place: Place, button: HTMLButtonElement) {
   if (!props.favoritesOnly || document.activeElement !== button) return favorites.toggle(place)
@@ -38,12 +65,18 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
 <template>
   <main id="main-content" class="page">
     <RouterLink v-if="favoritesOnly" to="/" class="back-link"><ArrowLeft :size="18" aria-hidden="true" />Все точки</RouterLink>
+    <button v-else-if="mapView" type="button" class="back-link places-back" @click="showList"><ArrowLeft :size="18" aria-hidden="true" />К списку</button>
     <div class="page-heading places-heading">
       <div class="page-heading__copy">
-        <span v-if="!favoritesOnly" class="eyebrow">Самовывоз · Оплата на кассе</span>
-        <h1 ref="heading" tabindex="-1">{{ favoritesOnly ? 'Избранные точки' : 'Где заберёте заказ?' }}</h1>
+        <span v-if="!favoritesOnly && !mapView" class="eyebrow">Самовывоз · Оплата на кассе</span>
+        <h1 ref="heading" tabindex="-1">{{ mapView ? 'Карта точек' : favoritesOnly ? 'Избранные точки' : 'Где заберёте заказ?' }}</h1>
       </div>
-      <RouterLink v-if="!favoritesOnly" to="/favorites" class="button button--secondary favorites-link"><Heart :size="20" aria-hidden="true" />Избранное</RouterLink>
+      <div v-if="!favoritesOnly && !mapView" class="places-actions">
+        <RouterLink v-slot="{ href, navigate }" :to="{ query: { ...route.query, view: 'map' } }" :state="{ fromPlacesList: true }" custom>
+          <a ref="mapLink" :href="href" class="button button--secondary" @click="navigate"><MapIcon :size="20" aria-hidden="true" />Карта точек</a>
+        </RouterLink>
+        <RouterLink to="/favorites" class="button button--secondary"><Heart :size="20" aria-hidden="true" />Избранное</RouterLink>
+      </div>
     </div>
     <div v-if="!favoritesOnly && session.isAuthenticated && favorites.query.isError.value" class="stale-notice" role="status"><span>Не удалось загрузить избранное.</span><button type="button" class="text-link" @click="favorites.query.refetch()">Обновить избранное</button></div>
     <div v-if="favorites.failure.value" class="notice notice--error" role="alert">{{ favorites.failure.value.message }}</div>
@@ -55,6 +88,7 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
         <StatePanel v-if="favoritesOnly" title="В избранном пока пусто" message="Нажмите на сердечко рядом с точкой, чтобы сохранить её."><RouterLink to="/" class="button button--secondary">Выбрать точку</RouterLink></StatePanel>
         <StatePanel v-else title="Точки пока не добавлены" message="Здесь появятся места, в которых можно заказать еду. Попробуйте зайти позже." action-label="Обновить" @action="placesQuery.refetch()" />
       </template>
+      <PlacesMap v-else-if="mapView" :places="placesQuery.data.value" :initial-context="readMapContext()" @context-change="saveMapContext" />
       <div v-else ref="grid" class="place-grid">
         <article v-for="(place, index) in placesQuery.data.value" :key="place.id" class="surface place-card">
           <div class="place-card__cover">
@@ -87,7 +121,12 @@ async function toggleFavorite(place: Place, button: HTMLButtonElement) {
 
 <style scoped>
 .places-heading { flex-wrap: wrap; align-items: center; }
-.favorites-link { flex-shrink: 0; }
+.places-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.places-actions .button { padding-inline: 14px; }
+.places-back { padding-inline: 0; border: 0; background: transparent; }
+@media (max-width: 359px) {
+  .places-actions .button { padding-inline: 12px; font-size: 14px; }
+}
 .place-card__favorite { position: absolute; right: 12px; top: 12px; border-radius: 50%; }
 .place-card__favorite:not([aria-pressed='true']) { background: var(--color-surface); }
 </style>

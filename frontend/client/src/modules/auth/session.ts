@@ -4,6 +4,7 @@ import type { TokenResponse } from '../../shared/api/schemas'
 import { ApiError } from '../../shared/api/errors'
 import { queryClient } from '../../shared/api/cache'
 import { environment, readStorage, writeStorage } from '../../shared/lib/storage'
+import { provider } from '../miniapp/launch'
 
 type Customer = { user_id: number; name: string }
 export type SessionContext = { userId: number; generation: number }
@@ -71,7 +72,7 @@ export const useSessionStore = defineStore('customer-session', () => {
   let restorePromise: Promise<boolean> | null = null
   let pendingLogout: Promise<void> | null = null
 
-  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(authChannelName) : null
+  const channel = !provider && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(authChannelName) : null
 
   function postBroadcast(message: AuthBroadcast) {
     try { channel?.postMessage(message) } catch { /* Multi-tab sync is best-effort. */ }
@@ -178,7 +179,7 @@ export const useSessionStore = defineStore('customer-session', () => {
     logoutReason.value = null
     restoreError.value = null
     initialized.value = true
-    writeStorage('session', sessionKey, response.access_token)
+    if (!provider) writeStorage('session', sessionKey, response.access_token)
     if (incrementGeneration) clearPrivate()
     scheduleTimers()
     if (broadcast) postBroadcast({ type: 'token', response })
@@ -234,7 +235,8 @@ export const useSessionStore = defineStore('customer-session', () => {
       }
       const next = decodeCustomerToken(response.access_token)
       if (user.value && next.user.user_id !== user.value.user_id) {
-        login(response, true)
+        if (provider) clearLocalSession('unauthorized', false)
+        else login(response, true)
         throw new ApiError('Сессия изменилась', { kind: 'session-changed' })
       }
       applyRefreshedToken(response, true)
@@ -266,6 +268,10 @@ export const useSessionStore = defineStore('customer-session', () => {
   }
 
   async function restore(): Promise<boolean> {
+    if (provider) {
+      initialized.value = true
+      return isAuthenticated.value
+    }
     if (initialized.value) return isAuthenticated.value
     if (restorePromise) return restorePromise
     const task = (async () => {

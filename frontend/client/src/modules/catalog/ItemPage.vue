@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { ArrowLeft, ShoppingBag, Check, LoaderCircle, CircleAlert, Plus, X } from '@lucide/vue'
 import { api, errorMessage } from '@/shared/api/client'
 import { useDraftStore } from '@/modules/catalog/draft'
+import { useSessionStore } from '@/modules/auth/session'
 import { routeId } from '@/shared/lib/navigation'
 import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
@@ -27,6 +28,7 @@ const itemId = computed(() => routeId(route.params.itemId))
 const validIds = computed(() => placeId.value !== null && itemId.value !== null)
 const menuPath = computed(() => ({ path: placeId.value !== null ? `/places/${placeId.value}` : '/', query: typeof route.query.category === 'string' ? { category: route.query.category } : {} }))
 const draft = useDraftStore()
+const session = useSessionStore()
 const menuQuery = useQuery({ queryKey: computed(() => ['menu', placeId.value]), queryFn: ({ signal }) => api.getMenu(placeId.value!, signal), enabled: validIds, staleTime: 0 })
 const placeQuery = useQuery({ queryKey: computed(() => ['place', placeId.value]), queryFn: ({ signal }) => api.getPlace(placeId.value!, signal), enabled: validIds, staleTime: 20_000 })
 const item = computed(() => menuQuery.data.value?.find(value => value.id === itemId.value))
@@ -56,6 +58,11 @@ const { commands, blocked, dialogOpen, saving, error, addedItemId, oldPlaceName,
 const disabled = computed(() => !item.value?.is_available || invalidOptions.value || !totalValid.value || saving.value || commands.busy || blocked.value)
 const buttonLabel = computed(() => saving.value ? 'Добавляем…' : `${addedItemId.value === itemId.value ? 'Добавить ещё' : 'Добавить'} · ${money(totalCents.value / 100)}`)
 function add() { if (item.value && placeId.value !== null) void requestAdd(placeId.value,item.value,selected.value,quantity.value) }
+watch([item, menuQuery.isFetching, placeQuery.isFetching, () => session.isAuthenticated], () => {
+  if (!session.isAuthenticated || menuQuery.isFetching.value || placeQuery.isFetching.value || !item.value) return
+  const resume = draft.takeAdd(item.value, session.generation)
+  if (resume && !disabled.value && menuQuery.isSuccess.value && placeQuery.isSuccess.value && placeQuery.data.value?.status === 'OPEN') add()
+}, { immediate: true })
 async function refresh() { await Promise.all([placeQuery.refetch(), menuQuery.refetch()]) }
 function leaveItem() { void router.push(menuPath.value) }
 function backdrop(event: MouseEvent) {

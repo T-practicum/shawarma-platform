@@ -3,6 +3,9 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 COPY . .
+ARG VITE_YANDEX_TILES_API_KEY
+ARG VITE_OSM_TILE_URL
+ARG VITE_OSM_TILE_ATTRIBUTION
 RUN npm run api:check && npm run build
 
 FROM nginx:1.30-alpine

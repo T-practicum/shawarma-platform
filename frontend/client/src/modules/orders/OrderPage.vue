@@ -14,6 +14,8 @@ import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import OrderReorderAction from './OrderReorderAction.vue'
 import OrderReviewCard from './OrderReviewCard.vue'
+import Notifications from '../miniapp/Notifications.vue'
+import { provider } from '../miniapp/launch'
 import { useOrderReorder } from './useOrderReorder'
 
 const route = useRoute()
@@ -74,6 +76,7 @@ function repeatOrder() {
             <p v-if="order.data.value.cancellation_reason" class="cancellation-reason">{{ reasons[order.data.value.cancellation_reason] }}</p><p v-if="order.data.value.cancellation_comment" class="muted">{{ order.data.value.cancellation_comment }}</p>
             <p v-if="order.data.value.ready_at" class="small muted">Готов с {{ formatTime(order.data.value.ready_at) }}</p><p v-if="order.data.value.completed_at" class="small muted">Выдан {{ formatDate(order.data.value.completed_at) }}</p><p v-if="order.data.value.cancelled_at" class="small muted">Отменён {{ formatDate(order.data.value.cancelled_at) }}</p>
           </section>
+          <Notifications v-if="provider && !['COMPLETED', 'CANCELLED'].includes(order.data.value.status)" :order-id="order.data.value.order_id" />
           <OrderReviewCard
             v-if="order.data.value.status === 'COMPLETED' && order.data.value.review !== undefined"
             :key="`${session.generation}:${order.data.value.order_id}`"

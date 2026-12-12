@@ -270,6 +270,19 @@ describe('batch cart additions', () => {
 })
 
 describe('checkout outcomes and recovery', () => {
+  it('replays a lost response using the original key and confirmed order only', async () => {
+    login()
+    let attempts = 0
+    const fetch = mockCheckout(async () => ++attempts === 1 ? body({}, 503) : body(order, 201))
+    const checkout = useCheckoutStore()
+    expect(await checkout.submit(cart)).toBeNull()
+    const pending = readMarker(7)!
+    expect(pending.body).toEqual({})
+    expect((await checkout.retry())?.order_id).toBe(105)
+    const posts = fetch.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'POST')
+    expect(posts.map(request => request.headers.get('Idempotency-Key'))).toEqual([pending.attemptId, pending.attemptId])
+    expect(readMarker(7)).toBeNull()
+  })
   it.each([404, 500])('retains unknown after a post-commit %s response', async (status) => {
     login(); mockCheckout(body({ code: status === 404 ? 'RESOURCE_NOT_FOUND' : 'INTERNAL_ERROR', status }, status))
     const checkout = useCheckoutStore()

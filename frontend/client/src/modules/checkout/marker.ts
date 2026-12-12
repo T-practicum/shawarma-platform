@@ -3,7 +3,12 @@ import { ApiError } from '../../shared/api/errors'
 import { idSchema, type Cart } from '../../shared/api/schemas'
 import { environment, inspectStorage, readStorage, writeStorage } from '../../shared/lib/storage'
 
-export const markerSchema = z.object({ environment: z.string(), userId: idSchema, attemptId: z.string().min(1), startedAt: z.iso.datetime(), placeId: idSchema, fingerprint: z.string(), state: z.enum(['submitting', 'unknown']), orderId: idSchema.nullable().default(null) })
+export const markerSchema = z.object({
+  environment: z.string(), userId: idSchema, attemptId: z.string().min(1), startedAt: z.iso.datetime(),
+  placeId: idSchema, fingerprint: z.string(), state: z.enum(['submitting', 'unknown']), orderId: idSchema.nullable().default(null),
+  body: z.object({ promo_code: z.string().optional() }).optional(),
+  notify: z.enum(['TELEGRAM', 'MAX']).optional(),
+})
 export type CheckoutMarker = z.infer<typeof markerSchema>
 const receiptSchema = markerSchema.pick({ environment: true, userId: true, attemptId: true, startedAt: true }).extend({ orderId: idSchema })
 export type CheckoutReceipt = z.infer<typeof receiptSchema>

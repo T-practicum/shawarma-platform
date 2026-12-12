@@ -6,6 +6,9 @@ import { api, ApiError, errorMessage } from '@/shared/api/client'
 import { routeId, safeReturnPath } from '@/shared/lib/navigation'
 import { useSessionStore } from '@/modules/auth/session'
 import { useDraftStore } from '@/modules/catalog/draft'
+import { provider, channelName } from '@/modules/miniapp/launch'
+import { exchange, GatewayError, launchError, linkMiniapp, registerMiniapp, ticket } from '@/modules/miniapp/gateway'
+import type { TokenResponse } from '@/shared/api/schemas'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
@@ -42,6 +45,37 @@ const phone = ref(typeof route.query.phone === 'string' ? route.query.phone : ''
 const password = ref('')
 const showPassword = ref(false)
 const busy = ref(false)
+const existing = ref(false)
+const verified = ref<TokenResponse | null>(null)
+const messenger = provider ? channelName[provider] : ''
+async function continueMiniapp() {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    if (!ticket.value) {
+      await exchange()
+    } else {
+      const token = verified.value ?? await registerMiniapp()
+      if (verified.value) await linkMiniapp(token.access_token)
+      verified.value = null
+      ticket.value = ''
+      session.login(token, false)
+    }
+    if (session.isAuthenticated) await router.replace(returnTo.value)
+  } catch (cause) {
+    verified.value = null
+    existing.value = false
+    ticket.value = ''
+    if (cause instanceof GatewayError && cause.code === 'MESSENGER_IDENTITY_CONFLICT') {
+      error.value = 'К аккаунту уже подключён другой профиль. Проверьте аккаунт и повторите вход.'
+    } else {
+      await exchange()
+      if (session.isAuthenticated) await router.replace(returnTo.value)
+      else if (ticket.value) error.value = 'Не удалось подтвердить вход. Повторите попытку.'
+    }
+  } finally { busy.value = false }
+}
 const retryingRestore = ref(false)
 const stage = ref<'register' | 'login'>('login')
 const error = ref('')
@@ -113,6 +147,11 @@ async function submit() {
     stage.value = 'login'
     const token = await api.login(credentials, controller.signal)
     if (session.generation !== generation) return
+    if (messenger) {
+      password.value = ''
+      verified.value = token
+      return
+    }
     session.login(token)
     touched.password = false
     password.value = ''
@@ -148,13 +187,23 @@ async function submit() {
         <div v-else-if="sessionEndedNotice" class="notice notice--warning" role="status">Сессия завершилась. Войдите снова, чтобы продолжить.</div>
         <div v-if="route.query.registered === '1' && !error" class="notice notice--success" role="status">Аккаунт создан. Войдите, чтобы продолжить.</div>
         <div v-if="error" class="notice" :class="accountCreatedNotice ? 'notice--success' : 'notice--error'" role="alert"><div class="notice__copy"><p>{{ error }}</p><RouterLink v-if="suggestLogin" :to="{ path: '/login', query: switchQuery }" class="text-link">Войти с этим телефоном</RouterLink></div></div>
-        <form ref="form" class="auth-form" novalidate @submit.prevent="submit">
+        <div v-if="messenger" class="auth-form">
+          <p v-if="launchError" class="notice notice--warning" role="status">{{ launchError }}</p>
+          <p v-if="verified">Привязать {{ messenger }} к аккаунту с телефоном {{ phone }}?</p>
+          <button v-if="!existing || verified" class="button button--primary button--full" type="button" :disabled="busy" @click="continueMiniapp">
+            {{ verified ? 'Подтвердить привязку' : ticket ? `Продолжить с ${messenger}` : 'Повторить вход' }}
+          </button>
+          <button v-if="ticket" type="button" class="text-link" :disabled="busy" @click="existing = !existing; verified = null; error = ''">
+            {{ existing ? 'Вернуться к выбору' : 'Войти в аккаунт Шаурмы' }}
+          </button>
+        </div>
+        <form v-if="!messenger || (existing && !verified && ticket)" ref="form" class="auth-form" novalidate @submit.prevent="submit">
           <div v-if="register" class="form-field"><label for="customer-name">Имя</label><input id="customer-name" v-model="name" name="name" autocomplete="given-name" :disabled="busy" :aria-invalid="touched.name && !!errors.name" :aria-describedby="touched.name && errors.name ? 'name-error' : undefined" @blur="touched.name = true" /><p v-if="touched.name && errors.name" id="name-error" class="field-error">{{ errors.name }}</p></div>
           <div class="form-field"><label for="customer-phone">Телефон</label><input id="customer-phone" v-model="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" :disabled="busy" :aria-invalid="touched.phone && !!errors.phone" :aria-describedby="touched.phone && errors.phone ? 'phone-error' : undefined" @blur="touched.phone = true" /><p v-if="touched.phone && errors.phone" id="phone-error" class="field-error">{{ errors.phone }}</p></div>
           <div class="form-field"><label for="customer-password">Пароль</label><div class="password-field"><input id="customer-password" v-model="password" name="password" :type="showPassword ? 'text' : 'password'" :autocomplete="register ? 'new-password' : 'current-password'" :disabled="busy" :aria-invalid="touched.password && !!errors.password" :aria-describedby="touched.password && errors.password ? 'password-error' : register ? 'password-hint' : undefined" @blur="touched.password = true" /><button type="button" class="icon-button" :aria-label="showPassword ? 'Скрыть пароль' : 'Показать пароль'" :aria-pressed="showPassword" :disabled="busy" @click="showPassword = !showPassword"><EyeOff v-if="showPassword" :size="20" aria-hidden="true" /><Eye v-else :size="20" aria-hidden="true" /></button></div><p v-if="touched.password && errors.password" id="password-error" class="field-error">{{ errors.password }}</p><p v-else-if="register" id="password-hint" class="field-hint">От 8 до 64 символов</p></div>
-          <div class="auth-form__footer"><button type="submit" class="button button--primary button--full" :disabled="busy"><LoaderCircle v-if="busy" class="spin" :size="20" aria-hidden="true" />{{ busy ? stage === 'register' ? 'Создаём аккаунт…' : 'Входим…' : register ? 'Создать аккаунт' : 'Войти' }}</button><p v-if="draft.itemId && !reviewsRoute" class="field-hint">Выбранное блюдо сохранено. После входа вы сможете проверить и добавить его.</p></div>
+          <div class="auth-form__footer"><button type="submit" class="button button--primary button--full" :disabled="busy"><LoaderCircle v-if="busy" class="spin" :size="20" aria-hidden="true" />{{ busy ? stage === 'register' ? 'Создаём аккаунт…' : 'Входим…' : register ? 'Создать аккаунт' : 'Войти' }}</button><p v-if="draft.itemId && !reviewsRoute && !provider" class="field-hint">Выбранное блюдо сохранено. После входа вы сможете проверить и добавить его.</p></div>
         </form>
-        <p class="auth-switch">{{ register ? 'Уже есть аккаунт?' : 'Впервые здесь?' }}<RouterLink :to="{ path: register ? '/login' : '/register', query: switchQuery }" class="text-link">{{ register ? 'Войти' : 'Создать аккаунт' }}</RouterLink></p>
+        <p v-if="!messenger" class="auth-switch">{{ register ? 'Уже есть аккаунт?' : 'Впервые здесь?' }}<RouterLink :to="{ path: register ? '/login' : '/register', query: switchQuery }" class="text-link">{{ register ? 'Войти' : 'Создать аккаунт' }}</RouterLink></p>
       </section>
     </div>
   </main>
