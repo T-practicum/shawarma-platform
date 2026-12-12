@@ -1,5 +1,10 @@
-package bots;
+package bots.channels.telegram;
 
+import static bots.channels.telegram.TelegramMessages.MENU_TITLE;
+
+import bots.channels.Channel;
+import bots.channels.LaunchData;
+import bots.web.Failure;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -15,19 +20,18 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 @ConditionalOnProperty(name = "telegram.enabled", havingValue = "true")
-class Telegram implements Channel {
-    private static final Logger LOG = LoggerFactory.getLogger(Telegram.class);
-    private static final String MENU_TITLE = "Открыть приложение";
+public class TelegramChannel implements Channel {
+    private static final Logger LOG = LoggerFactory.getLogger(TelegramChannel.class);
     private volatile boolean menuReady;
     private final String token;
     private final String secret;
     private final String launch;
     private final String app;
-    private final String support;
+    private final TelegramMessages messages;
     private final ObjectMapper json;
     private final RestClient http;
 
-    Telegram(
+    public TelegramChannel(
             @Value("${telegram.token}") String token,
             @Value("${telegram.secret}") String secret,
             @Value("${telegram.name}") String name,
@@ -46,13 +50,13 @@ class Telegram implements Channel {
         this.secret = secret;
         this.launch = "https://t.me/" + name + "?startapp=";
         this.app = app;
-        this.support = support;
+        this.messages = new TelegramMessages(app, support);
         this.json = json;
         this.http = builder.clone().baseUrl(url + "/bot" + token).build();
     }
 
     @Scheduled(fixedDelay = 30000, initialDelayString = "${bots.initial-ms:0}")
-    void configureMenu() {
+    public void configureMenu() {
         if (menuReady) return;
         try {
             menuReady = menuMatches();
@@ -84,14 +88,17 @@ class Telegram implements Channel {
                 && (url.equals(app) || url.equals(app + "/"));
     }
 
+    @Override
     public Provider provider() {
         return Provider.TELEGRAM;
     }
 
+    @Override
     public String launchUrl(String payload) {
         return launch + payload;
     }
 
+    @Override
     public Identity verify(String raw) {
         LaunchData data = LaunchData.verify(raw, token, json);
         String id = data.user().path("id").asString();
@@ -102,6 +109,7 @@ class Telegram implements Channel {
                 data.timestamp());
     }
 
+    @Override
     public Update parse(String header, JsonNode body) {
         Channel.checkSecret(header, secret);
         return parseUpdate(body);
@@ -119,7 +127,7 @@ class Telegram implements Channel {
         return response.path("result");
     }
 
-    Update parseUpdate(JsonNode body) {
+    public Update parseUpdate(JsonNode body) {
         boolean membership = body.has("my_chat_member");
         JsonNode event = body.path(membership ? "my_chat_member" : "message");
         JsonNode chat = event.path("chat");
@@ -151,45 +159,12 @@ class Telegram implements Channel {
                 membership ? null : reply);
     }
 
-    private Map<String, Object> webApp(String title, String startParam) {
-        String url = startParam.isEmpty()
-                ? app
-                : org.springframework.web.util.UriComponentsBuilder.fromUriString(app)
-                        .replaceQueryParam("tgWebAppStartParam", startParam)
-                        .build()
-                        .toUriString();
-        return Map.of("text", title, "web_app", Map.of("url", url));
-    }
-
-    private Map<String, Object> payload(String chat, Message message) {
-        if (message.orderId() == null && message.reply() == Reply.START) {
-            return Map.of(
-                    "chat_id",
-                    chat,
-                    "text",
-                    "Нажмите «" + MENU_TITLE + "» рядом с полем ввода, чтобы выбрать блюдо.\n\n"
-                            + "/menu — заказать\n/orders — мои заказы\n/help — помощь",
-                    "reply_markup",
-                    Map.of("remove_keyboard", true));
-        }
-        var buttons = message.orderId() != null
-                ? List.of(List.of(webApp("Открыть заказ", "order_" + message.orderId())))
-                : message.reply() == Reply.ORDERS
-                        ? List.of(List.of(webApp("Мои заказы", "orders")))
-                        : List.of(
-                                List.of(webApp("Заказать", "")),
-                                List.of(webApp("Мои заказы", "orders"), Map.of("text", "Помощь", "url", support)));
-        String text = message.orderId() == null && message.reply() == Reply.HELP
-                ? "Выберите точку и блюдо в приложении. В корзине можно включить уведомления о готовности заказа."
-                : message.text();
-        return Map.of("chat_id", chat, "text", text, "reply_markup", Map.of("inline_keyboard", buttons));
-    }
-
+    @Override
     public Result send(String chat, Message message) {
         try {
             JsonNode response = http.post()
                     .uri("/sendMessage")
-                    .body(payload(chat, message))
+                    .body(messages.payload(chat, message))
                     .retrieve()
                     .body(JsonNode.class);
             return response != null && response.path("ok").asBoolean(false)

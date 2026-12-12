@@ -1,5 +1,7 @@
-package bots;
+package bots.channels.telegram;
 
+import bots.notifications.BotUpdateService;
+import bots.web.Failure;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -11,27 +13,27 @@ import org.springframework.web.client.RestClientResponseException;
 @ConditionalOnProperty(
         name = {"telegram.enabled", "telegram.polling"},
         havingValue = "true")
-class TelegramPolling {
+public class TelegramPolling {
     private static final Logger LOG = LoggerFactory.getLogger(TelegramPolling.class);
-    private final Telegram telegram;
-    private final Routes routes;
+    private final TelegramChannel telegram;
+    private final BotUpdateService updates;
     private long offset;
     private boolean connected;
 
-    TelegramPolling(Telegram telegram, Routes routes) {
+    public TelegramPolling(TelegramChannel telegram, BotUpdateService updates) {
         this.telegram = telegram;
-        this.routes = routes;
+        this.updates = updates;
     }
 
     @Scheduled(fixedDelay = 1000)
-    void poll() {
+    public void poll() {
         try {
-            var updates = telegram.updates(offset);
+            var batch = telegram.updates(offset);
             if (!connected) LOG.info("Telegram polling connected");
             connected = true;
-            for (var body : updates) {
+            for (var body : batch) {
                 if (!body.path("update_id").isIntegralNumber()) throw Failure.invalid();
-                routes.receive(telegram.parseUpdate(body));
+                updates.receive(telegram.parseUpdate(body));
                 offset = body.path("update_id").asLong() + 1;
             }
         } catch (RuntimeException error) {

@@ -1,13 +1,17 @@
-package bots;
+package bots.maintenance;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Repository;
 
-@Component
-record GatewayCleanup(JdbcClient db) {
-    @Scheduled(fixedDelay = 3600000, initialDelay = 3600000)
-    void cleanup() {
+@Repository
+class CleanupRepository {
+    private final JdbcClient db;
+
+    CleanupRepository(JdbcClient db) {
+        this.db = db;
+    }
+
+    void deleteExpiredRecords() {
         db.sql("DELETE FROM pairings WHERE expires_at<now()-interval '1 day'").update();
         db.sql("DELETE FROM tickets WHERE expires_at<now()-interval '1 hour'").update();
         db.sql("DELETE FROM inbox WHERE received_at<now()-interval '7 days'").update();

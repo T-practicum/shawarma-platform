@@ -1,5 +1,6 @@
-package bots;
+package bots.channels;
 
+import bots.web.Failure;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -14,8 +15,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-record LaunchData(JsonNode user, long timestamp) {
-    static LaunchData verify(String raw, String token, ObjectMapper json) {
+public record LaunchData(JsonNode user, long timestamp) {
+    public static LaunchData verify(String raw, String token, ObjectMapper json) {
         if (raw == null || raw.isEmpty() || raw.length() > 16384) throw Failure.invalid();
         try {
             var fields = new TreeMap<String, String>();
@@ -47,7 +48,7 @@ record LaunchData(JsonNode user, long timestamp) {
         }
     }
 
-    String name() {
+    public String name() {
         String first = user.path("first_name").asString("").strip();
         return first.isBlank() || first.length() > 100 || first.indexOf('\0') >= 0 ? "Покупатель" : first;
     }

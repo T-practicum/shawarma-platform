@@ -1,4 +1,4 @@
-package bots;
+package bots.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
@@ -10,33 +10,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-
-class Failure extends RuntimeException {
-    final int status;
-    final String code;
-
-    Failure(int status, String code) {
-        super(code);
-        this.status = status;
-        this.code = code;
-    }
-
-    static Failure invalid() {
-        return new Failure(400, "VALIDATION_ERROR");
-    }
-
-    static Failure unauthorized() {
-        return new Failure(401, "AUTHENTICATION_FAILED");
-    }
-
-    static Failure missing() {
-        return new Failure(404, "RESOURCE_NOT_FOUND");
-    }
-
-    static Failure unavailable() {
-        return new Failure(503, "INTEGRATION_UNAVAILABLE");
-    }
-}
 
 @RestControllerAdvice
 class ApiErrors {

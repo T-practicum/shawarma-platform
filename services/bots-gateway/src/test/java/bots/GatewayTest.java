@@ -5,6 +5,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import bots.channels.Channel;
+import bots.channels.telegram.TelegramChannel;
+import bots.channels.telegram.TelegramPolling;
+import bots.identity.OneTimeCodes;
+import bots.identity.TicketService;
+import bots.identity.persistence.TicketRepository.Operation;
+import bots.notifications.BotUpdateService;
+import bots.notifications.DeliveryWorker;
+import bots.notifications.OrderFeedWorker;
+import bots.notifications.persistence.DeliveryQueue;
+import bots.web.Failure;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -27,6 +38,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -92,10 +104,10 @@ class GatewayTest {
     DeliveryQueue queue;
 
     @Autowired
-    Tickets tickets;
+    TicketService tickets;
 
     @Autowired
-    Routes routes;
+    BotUpdateService updates;
 
     @Autowired
     org.springframework.web.client.RestClient.Builder http;
@@ -163,6 +175,7 @@ class GatewayTest {
                 status = maxLinked ? 200 : 404;
                 result = maxLinked ? "{\"user_id\":7}" : "{\"code\":\"EXTERNAL_IDENTITY_NOT_LINKED\"}";
             } else if (path.equals("/internal/v1/external-auth/session")
+                    && "identity".equals(headers.getFirst("X-Integration-Token"))
                     && ((maxLinked && input.contains("max:42"))
                             || (telegramRegistered && input.contains("telegram:42")))) {
                 exchange.getResponseHeaders()
@@ -172,7 +185,9 @@ class GatewayTest {
                     && "identity".equals(headers.getFirst("X-Integration-Token"))) {
                 status = 404;
                 result = "{\"code\":\"EXTERNAL_IDENTITY_NOT_LINKED\"}";
-            } else if (path.equals("/internal/v1/external-auth/register") && input.contains("telegram:42")) {
+            } else if (path.equals("/internal/v1/external-auth/register")
+                    && "identity".equals(headers.getFirst("X-Integration-Token"))
+                    && input.contains("telegram:42")) {
                 if (telegramRegistered) {
                     status = 409;
                     result = "{\"code\":\"EXTERNAL_IDENTITY_CONFLICT\"}";
@@ -190,9 +205,13 @@ class GatewayTest {
                         result = "{\"access_token\":\"buyer\",\"token_type\":\"Bearer\",\"expires_in\":600}";
                     }
                 }
-            } else if (path.equals("/api/v1/auth/me") && "Bearer buyer".equals(headers.getFirst("Authorization"))) {
+            } else if (path.equals("/api/v1/auth/me")
+                    && !headers.containsKey("X-Integration-Token")
+                    && "Bearer buyer".equals(headers.getFirst("Authorization"))) {
                 result = "{\"user_id\":7}";
-            } else if (path.equals("/api/v1/orders/88") && "Bearer buyer".equals(headers.getFirst("Authorization"))) {
+            } else if (path.equals("/api/v1/orders/88")
+                    && !headers.containsKey("X-Integration-Token")
+                    && "Bearer buyer".equals(headers.getFirst("Authorization"))) {
                 result = "{\"order_id\":88,\"status\":\"COOKING\"}";
             } else {
                 status = 404;
@@ -298,12 +317,11 @@ class GatewayTest {
 
     @Test
     void ticketRejectsConcurrentRedemptionAndBindsRetryToFirstAccount() throws Exception {
-        String digest = OneTimeCodes.digest(OneTimeCodes.opaque());
-        tickets.issue(digest, new Tickets.Identity("max:42", "Ира"));
+        String digest = OneTimeCodes.digest(tickets.issue("max:42", "Ира"));
         var entered = new CompletableFuture<Void>();
         var release = new CompletableFuture<Void>();
         var first = CompletableFuture.runAsync(() -> assertThatThrownBy(() ->
-                        tickets.redeem(digest, Tickets.Operation.LINK, 7L, claim -> {
+                        tickets.redeem(digest, Operation.LINK, 7L, claim -> {
                             entered.complete(null);
                             release.orTimeout(10, TimeUnit.SECONDS).join();
                             throw Failure.unavailable();
@@ -311,22 +329,32 @@ class GatewayTest {
                 .hasMessage("INTEGRATION_UNAVAILABLE"));
         try {
             entered.get(10, TimeUnit.SECONDS);
-            assertThatThrownBy(() -> tickets.redeem(digest, Tickets.Operation.LINK, 7L, claim -> claim))
+            assertThatThrownBy(() -> tickets.redeem(digest, Operation.LINK, 7L, claim -> claim))
                     .hasMessage("MINIAPP_TICKET_IN_PROGRESS");
         } finally {
             release.complete(null);
             first.get(10, TimeUnit.SECONDS);
         }
-        assertThatThrownBy(() -> tickets.redeem(digest, Tickets.Operation.LINK, 8L, claim -> claim))
+        assertThatThrownBy(() -> tickets.redeem(digest, Operation.LINK, 8L, claim -> claim))
                 .hasMessage("MINIAPP_TICKET_IN_PROGRESS");
-        var retry = tickets.redeem(digest, Tickets.Operation.LINK, 7L, claim -> claim);
+        var retry = tickets.redeem(digest, Operation.LINK, 7L, claim -> claim);
         assertThat(retry.retry()).isTrue();
-        assertThat(retry.identity().subject()).isEqualTo("max:42");
+        assertThat(retry.subject()).isEqualTo("max:42");
+    }
+
+    @Test
+    void failedRouteWriteAllowsRetryOfTheSameUpdate() {
+        var invalid = new Channel.Update("telegram:123", null, "42", 123, true, Channel.Reply.START);
+        assertThatThrownBy(() -> updates.receive(invalid)).isInstanceOf(DataIntegrityViolationException.class);
+
+        var retry = new Channel.Update("telegram:123", "telegram:42", "42", 123, true, Channel.Reply.START);
+        updates.receive(retry);
+        assertThat(queue.pending()).isEqualTo(1);
     }
 
     @Test
     void pollingAcknowledgesCommittedUpdatesAndDeduplicatesRetries() {
-        var channel = new Telegram(
+        var channel = new TelegramChannel(
                 "123:test",
                 "wh_secret",
                 "test_bot",
@@ -335,7 +363,7 @@ class GatewayTest {
                 "https://example.org/help",
                 json,
                 http);
-        var polling = new TelegramPolling(channel, routes);
+        var polling = new TelegramPolling(channel, updates);
         polling.poll();
         assertThat(json.readTree(pollRequest).path("offset").asLong()).isZero();
         polling.poll();
@@ -352,7 +380,7 @@ class GatewayTest {
 
     @Test
     void menuLaunchesMiniAppAndStartDismissesLegacyKeyboard() {
-        var channel = new Telegram(
+        var channel = new TelegramChannel(
                 "123:test",
                 "wh_secret",
                 "test_bot",

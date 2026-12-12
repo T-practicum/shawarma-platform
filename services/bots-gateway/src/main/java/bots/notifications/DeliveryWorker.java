@@ -1,5 +1,11 @@
-package bots;
+package bots.notifications;
 
+import bots.channels.Channel;
+import bots.channels.ChannelRegistry;
+import bots.channels.ChannelRouteService;
+import bots.notifications.persistence.DeliveryQueue;
+import bots.platform.OrderUpdate;
+import bots.web.Failure;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -8,18 +14,18 @@ import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
 
 @Component
-class DeliveryWorker {
+public class DeliveryWorker {
     private static final int MAX_ATTEMPTS = 8;
     private final DeliveryQueue queue;
-    private final Routes routes;
-    private final Channels channels;
+    private final ChannelRouteService routes;
+    private final ChannelRegistry channels;
     private final MeterRegistry metrics;
     private final boolean paused;
 
     DeliveryWorker(
             DeliveryQueue queue,
-            Routes routes,
-            Channels channels,
+            ChannelRouteService routes,
+            ChannelRegistry channels,
             MeterRegistry metrics,
             @Value("${bots.delivery-paused:false}") boolean paused) {
         this.queue = queue;
@@ -35,7 +41,7 @@ class DeliveryWorker {
     }
 
     @Scheduled(fixedDelayString = "${bots.delivery-ms:300}", initialDelayString = "${bots.initial-ms:0}")
-    void deliver() {
+    public void deliver() {
         if (deliveryPaused()) return;
         for (int count = 0; count < 10; count++) {
             var job = queue.claim();

@@ -1,9 +1,10 @@
-package bots;
+package bots.platform;
 
+import bots.web.Failure;
 import tools.jackson.databind.JsonNode;
 
-record OrderUpdate(long id, Status status, String reason) {
-    enum Status {
+public record OrderUpdate(long id, Status status, String reason) {
+    public enum Status {
         CREATED,
         ACCEPTED,
         COOKING,

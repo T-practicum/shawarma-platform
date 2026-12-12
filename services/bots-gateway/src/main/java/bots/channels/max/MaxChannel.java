@@ -1,5 +1,8 @@
-package bots;
+package bots.channels.max;
 
+import bots.channels.Channel;
+import bots.channels.LaunchData;
+import bots.web.Failure;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,20 +47,24 @@ class MaxChannel implements Channel {
                 .build();
     }
 
+    @Override
     public Provider provider() {
         return Provider.MAX;
     }
 
+    @Override
     public String launchUrl(String payload) {
         return "https://max.ru/" + name + "?startapp=" + payload;
     }
 
+    @Override
     public Identity verify(String raw) {
         var data = LaunchData.verify(raw, token, json);
         return new Identity(
                 provider().prefix() + data.user().path("id").asString(), data.name(), null, data.timestamp());
     }
 
+    @Override
     public Update parse(String header, JsonNode body) {
         Channel.checkSecret(header, secret);
         String type = body.path("update_type").asString("");
@@ -91,6 +98,7 @@ class MaxChannel implements Channel {
         return Map.of("type", "open_app", "text", text, "web_app", name, "payload", payload);
     }
 
+    @Override
     public Result send(String chat, Message message) {
         var buttons = message.orderId() == null
                 ? List.of(
