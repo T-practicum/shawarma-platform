@@ -75,7 +75,7 @@ export const kitchenOrderSchema = z
     status: z.enum(['CREATED', 'ACCEPTED', 'COOKING', 'READY', 'COMPLETED', 'CANCELLED']),
     order_type: z.literal('PICKUP'),
     customer_name: textSchema,
-    total_amount: moneySchema.positive(),
+    total_amount: moneySchema,
     items: z
       .array(
         z.object({
