@@ -11,6 +11,7 @@ import bots.channels.telegram.TelegramPolling;
 import bots.identity.OneTimeCodes;
 import bots.identity.TicketService;
 import bots.identity.persistence.TicketRepository.Operation;
+import bots.maintenance.GatewayCleanup;
 import bots.notifications.BotUpdateService;
 import bots.notifications.DeliveryWorker;
 import bots.notifications.OrderFeedWorker;
@@ -102,6 +103,9 @@ class GatewayTest {
 
     @Autowired
     DeliveryQueue queue;
+
+    @Autowired
+    GatewayCleanup cleanup;
 
     @Autowired
     TicketService tickets;
@@ -249,6 +253,41 @@ class GatewayTest {
         db.sql("UPDATE delivery_control SET paused=false").update();
         feed = "{\"events\":[],\"next_cursor\":\"0\",\"has_more\":false}";
         orderFeed.poll();
+    }
+
+    @Test
+    void cleanupExpiresOnlyInactiveTerminalSubscriptionsAndKeepsCancellationHistory() {
+        db.sql("INSERT INTO routes(subject,user_id) VALUES ('telegram:42',7)").update();
+        db.sql("""
+                INSERT INTO order_states(order_id,status,updated_at) VALUES
+                    (1,'COMPLETED',now()-interval '31 days'),
+                    (2,'CANCELLED',now()-interval '31 days'),
+                    (3,'READY',now()-interval '31 days'),
+                    (4,'COMPLETED',now()-interval '29 days'),
+                    (5,'CANCELLED',now()-interval '31 days'),
+                    (6,'COMPLETED',now()-interval '31 days')
+                """).update();
+        db.sql("INSERT INTO subscriptions SELECT order_id,7,'telegram:42' FROM order_states")
+                .update();
+        db.sql("""
+                INSERT INTO deliveries(job_key,order_id,state,lease_id,due_at) VALUES
+                    ('2:CANCELLED',2,'SENT',NULL,now()),
+                    ('5:CANCELLED',5,'PENDING',NULL,now()),
+                    ('6:READY',6,'CANCELLED',gen_random_uuid(),now()+interval '1 minute')
+                """).update();
+
+        cleanup.cleanup();
+
+        assertThat(db.sql("SELECT order_id FROM subscriptions")
+                        .query(Long.class)
+                        .list())
+                .containsExactlyInAnyOrder(3L, 4L, 5L, 6L);
+        assertThat(db.sql("SELECT order_id FROM order_states").query(Long.class).list())
+                .containsExactlyInAnyOrder(2L, 3L, 4L, 5L, 6L);
+        assertThat(db.sql("SELECT state FROM deliveries WHERE order_id=2")
+                        .query(String.class)
+                        .single())
+                .isEqualTo("SENT");
     }
 
     private String launch(long timestamp) throws Exception {

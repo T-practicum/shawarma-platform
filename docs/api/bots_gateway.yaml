@@ -7,23 +7,29 @@ servers:
 paths:
   /webhooks/telegram:
     post:
+      summary: Принять обновление Telegram
       operationId: telegramWebhook
       security: [{ telegramSecret: [] }]
       requestBody: { $ref: '#/components/requestBodies/Update' }
       responses:
         '200': { description: Обновление обработано или пропущено }
+        '403': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /webhooks/max:
     post:
+      summary: Принять обновление MAX
       operationId: maxWebhook
       security: [{ maxSecret: [] }]
       requestBody: { $ref: '#/components/requestBodies/Update' }
       responses:
         '200': { description: Обновление обработано или пропущено }
+        '403': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /auth/miniapp/session:
     post:
+      summary: Обменять данные запуска на сессию или одноразовый билет
       operationId: exchangeLaunch
+      security: []
       requestBody:
         required: true
         content:
@@ -54,10 +60,13 @@ paths:
                       state: { type: string, enum: [ACCOUNT_REQUIRED] }
                       miniapp_ticket: { type: string }
                       expires_in: { type: integer }
+        '401': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /auth/miniapp/register:
     post:
+      summary: Зарегистрировать покупателя по одноразовому билету
       operationId: registerBuyer
+      security: []
       requestBody: { $ref: '#/components/requestBodies/Ticket' }
       responses:
         '201':
@@ -67,17 +76,23 @@ paths:
           content:
             application/json:
               schema: { $ref: './client_api.yaml#/components/schemas/TokenResponse' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /auth/miniapp/link:
     post:
+      summary: Привязать профиль мессенджера к аккаунту покупателя
       operationId: linkBuyer
       security: [{ customer: [] }]
       requestBody: { $ref: '#/components/requestBodies/Ticket' }
       responses:
         '204': { description: Профиль привязан }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /auth/miniapp/pairings:
     post:
+      summary: Создать ссылку для привязки мессенджера
       operationId: startPairing
       security: [{ customer: [] }]
       requestBody:
@@ -101,10 +116,13 @@ paths:
                   pairing_id: { type: string, format: uuid }
                   launch_url: { type: string, format: uri }
                   expires_in: { type: integer }
+        '401': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /auth/miniapp/pairings/claim:
     post:
+      summary: Получить код сверки по ссылке и данным запуска
       operationId: claimPairing
+      security: []
       requestBody:
         required: true
         content:
@@ -117,17 +135,23 @@ paths:
                 init_data: { type: string }
       responses:
         '200': { $ref: '#/components/responses/Pairing' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /auth/miniapp/pairings/{id}:
     get:
+      summary: Получить состояние заявки на привязку
       operationId: readPairing
       parameters: [{ $ref: '#/components/parameters/PairingId' }]
       security: [{ customer: [] }]
       responses:
         '200': { $ref: '#/components/responses/Pairing' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /auth/miniapp/pairings/{id}/confirm:
     post:
+      summary: Подтвердить привязку по коду сверки
       operationId: confirmPairing
       parameters: [{ $ref: '#/components/parameters/PairingId' }]
       security: [{ customer: [] }]
@@ -142,9 +166,13 @@ paths:
                 comparison_code: { type: string, pattern: '^[0-9]{6}$' }
       responses:
         '200': { $ref: '#/components/responses/Pairing' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /me/bot-channels:
     get:
+      summary: Получить доступные покупателю каналы уведомлений
       operationId: listChannels
       security: [{ customer: [] }]
       responses:
@@ -166,17 +194,22 @@ paths:
                         enabled: { type: boolean }
                         linked: { type: boolean }
                         can_notify: { type: boolean }
+        '401': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /orders/{orderId}/subscription:
     parameters:
       - { name: orderId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
     get:
+      summary: Получить настройки уведомлений о заказе
       operationId: readSubscription
       security: [{ customer: [] }]
       responses:
         '200': { $ref: '#/components/responses/Subscription' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
     put:
+      summary: Изменить настройки уведомлений о заказе
       operationId: saveSubscription
       security: [{ customer: [] }]
       requestBody:
@@ -186,6 +219,9 @@ paths:
             schema: { $ref: '#/components/schemas/Subscription' }
       responses:
         '200': { $ref: '#/components/responses/Subscription' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
@@ -195,6 +231,29 @@ components:
   parameters:
     PairingId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
   schemas:
+    GatewayError:
+      type: object
+      required: [timestamp, status, error, code, message, path]
+      properties:
+        timestamp: { type: string, format: date-time }
+        status: { type: integer }
+        error: { type: string }
+        code:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - AUTHENTICATION_FAILED
+            - ACCESS_DENIED
+            - RESOURCE_NOT_FOUND
+            - MINIAPP_TICKET_USED
+            - MINIAPP_TICKET_IN_PROGRESS
+            - MINIAPP_PAIRING_CONFLICT
+            - MESSENGER_IDENTITY_CONFLICT
+            - NOTIFICATION_CHANNEL_UNAVAILABLE
+            - RATE_LIMITED
+            - INTEGRATION_UNAVAILABLE
+        message: { type: string }
+        path: { type: string }
     Provider: { type: string, enum: [TELEGRAM, MAX] }
     Subscription:
       type: object
@@ -222,7 +281,7 @@ components:
       description: Ошибка запроса, авторизации, конфликта или временной недоступности
       content:
         application/json:
-          schema: { $ref: './_common.yaml#/components/schemas/ErrorResponse' }
+          schema: { $ref: '#/components/schemas/GatewayError' }
     Subscription:
       description: Согласие на уведомления
       content:

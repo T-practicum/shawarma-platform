@@ -126,6 +126,14 @@
 Частичный уникальный индекс `uq_customer_messenger_owner` допускает один профиль
 `telegram:` и один `max:` на клиента у каждого `issuer`.
 
+#### Таблица `order_creation_requests` (Повторное создание заказа)
+
+Для запроса с заголовком `Idempotency-Key` К1 сохраняет результат в транзакции создания заказа.
+Первичный ключ `(user_id, idempotency_key)` позволяет разным клиентам независимо использовать один UUID.
+При повторе К1 сравнивает `request_hash` (SHA-256 от типа заказа и нормализованного промокода)
+и возвращает актуальную карточку заказа по `order_id`. При несовпадении возвращает `ORDER_IDEMPOTENCY_CONFLICT`.
+Поле `order_id` индексировано, при удалении заказа запись удаляется каскадно.
+
 #### Таблица `carts` (Корзина клиента)
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -317,6 +325,17 @@
 
 Составные внешние ключи привязывают `photo_id` только к фотографии этой точки или блюда. Приложение обновляет привязку и состояния файлов одной транзакцией. Частичный индекс по `status` и `updated_at` покрывает записи для последующей очистки.
 
+#### Таблицы `order_status_events` и `order_status_event_cursor` (Журнал статусов)
+
+К2 записывает переход в `COOKING`, `READY`, `COMPLETED` или `CANCELLED` в той же транзакции,
+что и изменение заказа. Поле `cancellation_reason` заполнено только для отмены и обязательно при ней.
+Для поиска по заказу есть индекс на `order_id`.
+
+Единственная строка счётчика (`id = 1`) хранит последний `event_id`. Обновление счётчика удерживает
+блокировку до фиксации транзакции, чтобы читатель не пропустил более раннее событие.
+Курсор чтения содержит номер и уникальный `event_uuid`, по которому платформа обнаруживает
+замену события с тем же номером после восстановления базы.
+
 ---
 
 ### 2.3. Сквозные сущности (Общий контур обмена данными)
@@ -399,6 +418,10 @@
 | Таблица | Владелец | Клиентский контур (К1) | Бизнес-контур (К2) |
 |---|---|---|---|
 | `users` | К1 | SELECT, INSERT, UPDATE | SELECT `id` для проверки адресата промокода |
+| `customer_external_identities` | К1 | SELECT, INSERT | — |
+| `order_creation_requests` | К1 | SELECT, INSERT | — |
+| `order_status_events` | К2 | — | SELECT, INSERT |
+| `order_status_event_cursor` | К2 | — | SELECT, UPDATE |
 | `carts` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `cart_items` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `payments` | К1 | SELECT, INSERT, UPDATE | — |
@@ -416,7 +439,7 @@
 **Пояснения:**
 1. **`orders`:** К1 создаёт заказ (`INSERT`) в статусе `ACCEPTED`. К2 ведёт его жизненный цикл (`UPDATE`) и меняет только `status`, `cancellation_reason`, `cancellation_comment`, `cooking_started_at`, `ready_at`, `completed_at`, `cancelled_at` по правилам переходов статуса. Остальные поля, включая `customer_name` и `total_amount`, после создания заказа не изменяются. Физическое удаление заказов (`DELETE`) не выполняет ни один контур. Статусы MVP описаны в п. 1.1.
 2. **`order_items`:** К1 сохраняет весь состав в одной транзакции с заказом. После создания заказа ни один контур не добавляет, не меняет и не удаляет его позиции. Единственное исключение — обнуление `menu_item_id` ссылочным действием `ON DELETE SET NULL` при физическом удалении блюда (п. 3.2); в штатной работе блюда не удаляются, а архивируются (п. 3.3), так что это лишь страховка.
-3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), К2 — только заказы своей точки (`orders.place_id`).
+3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), сотрудники К2 — только заказы своей точки (`orders.place_id`). Для восстановления подписок служебный API К2 сверяет статусы по парам `(order_id, user_id)` без ограничения по точке и возвращает только совпавшие заказы.
 4. **К1 только читает `places`, `menu_items` и `modifiers`** (каталог, стоп-лист, статус точки; интеграционные точки 1–2 общей спецификации). Доступа к `employees` у К1 нет. Данные читаются напрямую из общей БД. Межконтурных вызовов API нет.
 5. **К2 проверяет `users.id` при выпуске персонального промокода.** Имя клиента для выдачи берётся из `orders.customer_name`.
 6. **`menu_items`:** у К2 нет `DELETE` — блюдо убирается из меню мягким удалением (`is_archived = true`, п. 3.3).
@@ -434,6 +457,10 @@ erDiagram
     %% КОМАНДА 1: Клиентский контур
     %% ==========================================
     USERS ||--o| CARTS : "имеет"
+    USERS ||--o{ CUSTOMER_EXTERNAL_IDENTITIES : "привязывает"
+    USERS ||--o{ ORDER_CREATION_REQUESTS : "отправляет"
+    ORDERS ||--o{ ORDER_CREATION_REQUESTS : "результат запроса"
+    ORDERS ||--o{ ORDER_STATUS_EVENTS : "меняет статус"
     USERS ||--o{ ORDERS : "оформляет"
     USERS ||--o{ REVIEWS : "пишет"
     USERS ||--o{ FAVORITES : "добавляет"
@@ -531,6 +558,35 @@ erDiagram
         numeric price "Добавочная цена (0.00 для исключений)"
         varchar type "ADDON | EXCLUSION"
         boolean is_available "Наличие модификатора"
+    }
+
+    CUSTOMER_EXTERNAL_IDENTITIES {
+        varchar issuer PK
+        varchar subject PK
+        bigint user_id FK
+        timestamptz created_at
+    }
+
+    ORDER_CREATION_REQUESTS {
+        bigint user_id PK, FK
+        uuid idempotency_key PK
+        varchar request_hash
+        bigint order_id FK
+        timestamptz created_at
+    }
+
+    ORDER_STATUS_EVENT_CURSOR {
+        smallint id PK
+        bigint last_event_id
+    }
+
+    ORDER_STATUS_EVENTS {
+        bigint event_id PK
+        uuid event_uuid UK
+        bigint order_id FK
+        varchar status
+        timestamptz occurred_at
+        varchar cancellation_reason "NULL при отсутствии отмены"
     }
 
     ORDERS {
