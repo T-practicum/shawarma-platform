@@ -2,15 +2,22 @@ package shawarma.business.kitchen.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import shawarma.business.kitchen.application.OrderEventService;
+import shawarma.business.kitchen.application.OrderEventService.Key;
 import shawarma.shared.order.CancellationReason;
 import shawarma.shared.order.OrderStatus;
 
@@ -19,6 +26,17 @@ import shawarma.shared.order.OrderStatus;
 public class OrderEventController {
 
     private final OrderEventService events;
+
+    @PostMapping("/internal/v1/order-statuses")
+    public List<OrderEventService.Snapshot> statuses(@Valid @RequestBody Selection selection) {
+        return events.statuses(selection.orders());
+    }
+
+    public record Selection(@NotEmpty @Size(max = 100) List<@Valid Key> orders) {
+        public Selection {
+            orders = orders == null || orders.stream().anyMatch(Objects::isNull) ? List.of() : List.copyOf(orders);
+        }
+    }
 
     @GetMapping("/internal/v1/order-events")
     public Page read(

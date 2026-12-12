@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -19,6 +20,22 @@ import shawarma.shared.order.OrderStatus;
 public class OrderStatusEventRepository {
 
     private final JdbcClient jdbc;
+
+    public record State(long orderId, long userId, OrderStatus status, CancellationReason reason) {}
+
+    public List<State> statuses(Set<Long> orderIds) {
+        return jdbc.sql("SELECT id, user_id, status, cancellation_reason FROM orders WHERE id IN (:ids)")
+                .param("ids", orderIds)
+                .query((row, index) -> {
+                    String reason = row.getString("cancellation_reason");
+                    return new State(
+                            row.getLong("id"),
+                            row.getLong("user_id"),
+                            OrderStatus.valueOf(row.getString("status")),
+                            reason == null ? null : CancellationReason.valueOf(reason));
+                })
+                .list();
+    }
 
     public void append(long orderId, OrderStatus status, Instant occurredAt, CancellationReason reason) {
         // Блокировка счётчика удерживается до коммита перехода.

@@ -1,0 +1,106 @@
+package bots;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
+import tools.jackson.core.JacksonException;
+
+@Component
+class DeliveryWorker {
+    private static final int MAX_ATTEMPTS = 8;
+    private final DeliveryQueue queue;
+    private final Routes routes;
+    private final Channels channels;
+    private final MeterRegistry metrics;
+    private final boolean paused;
+
+    DeliveryWorker(
+            DeliveryQueue queue,
+            Routes routes,
+            Channels channels,
+            MeterRegistry metrics,
+            @Value("${bots.delivery-paused:false}") boolean paused) {
+        this.queue = queue;
+        this.routes = routes;
+        this.channels = channels;
+        this.metrics = metrics;
+        this.paused = paused;
+        metrics.gauge("bots.feed.age.seconds", queue, DeliveryQueue::feedAge);
+        metrics.gauge("bots.feed.ready", queue, item -> item.feedReady() ? 1 : 0);
+        metrics.gauge("bots.queue.age.seconds", queue, DeliveryQueue::queueAge);
+        metrics.gauge("bots.queue.pending", queue, DeliveryQueue::pending);
+        metrics.gauge("bots.delivery.paused", this, worker -> worker.deliveryPaused() ? 1 : 0);
+    }
+
+    @Scheduled(fixedDelayString = "${bots.delivery-ms:300}", initialDelayString = "${bots.initial-ms:0}")
+    void deliver() {
+        if (deliveryPaused()) return;
+        for (int count = 0; count < 10; count++) {
+            var job = queue.claim();
+            if (job.isEmpty()) return;
+            send(job.get());
+        }
+    }
+
+    private void send(DeliveryQueue.Job job) {
+        if (deliveryPaused() || (job.order() != null && !queue.feedReady())) {
+            queue.defer(job);
+            return;
+        }
+        if (job.attempt() > MAX_ATTEMPTS) {
+            finish(job, new Channel.Result(Channel.DeliveryState.FAILED, 0));
+            return;
+        }
+        var target = queue.target(job);
+        if (target.isEmpty()) {
+            finish(job, new Channel.Result(Channel.DeliveryState.CANCELLED, 0));
+            return;
+        }
+        var recipient = target.get();
+        Channel.Result result;
+        try {
+            var channel = channels.forSubject(recipient.subject());
+            result = channel.send(
+                    recipient.chat(), new Channel.Message(text(job.order(), recipient), job.order(), job.reply()));
+        } catch (Failure disabled) {
+            result = new Channel.Result(Channel.DeliveryState.CANCELLED, 0);
+        } catch (RestClientException | JacksonException error) {
+            // Провайдер уже мог принять сообщение, поэтому повторная отправка может дать дубль.
+            metrics.counter("bots.delivery.ambiguous").increment();
+            result = Channel.Result.retry(0);
+        }
+        if (finish(job, result) && result.state() == Channel.DeliveryState.BLOCKED) {
+            routes.markBlocked(recipient.subject(), recipient.chat(), recipient.observedAt());
+        }
+    }
+
+    private boolean deliveryPaused() {
+        return paused || queue.paused();
+    }
+
+    private boolean finish(DeliveryQueue.Job job, Channel.Result result) {
+        Channel.DeliveryState state = result.state() == Channel.DeliveryState.PENDING && job.attempt() >= MAX_ATTEMPTS
+                ? Channel.DeliveryState.FAILED
+                : result.state();
+        long delay = Math.max(result.retrySeconds(), 1L << Math.min(job.attempt(), MAX_ATTEMPTS));
+        if (!queue.finish(job, state, delay)) return false;
+        metrics.counter("bots.delivery", "result", state.name()).increment();
+        return true;
+    }
+
+    private String text(Long id, DeliveryQueue.Target target) {
+        if (id == null) return "Выберите блюдо или посмотрите свои заказы.";
+        if (target.status() == OrderUpdate.Status.READY) return "Заказ №" + id + " готов. Можно забирать!";
+        String reason = switch (target.reason()) {
+            case "OUT_OF_STOCK" -> "Закончились ингредиенты.";
+            case "KITCHEN_OVERLOADED" -> "На точке высокая нагрузка.";
+            case "TECHNICAL_FAILURE" -> "На точке возникла техническая проблема.";
+            case "CLIENT_CANCELLED" -> "По вашей просьбе.";
+            case "CLIENT_NO_SHOW" -> "Заказ не забрали вовремя.";
+            case null, default -> "";
+        };
+        return "Заказ №" + id + " отменён. " + reason;
+    }
+}

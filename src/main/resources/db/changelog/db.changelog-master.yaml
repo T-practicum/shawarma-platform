@@ -25,3 +25,5 @@ databaseChangeLog:
       file: db/changelog/changes/incremental/20261211120200-k2-order-status-events.sql
   - include:
       file: db/changelog/changes/incremental/20261211120300-k2-order-status-event-identity.sql
+  - include:
+      file: db/changelog/changes/incremental/20261212120000-k1-messenger-owner.sql

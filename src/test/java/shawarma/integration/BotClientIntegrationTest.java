@@ -137,6 +137,46 @@ class BotClientIntegrationTest {
     }
 
     @Test
+    void channelHasOneOwnerAndLookupRequiresIdentityCredential() throws Exception {
+        String bearer = register(FIRST_IDENTITY);
+        mvc.perform(identity("/link", "{\"subject\":\"telegram:43\"}")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer))
+                .andExpect(status().isConflict());
+        mvc.perform(identity("/owner", FIRST_IDENTITY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user_id")
+                        .value(Long.parseLong(decoder.decode(bearer).getSubject())))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mvc.perform(post(AUTH + "/owner")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(TECHNICAL_TOKEN, "test-events-token")
+                        .content(FIRST_IDENTITY))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void statusLookupRequiresEventCredentialAndAnOrderOwner() throws Exception {
+        String path = "/internal/v1/order-statuses";
+        String request = "{\"orders\":[{\"order_id\":1,\"user_id\":9223372036854775807}]}";
+        mvc.perform(post(path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(TECHNICAL_TOKEN, IDENTITY_TOKEN)
+                        .content(request))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(TECHNICAL_TOKEN, "test-events-token")
+                        .content(request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        mvc.perform(post(path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(TECHNICAL_TOKEN, "test-events-token")
+                        .content("{\"orders\":[null]}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void technicalPermissionsAreIndependent() throws Exception {
         mvc.perform(get("/internal/v1/order-events")).andExpect(status().isUnauthorized());
         mvc.perform(get("/internal/v1/order-events").header(TECHNICAL_TOKEN, IDENTITY_TOKEN))

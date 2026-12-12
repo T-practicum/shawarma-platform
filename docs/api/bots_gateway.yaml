@@ -1,0 +1,242 @@
+openapi: 3.0.3
+info:
+  title: Shawarma Bots Gateway
+  version: 1.0.0
+servers:
+  - url: /integrations/v1
+paths:
+  /webhooks/telegram:
+    post:
+      operationId: telegramWebhook
+      security: [{ telegramSecret: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Update' }
+      responses:
+        '200': { description: Обновление обработано или пропущено }
+        default: { $ref: '#/components/responses/Error' }
+  /webhooks/max:
+    post:
+      operationId: maxWebhook
+      security: [{ maxSecret: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Update' }
+      responses:
+        '200': { description: Обновление обработано или пропущено }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/miniapp/session:
+    post:
+      operationId: exchangeLaunch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, init_data]
+              properties:
+                provider: { $ref: '#/components/schemas/Provider' }
+                init_data: { type: string, maxLength: 16384 }
+      responses:
+        '200':
+          description: Сессия или одноразовый билет на 300 секунд
+          headers:
+            Set-Cookie: { $ref: './_common.yaml#/components/headers/RefreshCookie' }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [state, session]
+                    properties:
+                      state: { type: string, enum: [AUTHENTICATED] }
+                      session: { $ref: './client_api.yaml#/components/schemas/TokenResponse' }
+                  - type: object
+                    required: [state, miniapp_ticket, expires_in]
+                    properties:
+                      state: { type: string, enum: [ACCOUNT_REQUIRED] }
+                      miniapp_ticket: { type: string }
+                      expires_in: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/miniapp/register:
+    post:
+      operationId: registerBuyer
+      requestBody: { $ref: '#/components/requestBodies/Ticket' }
+      responses:
+        '201':
+          description: Новый покупатель
+          headers:
+            Set-Cookie: { $ref: './_common.yaml#/components/headers/RefreshCookie' }
+          content:
+            application/json:
+              schema: { $ref: './client_api.yaml#/components/schemas/TokenResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/miniapp/link:
+    post:
+      operationId: linkBuyer
+      security: [{ customer: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Ticket' }
+      responses:
+        '204': { description: Профиль привязан }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/miniapp/pairings:
+    post:
+      operationId: startPairing
+      security: [{ customer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider: { $ref: '#/components/schemas/Provider' }
+      responses:
+        '201':
+          description: Одноразовая ссылка
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pairing_id, launch_url, expires_in]
+                properties:
+                  pairing_id: { type: string, format: uuid }
+                  launch_url: { type: string, format: uri }
+                  expires_in: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/miniapp/pairings/claim:
+    post:
+      operationId: claimPairing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pairing_code, init_data]
+              properties:
+                pairing_code: { type: string }
+                init_data: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Pairing' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/miniapp/pairings/{id}:
+    get:
+      operationId: readPairing
+      parameters: [{ $ref: '#/components/parameters/PairingId' }]
+      security: [{ customer: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Pairing' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/miniapp/pairings/{id}/confirm:
+    post:
+      operationId: confirmPairing
+      parameters: [{ $ref: '#/components/parameters/PairingId' }]
+      security: [{ customer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comparison_code]
+              properties:
+                comparison_code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200': { $ref: '#/components/responses/Pairing' }
+        default: { $ref: '#/components/responses/Error' }
+  /me/bot-channels:
+    get:
+      operationId: listChannels
+      security: [{ customer: [] }]
+      responses:
+        '200':
+          description: Каналы покупателя
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channels]
+                properties:
+                  channels:
+                    type: array
+                    items:
+                      type: object
+                      required: [provider, enabled, linked, can_notify]
+                      properties:
+                        provider: { $ref: '#/components/schemas/Provider' }
+                        enabled: { type: boolean }
+                        linked: { type: boolean }
+                        can_notify: { type: boolean }
+        default: { $ref: '#/components/responses/Error' }
+  /orders/{orderId}/subscription:
+    parameters:
+      - { name: orderId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      operationId: readSubscription
+      security: [{ customer: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Subscription' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveSubscription
+      security: [{ customer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Subscription' }
+      responses:
+        '200': { $ref: '#/components/responses/Subscription' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    customer: { type: http, scheme: bearer, bearerFormat: JWT }
+    telegramSecret: { type: apiKey, in: header, name: X-Telegram-Bot-Api-Secret-Token }
+    maxSecret: { type: apiKey, in: header, name: X-Max-Bot-Api-Secret }
+  parameters:
+    PairingId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Provider: { type: string, enum: [TELEGRAM, MAX] }
+    Subscription:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        provider: { type: string, nullable: true, enum: [TELEGRAM, MAX, null], description: Указать при включении }
+  requestBodies:
+    Update:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: true }
+    Ticket:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [miniapp_ticket]
+            properties:
+              miniapp_ticket: { type: string }
+  responses:
+    Error:
+      description: Ошибка запроса, авторизации, конфликта или временной недоступности
+      content:
+        application/json:
+          schema: { $ref: './_common.yaml#/components/schemas/ErrorResponse' }
+    Subscription:
+      description: Согласие на уведомления
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Subscription' }
+    Pairing:
+      description: Состояние заявки
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [state]
+            properties:
+              state: { type: string, enum: [PENDING, CLAIMED, CONFIRMED, EXPIRED, CONFLICT] }
+              provider: { $ref: '#/components/schemas/Provider' }
+              expires_at: { type: string, format: date-time }
+              comparison_code: { type: string, nullable: true }

@@ -97,6 +97,54 @@ services:
       retries: 12
       start_period: 30s
 
+  bots-db-init:
+    image: postgres:17-alpine
+    profiles: ["${BOTS_COMPOSE_PROFILE:-bots}"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${DB_USER:-shawarma}
+      PGDATABASE: ${DB_NAME:-shawarma}
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:-}
+    volumes:
+      - ./services/bots-gateway/provision.sql:/provision.sql:ro
+    entrypoint: ["/bin/sh", "-ec", "test -n \"$$GATEWAY_DB_PASSWORD\" && psql -X -f /provision.sql"]
+
+  bots-gateway:
+    profiles: ["${BOTS_COMPOSE_PROFILE:-bots}"]
+    build:
+      context: .
+      dockerfile: services/bots-gateway/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      bots-db-init:
+        condition: service_completed_successfully
+      app:
+        condition: service_healthy
+    environment:
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:-}
+      PLATFORM_IDENTITY_TOKEN: ${INTEGRATION_IDENTITY_TOKEN:-}
+      PLATFORM_EVENTS_TOKEN: ${INTEGRATION_ORDER_EVENTS_TOKEN:-}
+      TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-true}
+      TELEGRAM_BOT_NAME: ${TELEGRAM_BOT_NAME:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      MAX_ENABLED: ${MAX_ENABLED:-false}
+      MAX_BOT_NAME: ${MAX_BOT_NAME:-}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
+      MAX_WEBHOOK_SECRET: ${MAX_WEBHOOK_SECRET:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+      SUPPORT_URL: ${SUPPORT_URL:-}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--max-time", "3", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+      start_period: 30s
+
   admin:
     # Собираем админку из того же коммита, что и бэкенд.
     build: ./frontend/admin

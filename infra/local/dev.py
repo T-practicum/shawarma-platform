@@ -77,7 +77,7 @@ def start_backend(children):
     url = f"http://127.0.0.1:{app_port}"
     profile = env["SPRING_PROFILES_ACTIVE"] or "default"
     print(f"Бэкенд: {url}. Spring: {profile}. Данные: PostgreSQL {env['DB_NAME']} в Docker.", flush=True)
-    child = subprocess.Popen(["./gradlew", "--no-daemon", "bootRun"], cwd=ROOT,
+    child = subprocess.Popen(["./gradlew", "--no-daemon", ":bootRun"], cwd=ROOT,
                              env=env, start_new_session=True)
     children.append(child)
     return child, url

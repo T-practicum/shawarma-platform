@@ -76,7 +76,7 @@ format:
 	cd "$(PROJECT_DIR)" && ./gradlew spotlessApply
 
 run:
-	cd "$(PROJECT_DIR)" && ./gradlew bootRun
+	cd "$(PROJECT_DIR)" && ./gradlew :bootRun
 
 ci:
 	python3 "$(PROJECT_DIR)infra/ci/checks.py"

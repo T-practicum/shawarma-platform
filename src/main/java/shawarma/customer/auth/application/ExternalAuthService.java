@@ -56,9 +56,16 @@ public class ExternalAuthService {
                 .findByIdForShare(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Клиент не найден"));
         if (!identities.insert(issuer, subject, userId)
-                && identities.findOwner(issuer, subject).orElseThrow() != userId) {
+                && identities.findOwner(issuer, subject).orElse(-1L) != userId) {
             throw identityConflict();
         }
+    }
+
+    public long owner(String issuer, String subject) {
+        return identities
+                .findOwner(issuer, subject)
+                .orElseThrow(() -> new ApiException(
+                        ErrorCode.EXTERNAL_IDENTITY_NOT_LINKED, "Внешняя учётная запись не привязана"));
     }
 
     private static ApiException identityConflict() {

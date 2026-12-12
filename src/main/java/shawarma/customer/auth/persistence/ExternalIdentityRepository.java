@@ -26,7 +26,7 @@ public class ExternalIdentityRepository {
         return jdbc.sql("""
                 INSERT INTO customer_external_identities (issuer, subject, user_id)
                 VALUES (:issuer, :subject, :userId)
-                ON CONFLICT (issuer, subject) DO NOTHING
+                ON CONFLICT DO NOTHING
                 """)
                         .param("issuer", issuer)
                         .param("subject", subject)

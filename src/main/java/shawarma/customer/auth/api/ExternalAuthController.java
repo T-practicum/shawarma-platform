@@ -4,6 +4,7 @@ import static shawarma.common.security.session.RefreshScope.CUSTOMER;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -33,6 +34,13 @@ public class ExternalAuthController {
 
     private final ExternalAuthService auth;
     private final RefreshTokenCookie cookies;
+
+    @PostMapping("/owner")
+    public Map<String, Long> owner(
+            @RequestAttribute(IntegrationSecurityConfiguration.ISSUER_ATTRIBUTE) String issuer,
+            @RequestBody ObjectNode body) {
+        return Map.of("user_id", auth.owner(issuer, subject(body, false)));
+    }
 
     @PostMapping("/session")
     public AccessTokenResponse session(

@@ -25,6 +25,9 @@
 		route {
 			@gatewayDisabled expression "'{$INTEGRATION_GATEWAY_UPSTREAM:disabled}' == 'disabled'"
 			respond @gatewayDisabled 404
+			request_body {
+				max_size 256KB
+			}
 
 			# Gateway получает refresh-cookie только при обмене или регистрации клиента.
 			@customerRefresh {
@@ -35,6 +38,7 @@
 			vars @customerRefresh customer_refresh {re.refresh.1}
 
 			reverse_proxy {$INTEGRATION_GATEWAY_UPSTREAM:disabled} {
+				header_up X-Real-IP {remote_host}
 				header_up Cookie "{vars.customer_refresh}"
 
 				handle_response {

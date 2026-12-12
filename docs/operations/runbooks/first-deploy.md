@@ -341,17 +341,80 @@ EOF
 
 ### Подключение gateway для Telegram и MAX
 
-По умолчанию публичный префикс `/integrations/v1` возвращает 404. При развёртывании gateway
-подключите его к сети Compose `shawarma-platform_default` и укажите в `production.env`
-`INTEGRATION_GATEWAY_UPSTREAM=gateway:8080`. Используйте фактическое DNS-имя и порт
-gateway в этой сети. В отдельном Compose-проекте gateway объявите эту сеть как
-`external: true` и подключите к ней сервис gateway. После изменения пересоздайте
-Caddy и приложение штатным развёртыванием.
+По умолчанию публичный префикс `/integrations/v1` возвращает 404. Для запуска вместе
+с сервером укажите `BOTS_COMPOSE_PROFILE=server`, `INTEGRATION_GATEWAY_UPSTREAM=bots-gateway:8080`,
+`GATEWAY_DB_PASSWORD`, HTTPS-адреса `PUBLIC_APP_URL` и `SUPPORT_URL`. Сервис `bots-db-init`
+создаёт роль и БД `bots_gateway` в текущем PostgreSQL. Пароль существующей роли меняется
+отдельной операцией администратора PostgreSQL одновременно с обновлением `GATEWAY_DB_PASSWORD`.
+Перед миграцией проверьте, что у клиента один профиль на канал в пределах одного `issuer`.
+Включите БД `bots_gateway` в резервное копирование вместе с основной БД.
 
 На стороне платформы задайте `INTEGRATION_IDENTITY_ISSUER` и два раздельных секрета
 `INTEGRATION_IDENTITY_TOKEN` и `INTEGRATION_ORDER_EVENTS_TOKEN`.
 Gateway обращается к служебным ручкам по `http://app:8080/internal/v1` из той же сети.
 Публичный HTTPS-origin используется для входа мини-приложения и установки клиентской cookie.
+
+1. Выпустите версию `shawarma-client-web` с поддержкой Mini App через штатный импорт клиента.
+   Задайте `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_NAME` без `@`, `TELEGRAM_BOT_TOKEN`
+   и `TELEGRAM_WEBHOOK_SECRET`. В BotFather настройте Main Mini App с адресом `PUBLIC_APP_URL`.
+2. Разверните Compose и проверьте `docker compose ps -a`. У `bots-db-init` ожидается код 0,
+   у `bots-gateway` состояние `healthy`. Выполните `setWebhook` с URL
+   `https://<домен>/integrations/v1/webhooks/telegram`, указанным `secret_token`
+   и `allowed_updates` со значениями `message`, `my_chat_member`.
+3. Проверьте `/start` в личном чате, вход, повторный вход, заказ с уведомлением,
+   смену статуса на кухне и переход в карточку по кнопке. Повторите с отказом от уведомлений.
+4. Для MAX укажите `MAX_ENABLED=true`, `MAX_BOT_NAME`, `MAX_BOT_TOKEN`, `MAX_WEBHOOK_SECRET`.
+   Настройте тот же HTTPS-адрес в кабинете MAX. Проверьте доверие JVM к цепочке сертификатов
+   `platform-api2.max.ru`. Через `POST /subscriptions` зарегистрируйте
+   `https://<домен>/integrations/v1/webhooks/max` с `secret` и `update_types`
+   `bot_started`, `bot_stopped`, `message_created`. Проверьте привязку через «Ваши заказы».
+5. Метрики `bots_feed_age_seconds`, `bots_queue_age_seconds` и `bots_delivery_total`
+   доступны внутри Compose на `http://bots-gateway:8080/actuator/prometheus`.
+   При росте задержки ленты проверьте доступность платформы и `INTEGRATION_ORDER_EVENTS_TOKEN`.
+   При потере подтверждения провайдера возможна повторная отправка.
+
+[Контракт gateway](../../api/bots_gateway.yaml) · [Telegram](https://core.telegram.org/bots/api#setwebhook) · [MAX](https://dev.max.ru/docs-api/methods/POST/subscriptions/)
+
+Для разработки с двумя JVM задайте gateway переменные `SERVER_PORT=18081`,
+`PLATFORM_BASE_URL=http://127.0.0.1:18080` и `GATEWAY_DB_URL=jdbc:postgresql://127.0.0.1:5432/bots_gateway`
+с фактическими портами платформы и PostgreSQL. Отдельную БД и роль подготовьте через
+`psql -X -f services/bots-gateway/provision.sql` от имени администратора PostgreSQL
+с заданным `GATEWAY_DB_PASSWORD`. Передайте в `PLATFORM_IDENTITY_TOKEN` и `PLATFORM_EVENTS_TOKEN`
+соответствующие технические секреты платформы. Запустите `./gradlew :services:bots-gateway:bootRun`.
+В соседнем `shawarma-client-web` Vite использует эти HTTP-порты по умолчанию.
+Для локальной проверки без токенов ботов выполните `./gradlew :services:bots-gateway:test` с запущенным Docker.
+
+#### Локальный Telegram без домена
+
+Для разработки используйте отдельного бота со свободным `getUpdates` и пустым webhook.
+Нужны Docker, JDK 25, Node 24, установленные зависимости соседнего `shawarma-client-web`
+и локальный `.env` с `DB_PASSWORD`, `JWT_SECRET`, тремя `INTEGRATION_*` для учётных данных,
+`GATEWAY_DB_PASSWORD`, `TELEGRAM_BOT_NAME`, `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET`.
+Скрипт использует PostgreSQL из локального Compose-проекта и создаёт в нём базу `bots_gateway`.
+Платформа слушает порт 18080, gateway — 18081.
+При `TELEGRAM_POLLING=true` gateway получает обновления через Telegram Bot API.
+
+**Mini App в Telegram.** На Windows с Docker Desktop и OpenSSH выполните в корне платформы
+`py infra/local/bots.py`. Скрипт собирает соседний клиент, запускает Caddy на 127.0.0.1:18082
+и открывает временный HTTPS-адрес через localhost.run. Сервис туннеля завершает TLS и видит трафик.
+Используйте только тестовые данные. Публично доступны сборка клиента и разрешённые клиентские API.
+После строк `Telegram polling connected` и `Telegram menu configured` нажмите «Открыть приложение»
+рядом с полем ввода. Отправьте `/start` один раз, чтобы убрать старую клавиатуру. Команды `/menu` и
+`/orders` возвращают кнопки для заказа и истории. При первом входе выберите «Продолжить с Telegram»
+или привяжите существующий аккаунт. При смене адреса скрипт перезапускает gateway и обновляет меню.
+Старые сообщения сохраняют прежние ссылки. При штатной остановке скрипт убирает временную кнопку.
+Если SSH-соединение прервётся, запустите команду заново. Диагностика подключения доступна в `build/telegram-tunnel.log`.
+
+**Админка и кухня.** Добавьте `--admin` к команде запуска, например `py infra/local/bots.py --admin`.
+Нужны зависимости соседнего `shawarma-business-web`. На этой же базе работают
+[кухня](http://127.0.0.1:5175/kitchen), [вход сотрудников](http://127.0.0.1:5175/login)
+и [админка платформы](http://127.0.0.1:5175/admin). Порт 5175 доступен только на этом компьютере.
+Если в `.env` не задан `ADMIN_PASSWORD`, скрипт генерирует пароль на один запуск в
+`build/local-admin-password.txt` и удаляет файл при остановке.
+
+Перед установкой webhook остановите локальный запуск с помощью Ctrl+C или `py infra/local/bots.py --stop`.
+Контейнер PostgreSQL остаётся запущенным. Параметры `BOTS_CLIENT_DIR` и `BOTS_BUSINESS_DIR` позволяют
+указать другие пути к локальным рабочим копиям фронтендов.
 
 ## Шаг 4. Настройка пути к файлу переменных в GitHub Actions Variables
 

@@ -1,7 +1,11 @@
 package shawarma.business.kitchen.application;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.Positive;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -11,6 +15,8 @@ import shawarma.business.kitchen.persistence.OrderStatusEventRepository.Event;
 import shawarma.business.kitchen.persistence.OrderStatusEventRepository.Position;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.shared.order.CancellationReason;
+import shawarma.shared.order.OrderStatus;
 
 @Service
 @RequiredArgsConstructor
@@ -19,6 +25,24 @@ public class OrderEventService {
     private static final String START = "0";
 
     private final OrderStatusEventRepository events;
+
+    public record Key(
+            @Positive @JsonProperty("order_id") long orderId,
+            @Positive @JsonProperty("user_id") long userId) {}
+
+    public record Snapshot(
+            @JsonProperty("order_id") long orderId,
+            OrderStatus status,
+            @JsonProperty("cancellation_reason") CancellationReason cancellationReason) {}
+
+    public List<Snapshot> statuses(List<Key> orders) {
+        var requested = Set.copyOf(orders);
+        var ids = requested.stream().map(Key::orderId).collect(Collectors.toSet());
+        return events.statuses(ids).stream()
+                .filter(row -> requested.contains(new Key(row.orderId(), row.userId())))
+                .map(row -> new Snapshot(row.orderId(), row.status(), row.reason()))
+                .toList();
+    }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page read(String cursor, int limit) {

@@ -21,6 +21,7 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -47,7 +48,9 @@ public class IntegrationSecurityConfiguration {
 
         var paths = PathPatternRequestMatcher.withDefaults();
         var link = paths.matcher(HttpMethod.POST, AUTH_PATH + "/link");
-        var events = paths.matcher(HttpMethod.GET, "/internal/v1/order-events");
+        var events = new OrRequestMatcher(
+                paths.matcher(HttpMethod.GET, "/internal/v1/order-events"),
+                paths.matcher(HttpMethod.POST, "/internal/v1/order-statuses"));
         var bearer = new DefaultBearerTokenResolver();
         return http.securityMatcher("/internal/v1", "/internal/v1/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -66,6 +69,7 @@ public class IntegrationSecurityConfiguration {
                         .hasAuthority("ROLE_CUSTOMER")
                         .requestMatchers(
                                 events,
+                                paths.matcher(HttpMethod.POST, AUTH_PATH + "/owner"),
                                 paths.matcher(HttpMethod.POST, AUTH_PATH + "/session"),
                                 paths.matcher(HttpMethod.POST, AUTH_PATH + "/register"))
                         .permitAll()

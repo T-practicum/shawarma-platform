@@ -116,7 +116,7 @@ make init
 | `make check` | Проверяет конфигурацию Compose без запуска контейнеров. |
 | `make image` | Собирает Docker-образ Java-приложения. |
 | `make build` | Запускает сборку Gradle с проверками (нужны JDK 25 и Docker). |
-| `make run` | Вызывает `./gradlew bootRun` напрямую (требует уже настроенного PostgreSQL). |
+| `make run` | Вызывает `./gradlew :bootRun` напрямую (требует уже настроенного PostgreSQL). |
 | `make test` | Запускает Java-тесты с Testcontainers (нужны JDK 25 и Docker). |
 | `make lint` | Проверяет формат Java через Spotless и запускает PMD и SpotBugs для основного кода и тестов. |
 | `make format` | Применяет форматирование Java через Spotless. |
@@ -249,7 +249,8 @@ CI проверяет конфиг с тестовыми значениями; �
 | Задача | Windows (PowerShell) | Linux / macOS |
 | --- | --- | --- |
 | Сборка с проверками | `.\gradlew.bat clean build` | `./gradlew clean build` |
-| Запуск приложения | `.\gradlew.bat bootRun` | `./gradlew bootRun` |
+| Запуск приложения | `.\gradlew.bat :bootRun` | `./gradlew :bootRun` |
+| [Gateway Telegram и MAX](docs/operations/runbooks/first-deploy.md#подключение-gateway-для-telegram-и-max) | `.\gradlew.bat :services:bots-gateway:bootRun` | `./gradlew :services:bots-gateway:bootRun` |
 
 Сервер по умолчанию доступен на `http://localhost:8080`; запрос к `/` без токена возвращает `401`.
 
