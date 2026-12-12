@@ -172,4 +172,7 @@ export const api = {
     { operation: 'submitOrderReview', mutation: true, expected: [200, 201], signal, captured },
   ),
 }
-export const createOrderCaptured = (captured: SessionContext, body: CreateOrderRequest = {}, signal?: AbortSignal) => request((ctx) => client.POST('/orders', { ...ctx, body, parseAs: 'text' }), orderSchema, { operation: 'createOrder', mutation: true, expected: [201], captured, acceptLate: true, signal })
+export const createOrderCaptured = (captured: SessionContext, body: CreateOrderRequest, key: string) => request(
+  (ctx) => client.POST('/orders', { ...ctx, headers: { ...ctx.headers, 'Idempotency-Key': key }, body, parseAs: 'text' }),
+  orderSchema, { operation: 'createOrder', mutation: true, expected: [201], captured, acceptLate: true },
+)

@@ -4,6 +4,10 @@ services:
   client:
     build:
       context: .
+      args:
+        VITE_YANDEX_TILES_API_KEY: ${VITE_YANDEX_TILES_API_KEY:-}
+        VITE_OSM_TILE_URL: ${VITE_OSM_TILE_URL:-}
+        VITE_OSM_TILE_ATTRIBUTION: ${VITE_OSM_TILE_ATTRIBUTION:-}
     environment:
       API_UPSTREAM: shawarma-client-integration-app-1:8080
     ports:

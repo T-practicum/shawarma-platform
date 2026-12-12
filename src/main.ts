@@ -13,6 +13,8 @@ import { router } from './app/router'
 import { queryClient } from './shared/api/cache'
 import { useSessionStore } from './modules/auth/session'
 import { updateAvailable } from './app/update'
+import { initializeHost } from './modules/miniapp/launch'
+import { setLaunch } from './modules/miniapp/gateway'
 
 async function bootstrap() {
   if (import.meta.env.MODE === 'demo') {
@@ -22,6 +24,11 @@ async function bootstrap() {
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
+  const launch = await initializeHost()
+  if (launch) {
+    setLaunch(launch.initData, launch.payload)
+    router.options.history.replace(launch.path)
+  }
   await useSessionStore(pinia).restore()
   app.use(VueQueryPlugin, { queryClient })
   app.use(router)

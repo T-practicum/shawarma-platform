@@ -13,6 +13,7 @@ export class ApiError extends Error {
   }
 }
 export function documentedRefusal(operation: string, status: number, code: string | null): boolean {
+  if (operation === 'createOrder' && status === 409 && code === 'ORDER_IDEMPOTENCY_CONFLICT') return true
   if (status === 401 && code === 'AUTHENTICATION_FAILED') return true
   if (status === 403 && code === 'ACCESS_DENIED') return true
   if (operation === 'createOrder' || operation === 'previewPromoCode') return (status === 400 && (code === 'CART_EMPTY' || code === 'VALIDATION_ERROR')) || (status === 409 && ['PLACE_NOT_ACCEPTING_ORDERS', 'ITEM_UNAVAILABLE', 'ORDER_AMOUNT_LIMIT_EXCEEDED', 'PROMO_CODE_NOT_APPLICABLE'].includes(code ?? ''))
@@ -28,6 +29,7 @@ export function documentedRefusal(operation: string, status: number, code: strin
 export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Не удалось выполнить действие. Попробуйте ещё раз'
   const known: Record<string, string> = {
+    ORDER_IDEMPOTENCY_CONFLICT: 'Эта попытка уже использована. Проверьте историю заказов.',
     AUTHENTICATION_FAILED: 'Неверный телефон или пароль', ACCESS_DENIED: 'Для этого действия нужен клиентский аккаунт',
     PHONE_ALREADY_REGISTERED: 'Этот телефон уже зарегистрирован. Войдите в аккаунт', CART_EMPTY: 'Корзина пуста. Добавьте блюдо',
     CART_PLACE_CONFLICT: 'В корзине блюда другой точки', ITEM_UNAVAILABLE: 'Блюдо или выбранная опция сейчас недоступны',

@@ -6,6 +6,7 @@ import { useSessionStore } from '@/modules/auth/session'
 import { useDraftStore } from '@/modules/catalog/draft'
 import { useCartCommands } from '@/modules/cart/commands'
 import { useCheckoutStore } from '@/modules/checkout/store'
+import { provider } from '@/modules/miniapp/launch'
 
 export function useSelectionActions() {
   const router = useRouter()
@@ -39,6 +40,7 @@ export function useSelectionActions() {
     if (blocked.value) { error.value = 'Сначала уточните результат предыдущего действия в корзине.'; return }
     draft.setDraft({ placeId, itemId: item.id, modifierIds: [...modifierIds], quantity })
     if (!session.isAuthenticated) {
+      if (provider) draft.deferAdd(item, session.generation)
       await router.push(loginPath(placeId, item.id))
       return
     }

@@ -12,8 +12,14 @@ import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import CompletedOrderCard from './CompletedOrderCard.vue'
 import OrderReorderAction from './OrderReorderAction.vue'
 import { useOrderReorder } from './useOrderReorder'
+import { provider } from '../miniapp/launch'
+import { listChannels } from '../miniapp/gateway'
 
 const session = useSessionStore()
+const channels = useQuery({
+  queryKey: computed(() => ['private', session.user?.user_id, session.generation, 'bot-channels']),
+  queryFn: listChannels, enabled: computed(() => !!provider && session.isAuthenticated), retry: false,
+})
 const queryClient = useQueryClient()
 const { addingOrderId, feedback: reorderFeedback, needsCartCheck, disabled: addDisabled, addOrderToCart } = useOrderReorder()
 const inProgress = (order: Order) => ['ACCEPTED', 'COOKING', 'READY'].includes(order.status)
@@ -90,6 +96,7 @@ function refreshOrders() {
   <main id="main-content" class="page">
     <div class="page-heading">
       <div class="page-heading__copy"><h1>Ваши заказы</h1></div>
+      <RouterLink v-if="channels.data.value?.some(item => item.enabled && !item.linked && item.provider !== provider)" class="text-link" to="/connect">Подключить мессенджер</RouterLink>
       <button class="icon-button" type="button" aria-label="Обновить заказы" :disabled="orders.isFetching.value || history.isFetching.value" @click="refreshOrders">
         <RefreshCw :size="22" :class="{ spin: isRefreshing }" aria-hidden="true" />
       </button>
