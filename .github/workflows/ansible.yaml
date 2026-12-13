@@ -1,0 +1,168 @@
+name: Ansible (Server Provisioning)
+
+on:
+  pull_request:
+    paths:
+      - "infra/ansible/**"
+      - ".github/workflows/ansible.yaml"
+  workflow_call:
+    inputs:
+      mode:
+        description: "Режим запуска: check или apply"
+        type: string
+        default: check
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Режим запуска: check (сухой прогон) или apply (применить на сервер)"
+        type: choice
+        default: check
+        options:
+          - check
+          - apply
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ansible-prod
+  cancel-in-progress: false
+
+jobs:
+  # === Джоба 1: Быстрая проверка синтаксиса (без подключения к серверу) =======
+  syntax-check:
+    name: Ansible Syntax Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/ansible
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Ansible
+        run: |
+          pip install --quiet ansible-core
+          ansible-galaxy collection install community.general ansible.posix
+
+      - name: Check playbook syntax
+        run: ansible-playbook -i inventory.ini.example --syntax-check playbook.yml
+
+  # === Джоба 2: Провижининг сервера и синхронизация production.env ============
+  provision:
+    name: Run Ansible (${{ inputs.mode || 'check' }})
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: production
+    needs: syntax-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ANSIBLE_FORCE_COLOR: "true"
+      ANSIBLE_MODE: ${{ inputs.mode || 'check' }}
+    defaults:
+      run:
+        working-directory: infra/ansible
+
+    steps:
+      # --- 1. Исходники и загрузка секретов из Infisical ----------------------
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Load /beget secrets from Infisical
+        uses: Infisical/secrets-action@v1.0.10
+        with:
+          method: universal
+          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+          env-slug: prod
+          secret-path: /beget
+          export-type: env
+
+      - name: Load /app secrets from Infisical
+        uses: Infisical/secrets-action@v1.0.10
+        with:
+          method: universal
+          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+          env-slug: prod
+          secret-path: /app
+          export-type: env
+
+      - name: Load /cloudflare secrets from Infisical
+        uses: Infisical/secrets-action@v1.0.10
+        with:
+          method: universal
+          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+          env-slug: prod
+          secret-path: /cloudflare
+          export-type: env
+
+      - name: Load /grafana secrets from Infisical
+        uses: Infisical/secrets-action@v1.0.10
+        with:
+          method: universal
+          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+          env-slug: prod
+          secret-path: /grafana
+          export-type: env
+
+      # --- 2. Проверка обязательных переменных из Infisical -------------------
+      - name: Validate required Infisical secrets
+        run: |
+          : "${TF_VAR_server_ip:?Добавь TF_VAR_server_ip в Infisical (/beget)}"
+          : "${SSH_PRIVATE_KEY:?Добавь SSH_PRIVATE_KEY в Infisical (/beget)}"
+
+          for var in DB_PASSWORD JWT_SECRET ADMIN_PASSWORD MEDIA_S3_ACCESS_KEY MEDIA_S3_SECRET_KEY GRAFANA_PASSWORD; do
+            : "${!var:?Добавь $var в Infisical (/app)}"
+          done
+          for var in TF_VAR_site_domain TF_VAR_grafana_domain; do
+            : "${!var:?Добавь $var в Infisical (/cloudflare)}"
+          done
+
+      # --- 3. Установка Ansible и подготовка SSH / inventory ------------------
+      - name: Install Ansible
+        run: |
+          pip install --quiet ansible-core
+          ansible-galaxy collection install community.general ansible.posix
+
+      - name: Configure SSH key and inventory
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          cat > inventory.ini <<EOF
+          [prod]
+          shawarma-prod ansible_host=${TF_VAR_server_ip} ansible_user=${ANSIBLE_USER:-root} ansible_ssh_private_key_file=~/.ssh/id_deploy
+          EOF
+
+      # --- 4. Запуск плейбука -------------------------------------------------
+      - name: Run Ansible Playbook
+        run: |
+          if [[ "$ANSIBLE_MODE" == "apply" ]]; then
+            ansible-playbook playbook.yml
+          else
+            ansible-playbook playbook.yml --check --diff
+          fi
+
+      # --- 5. Очистка временных файлов ----------------------------------------
+      - name: Cleanup SSH key and inventory
+        if: always()
+        run: rm -f ~/.ssh/id_deploy inventory.ini

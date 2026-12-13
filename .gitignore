@@ -42,6 +42,17 @@ out/
 !.env.example
 __pycache__/
 
+# Terraform и Ansible (состояние, inventory и локальные секреты не храним в Git)
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+infra/ansible/inventory.ini
+crash.log
+override.tf
+override.tf.json
+
 # Зависимости, сборки и отчёты фронтенда
 /frontend/**/node_modules/
 /frontend/**/dist/
