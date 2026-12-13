@@ -4,6 +4,9 @@
   become: true
 
   roles:
-    - base
-    - docker
-    - deploy_prep
+    - role: base
+      tags: [base]
+    - role: docker
+      tags: [docker]
+    - role: deploy_prep
+      tags: [deploy_prep]
