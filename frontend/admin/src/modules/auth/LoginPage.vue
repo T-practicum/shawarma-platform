@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useForm, useField } from 'vee-validate'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
@@ -16,6 +16,18 @@ const route = useRoute()
 const router = useRouter()
 const visible = ref(false)
 const failure = ref('')
+const retryingRestore = ref(false)
+async function retryRestoreSession() {
+  if (retryingRestore.value) return
+  retryingRestore.value = true
+  try {
+    if (await session.retryRestore()) {
+      await router.replace(safeRedirect(route.query.redirect))
+    }
+  } finally {
+    retryingRestore.value = false
+  }
+}
 const { handleSubmit, isSubmitting, errors } = useForm({
   validationSchema: {
     username: (value: string) =>
@@ -42,22 +54,35 @@ const submit = handleSubmit(async (values) => {
 <template>
   <main class="login-page">
     <div class="login-intro">
-      <span class="login-symbol"><CookingPot :size="32" :stroke-width="1.7" /></span>
       <p class="brand login-brand">
-        shawarma<span>platform<span class="brand-dot">.</span></span>
+        <span class="login-symbol"><CookingPot :size="26" aria-hidden="true" /></span>
+        <span class="brand-type">Shawarma <span>Platform</span></span>
       </p>
       <p>Заказы, меню и работа точки</p>
     </div>
     <section class="login-card" aria-labelledby="login-title">
-      <span class="eyebrow">РАБОЧЕЕ МЕСТО</span>
-      <h1 id="login-title">Хорошей смены</h1>
-      <p class="muted">Вход для сотрудников</p>
+      <h1 id="login-title">Вход для сотрудников</h1>
       <div v-if="isDemoMode" class="notice info">
         <strong>Вы в демо-режиме</strong>
-        <p>Вход уже заполнен. Можно пройти путь заказа от кухни до выдачи.</p>
+        <p>Данные для входа повара уже заполнены.</p>
       </div>
       <div
-        v-if="session.logoutReason && session.logoutReason !== 'logout'"
+        v-if="session.restoreError"
+        class="notice warning session-notice"
+        role="status"
+      >
+        <p>Не удалось проверить сохранённую сессию: {{ errorMessage(session.restoreError) }}</p>
+        <button
+          type="button"
+          class="button secondary"
+          :disabled="retryingRestore || isSubmitting"
+          @click="retryRestoreSession"
+        >
+          {{ retryingRestore ? 'Проверяем…' : 'Повторить проверку' }}
+        </button>
+      </div>
+      <div
+        v-else-if="session.logoutReason && session.logoutReason !== 'logout'"
         class="notice warning"
         role="status"
       >
@@ -116,6 +141,7 @@ const submit = handleSubmit(async (values) => {
           <code>cook</code> / <code>manager</code> — первая точка.<br /><code>cook_2</code> /
           <code>manager_2</code> — вторая точка.<br />Пароль для всех: <code>demo1234</code>.
         </p>
+        <RouterLink class="text-button demo-admin-link" to="/admin">Демо админки</RouterLink>
       </details>
     </section>
     <p class="login-footer">Учебный проект в рамках проектного практикума Т-Банка</p>

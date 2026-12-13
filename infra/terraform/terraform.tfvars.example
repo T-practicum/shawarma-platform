@@ -1,0 +1,25 @@
+# Локальный пример переменных (в GitOps они задаются в Infisical /beget, /cloudflare, /grafana как TF_VAR_*).
+# terraform.tfvars добавлен в .gitignore и не попадает в Git.
+
+server_ip = "203.0.113.10"
+
+cloudflare_api_token = ""
+cloudflare_zone_id   = ""
+site_domain          = "shawarma.example.com"
+grafana_domain       = "grafana-shawarma.example.com"
+
+grafana_url             = "https://<stack>.grafana.net"
+grafana_auth_token      = ""
+grafana_sm_access_token = ""
+
+infisical_project_slug  = ""
+infisical_client_id     = ""
+infisical_client_secret = ""
+
+# Опционально (можно не указывать — используются значения по умолчанию)
+# infisical_host              = "https://app.infisical.com"
+# infisical_env_slug          = "prod"
+# grafana_sm_url              = "https://synthetic-monitoring-api-eu-west-2.grafana.net"
+# grafana_resource_prefix     = "[TF1]"
+# synthetic_probes            = ["Frankfurt", "Amsterdam"]
+# grafana_telegram_channel_id = ""

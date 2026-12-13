@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import shawarma.customer.favorite.domain.FavoritePlace;
 import shawarma.shared.media.PhotoView;
+import shawarma.shared.place.PlaceCoordinates;
 import shawarma.shared.place.PlaceStatus;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -23,7 +24,8 @@ public record FavoritePlaceResponse(
         @JsonProperty("closing_time") @JsonFormat(pattern = "HH:mm")
         LocalTime closingTime,
 
-        PhotoView photo) {
+        PhotoView photo,
+        PlaceCoordinates coordinates) {
 
     public static FavoritePlaceResponse from(FavoritePlace place) {
         return new FavoritePlaceResponse(
@@ -34,6 +36,7 @@ public record FavoritePlaceResponse(
                 place.pausedUntil(),
                 place.openingTime(),
                 place.closingTime(),
-                place.photo());
+                place.photo(),
+                place.coordinates());
     }
 }

@@ -19,6 +19,6 @@ export default defineConfig({
     command: `"${process.execPath}" node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5174 --strictPort --mode test`,
     url: 'http://127.0.0.1:5174',
     reuseExistingServer: !process.env.CI,
-    env: { VITE_ENABLE_MOCKS: 'false' },
+    env: { VITE_ENABLE_MOCKS: 'false', VITE_YANDEX_TILES_API_KEY: 'playwright-tiles-key' },
   },
 })

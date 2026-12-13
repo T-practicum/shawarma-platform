@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { api, ApiError } from '../../src/shared/api/client'
-import { cartSchema, orderSchema, reviewCommentSchema, type Cart, type Order } from '../../src/shared/api/schemas'
+import { cartSchema, orderSchema, placeCoordinatesSchema, placeSchema, reviewCommentSchema, type Cart, type Order } from '../../src/shared/api/schemas'
 import { cartKey, queryClient } from '../../src/shared/api/cache'
 import { decodeCustomerToken, useSessionStore } from '../../src/modules/auth/session'
 import { useCheckoutStore } from '../../src/modules/checkout/store'
@@ -16,11 +16,11 @@ import { FixtureBackend } from '../../src/mocks/model'
 const body = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const cart: Cart = { cart_id: 1, place_id: 1, items: [{ item_id: 1, menu_item_id: 1, dish_name: 'Классическая', quantity: 1, selected_modifiers: [], is_available: true, subtotal: 270 }], total_amount: 270, updated_at: '2026-11-18T12:00:00Z' }
 const order: Order = { order_id: 105, place_id: 1, status: 'COOKING', order_type: 'PICKUP', customer_name: 'Иван', subtotal_amount: 270, discount_amount: 0, total_amount: 270, created_at: '2026-11-18T12:00:00Z', items: [{ dish_name: 'Классическая', quantity: 1, base_price: 270, subtotal: 270, modifiers_snapshot: [] }] }
-const place = { id: 1, name: 'На кампусе', address: 'Улица, 1', status: 'OPEN', opening_time: '09:00', closing_time: '23:00' }
-function token(id = 7, role = 'ROLE_CUSTOMER', expires = Math.floor(Date.now() / 1000) + 3600) {
-  return `header.${Buffer.from(JSON.stringify({ user_id: id, name: 'Иван', role, exp: expires })).toString('base64url')}.signature`
+const place = { id: 1, name: 'На кампусе', address: 'Улица, 1', status: 'OPEN', opening_time: '09:00', closing_time: '23:00', photo: null, coordinates: { latitude: 54.735147, longitude: 55.958727 } }
+function token(id = 7, role = 'ROLE_CUSTOMER', expires = Math.floor(Date.now() / 1000) + 900, iat = Math.floor(Date.now() / 1000), jti = 'test-jti') {
+  return `header.${Buffer.from(JSON.stringify({ user_id: id, name: 'Иван', role, iat, exp: expires, jti })).toString('base64url')}.signature`
 }
-function login(id = 7) { useSessionStore().login({ access_token: token(id), token_type: 'Bearer', expires_in: 3600 }) }
+function login(id = 7) { useSessionStore().login({ access_token: token(id), token_type: 'Bearer', expires_in: 900 }) }
 function installLocks() {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_name: string, _options: unknown, callback: (lock: unknown) => unknown) => callback({}) } })
 }
@@ -67,6 +67,14 @@ describe('money and JSON boundaries', () => {
     expect(cartFingerprint(cart)).not.toBe(cartFingerprint({ ...cart, items: [{ ...cart.items[0]!, menu_item_id: 2 }] }))
     expect(cartFingerprint(cart)).toBe(cartFingerprint({ ...cart, updated_at: '2026-11-18T13:00:00Z' }))
   })
+  it('validates place coordinates bounds and six-decimal precision', () => {
+    expect(placeSchema.parse(place).coordinates).toEqual({ latitude: 54.735147, longitude: 55.958727 })
+    expect(placeCoordinatesSchema.parse(null)).toBeNull()
+    expect(placeCoordinatesSchema.safeParse({ latitude: 90.000001, longitude: 55 }).success).toBe(false)
+    expect(placeCoordinatesSchema.safeParse({ latitude: 54, longitude: -180.000001 }).success).toBe(false)
+    expect(placeCoordinatesSchema.safeParse({ latitude: 54.1234567, longitude: 55 }).success).toBe(false)
+    expect(placeCoordinatesSchema.safeParse({ latitude: 54, longitude: 55, extra: 1 }).success).toBe(false)
+  })
 })
 
 describe('customer session', () => {
@@ -110,6 +118,93 @@ describe('customer session', () => {
     login(8); release()
     await expect(pending).rejects.toMatchObject({ kind: 'session-changed' })
     expect(fetch).not.toHaveBeenCalled()
+  })
+  it('restores session via /auth/refresh when sessionStorage is empty and supports retryRestore on network failure', async () => {
+    const refreshed = { access_token: token(7, 'ROLE_CUSTOMER', Math.floor(Date.now() / 1000) + 900, Math.floor(Date.now() / 1000), 'restored-1'), token_type: 'Bearer' as const, expires_in: 900 }
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockImplementationOnce(async (input) => {
+        const req = input as Request
+        expect(req.url).toMatch(/\/api\/v1\/auth\/refresh$/)
+        expect(req.method).toBe('POST')
+        expect(req.headers.get('X-Auth-Request')).toBe('1')
+        expect(req.headers.has('Authorization')).toBe(false)
+        return body(refreshed)
+      })
+    const session = useSessionStore()
+    expect(await session.restore()).toBe(false)
+    expect(session.initialized).toBe(true)
+    expect(session.restoreError).toBeTruthy()
+    expect(await session.retryRestore()).toBe(true)
+    expect(session.isAuthenticated).toBe(true)
+    expect(session.restoreError).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+  it('deduplicates concurrent refresh calls, preserves generation for same user, and sends X-Auth-Request on signOut', async () => {
+    const nowSec = Math.floor(Date.now() / 1000)
+    const rotated = { access_token: token(7, 'ROLE_CUSTOMER', nowSec + 900, nowSec, 'rotated-jti'), token_type: 'Bearer' as const, expires_in: 900 }
+    const requests: Request[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const req = input as Request
+      requests.push(req)
+      if (req.url.endsWith('/auth/logout')) return new Response(null, { status: 204 })
+      return body(rotated)
+    })
+    const session = useSessionStore()
+    session.login({ access_token: token(7, 'ROLE_CUSTOMER', nowSec + 10, nowSec, 'initial-jti'), token_type: 'Bearer', expires_in: 900 })
+    const initialGen = session.generation
+    const context = session.capture()!
+
+    await Promise.all([session.refresh({ minValidityMs: 60_000 }), session.refresh({ minValidityMs: 60_000 })])
+    expect(requests.filter(r => r.url.endsWith('/auth/refresh'))).toHaveLength(1)
+    expect(session.generation).toBe(initialGen)
+    expect(session.matches(context)).toBe(true)
+    expect(session.token).toBe(rotated.access_token)
+
+    await session.signOut()
+    const logoutCall = requests.find(r => r.url.endsWith('/auth/logout'))
+    expect(logoutCall?.headers.get('X-Auth-Request')).toBe('1')
+    expect(logoutCall?.headers.has('Authorization')).toBe(false)
+    expect(session.isAuthenticated).toBe(false)
+  })
+  it('recovers a safe GET from 401 via refresh but never silently replays a mutation', async () => {
+    const nowSec = Math.floor(Date.now() / 1000)
+    const initialToken = token(7, 'ROLE_CUSTOMER', nowSec + 900, nowSec, 'first')
+    const rotatedToken = token(7, 'ROLE_CUSTOMER', nowSec + 900, nowSec, 'second')
+    const thirdToken = token(7, 'ROLE_CUSTOMER', nowSec + 900, nowSec, 'third')
+    useSessionStore().login({ access_token: initialToken, token_type: 'Bearer', expires_in: 900 })
+
+    let refreshCount = 0
+    let cartAttempts = 0
+    let createAttempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const req = input as Request
+      if (req.url.endsWith('/auth/refresh')) {
+        refreshCount += 1
+        return body({ access_token: refreshCount === 1 ? rotatedToken : thirdToken, token_type: 'Bearer', expires_in: 900 })
+      }
+      if (req.url.endsWith('/cart')) {
+        cartAttempts += 1
+        if (cartAttempts === 1) return body({ code: 'AUTHENTICATION_FAILED', status: 401 }, 401)
+        expect(req.headers.get('Authorization')).toBe(`Bearer ${rotatedToken}`)
+        return body(cart)
+      }
+      if (req.url.endsWith('/orders')) {
+        createAttempts += 1
+        return body({ code: 'AUTHENTICATION_FAILED', status: 401 }, 401)
+      }
+      throw new Error(`Unexpected ${req.url}`)
+    })
+
+    expect(await api.getCart()).toEqual(cart)
+    expect(cartAttempts).toBe(2)
+    expect(refreshCount).toBe(1)
+
+    await expect(api.createOrder()).rejects.toMatchObject({ status: 401, kind: 'local', outcomeUnknown: false })
+    expect(createAttempts).toBe(1)
+    expect(refreshCount).toBe(2)
+    expect(useSessionStore().isAuthenticated).toBe(true)
+    expect(useSessionStore().token).toBe(thirdToken)
   })
 })
 

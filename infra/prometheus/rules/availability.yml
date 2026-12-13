@@ -1,0 +1,40 @@
+groups:
+  - name: watchdog
+    rules:
+      # Постоянно активный алерт-пульс для Dead Man's Switch (DMS_WEBHOOK_URL).
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Dead Man's Switch: Prometheus и Alertmanager работают"
+          description: "Этот алерт активен всегда и подтверждает, что цепочка алертинга жива."
+
+  - name: availability
+    rules:
+      - alert: ApplicationDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend-приложение недоступно для Prometheus"
+          description: "Цель {{ $labels.instance }} не отвечает на /actuator/prometheus больше 1 минуты."
+
+      - alert: PostgresDown
+        expr: pg_up == 0 or up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL или postgres_exporter недоступны"
+          description: "БД или экспортер {{ $labels.instance }} не отвечают больше 1 минуты."
+
+      - alert: TargetScrapeDown
+        expr: up{job!~"app|postgres"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Недоступен источник метрик {{ $labels.job }}"
+          description: "Экспортер {{ $labels.job }} ({{ $labels.instance }}) не отвечает больше 2 минут."

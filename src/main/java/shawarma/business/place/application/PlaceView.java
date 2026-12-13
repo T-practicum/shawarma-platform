@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import shawarma.business.place.persistence.PlaceEntity;
 import shawarma.shared.media.PhotoView;
+import shawarma.shared.place.PlaceCoordinates;
 import shawarma.shared.place.PlaceStatus;
 
 public record PlaceView(
@@ -14,7 +15,8 @@ public record PlaceView(
         Instant pausedUntil,
         LocalTime openingTime,
         LocalTime closingTime,
-        PhotoView photo) {
+        PhotoView photo,
+        PlaceCoordinates coordinates) {
     static PlaceView from(PlaceEntity place) {
         return new PlaceView(
                 place.getId(),
@@ -24,6 +26,7 @@ public record PlaceView(
                 place.getPausedUntil(),
                 place.getOpeningTime(),
                 place.getClosingTime(),
-                place.getPhoto() == null ? null : place.getPhoto().publishedPhoto());
+                place.getPhoto() == null ? null : place.getPhoto().publishedPhoto(),
+                place.coordinates());
     }
 }

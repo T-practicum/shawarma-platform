@@ -33,16 +33,17 @@ class JwtConfigurationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"cook", " ", "🙂", "+79000000001"})
-    void issuedTokensKeepSubjectClaimsAndOneHourLifetime(String subject) {
+    void issuedTokensKeepSubjectClaimsAndFifteenMinuteLifetime(String subject) {
         var clock = Clock.fixed(NOW.plusNanos(123456000), ZoneOffset.UTC);
         var issuer = new JwtTokenIssuer(key, clock);
         var claims = Map.<String, Object>of("role", "COOK", "employee_id", 1L, "place_id", 2L, "full_name", " ");
         var jwt = decoder.decode(issuer.issue(subject, claims));
         assertThat(jwt.getSubject()).isEqualTo(subject);
         assertThat(jwt.getIssuedAt()).isEqualTo(NOW);
-        assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plusSeconds(3600));
+        assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plusSeconds(900));
         assertThat(jwt.getHeaders()).containsEntry("alg", "HS256").containsEntry("typ", "JWT");
         assertThat(jwt.getClaims()).containsAllEntriesOf(claims);
+        assertThat(decoder.decode(issuer.issue(subject, claims)).getId()).isNotEqualTo(jwt.getId());
     }
 
     @Test

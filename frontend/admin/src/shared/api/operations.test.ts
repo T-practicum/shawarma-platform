@@ -57,6 +57,7 @@ describe('API authentication and isolation', () => {
           return jsonResponse({
             id: 1,
             photo: null,
+            coordinates: null,
             name: 'Точка',
             address: 'Уфа',
             status: 'OPEN',
@@ -76,7 +77,54 @@ describe('API authentication and isolation', () => {
     expect(requests[0]?.url).toMatch(/\/api\/v1\/kitchen\/orders\/105$/)
   })
 
-  it('invalidates current private 401, including non-JSON responses', async () => {
+  it('refreshes and retries a private GET once on 401', async () => {
+    const fresh = tokenFixture({ jti: 'fresh-jti' })
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        calls.push(new URL(request.url).pathname)
+        if (request.url.endsWith('/auth/refresh')) {
+          expect(request.headers.get('X-Auth-Request')).toBe('1')
+          return jsonResponse(fresh)
+        }
+        if (request.headers.get('Authorization') !== `Bearer ${fresh.access_token}`) {
+          return refusal(401, 'AUTHENTICATION_FAILED')
+        }
+        return jsonResponse(orderFixture())
+      }),
+    )
+    const order = await getOrder(105)
+    expect(order.order_id).toBe(105)
+    expect(calls).toEqual([
+      '/api/v1/kitchen/orders/105',
+      '/api/v1/business/auth/refresh',
+      '/api/v1/kitchen/orders/105',
+    ])
+    expect(useSessionStore().token).toBe(fresh.access_token)
+  })
+
+  it('never replays a mutation after 401 and refreshes instead', async () => {
+    const fresh = tokenFixture({ jti: 'fresh-jti' })
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        calls.push(new URL(request.url).pathname)
+        if (request.url.endsWith('/auth/refresh')) return jsonResponse(fresh)
+        return refusal(401, 'AUTHENTICATION_FAILED')
+      }),
+    )
+    await expect(changeOrderStatus(orderFixture(), { status: 'COOKING' })).rejects.toMatchObject({
+      kind: 'validation',
+      status: 401,
+      outcomeUnknown: false,
+    })
+    expect(calls).toEqual(['/api/v1/kitchen/orders/105/status', '/api/v1/business/auth/refresh'])
+    expect(useSessionStore().token).toBe(fresh.access_token)
+  })
+
+  it('invalidates current private 401 when refresh fails, including non-JSON responses', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('Unauthorized', { status: 401 })),
@@ -95,6 +143,37 @@ describe('API authentication and isolation', () => {
       outcomeUnknown: false,
     })
     expect(useSessionStore().isAuthenticated).toBe(true)
+  })
+
+  it('waits for an in-flight logout before sending a new login request', async () => {
+    let resolveLogout: () => void = () => undefined
+    const events: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        if (request.url.endsWith('/auth/logout')) {
+          events.push('logout:start')
+          await new Promise<void>((resolve) => {
+            resolveLogout = () => {
+              events.push('logout:end')
+              resolve()
+            }
+          })
+          return new Response(null, { status: 204 })
+        }
+        events.push('login')
+        return jsonResponse(tokenFixture())
+      }),
+    )
+
+    const signOutPromise = useSessionStore().signOut()
+    await vi.waitFor(() => expect(events).toEqual(['logout:start']))
+    const loginPromise = login({ username: 'cook', password: 'secret' })
+    expect(events).toEqual(['logout:start'])
+    resolveLogout()
+    await signOutPromise
+    await loginPromise
+    expect(events).toEqual(['logout:start', 'logout:end', 'login'])
   })
 
   it.each([200, 401])('ignores a late response (%i) from a previous employee', async (status) => {
@@ -181,6 +260,7 @@ describe('uncertain command results', () => {
     await vi.advanceTimersByTimeAsync(10001)
     expect(await result).toMatchObject({ kind: 'timeout', outcomeUnknown: true })
     expect(receivedSignal?.aborted).toBe(true)
+    vi.useRealTimers()
   })
 
   it('accepts a confirmed stage change and sends only status', async () => {

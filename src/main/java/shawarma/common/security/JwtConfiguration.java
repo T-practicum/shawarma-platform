@@ -21,6 +21,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 public class JwtConfiguration {
 
     private static final int MIN_SECRET_BYTES = 32;
+    // Часовые JWT, выданные до перехода на refresh-сессии, действуют до их исходного срока.
+    private static final int MAX_ACCEPTED_LIFETIME_SECONDS = 3600;
 
     @Bean
     @SuppressWarnings("PMD.PreserveStackTrace") // Сообщение декодера может содержать символ из секрета.
@@ -54,7 +56,7 @@ public class JwtConfiguration {
                     || issuedAt.isAfter(now)
                     || !expiresAt.isAfter(now)
                     || !expiresAt.isAfter(issuedAt)
-                    || expiresAt.isAfter(issuedAt.plusSeconds(JwtTokenIssuer.LIFETIME_SECONDS))
+                    || expiresAt.isAfter(issuedAt.plusSeconds(MAX_ACCEPTED_LIFETIME_SECONDS))
                     || (notBefore != null && notBefore.isAfter(now))) {
                 return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
             }

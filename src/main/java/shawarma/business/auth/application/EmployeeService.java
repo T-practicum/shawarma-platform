@@ -20,6 +20,7 @@ import shawarma.business.auth.security.EmployeePrincipal;
 import shawarma.business.place.application.PlaceQueryService;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
+import shawarma.common.security.session.RefreshSessionService;
 import shawarma.common.validation.TextValidation;
 
 @Service
@@ -35,6 +36,7 @@ public class EmployeeService {
     private final EmployeeRepository employees;
     private final EmployeeInsertRepository inserts;
     private final PasswordEncoder passwords;
+    private final RefreshSessionService sessions;
     private final Clock clock;
 
     public record EmployeeUpdate(String fullName, EmployeeRole role, Boolean active, String password) {}
@@ -103,9 +105,14 @@ public class EmployeeService {
             throw new ApiException(
                     ErrorCode.EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED, "Нельзя отключить себя или понизить собственную роль");
         }
+        boolean revokeSessions =
+                update.password() != null || role != employee.getRole() || active != employee.isActive();
         String passwordHash =
                 update.password() != null ? passwords.encode(update.password()) : employee.getPasswordHash();
         employee.update(fullName, role, active, passwordHash);
+        if (revokeSessions) {
+            sessions.revokeEmployee(employeeId);
+        }
         return EmployeeView.from(employee);
     }
 

@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia'
 import { onScopeDispose, ref, watch } from 'vue'
 import { z } from 'zod'
-import { sessionStorageKey, useSessionStore } from '../auth/session'
+import {
+  getSessionIdentity,
+  matchesSessionIdentity,
+  sessionIdentitySchema,
+  sessionStorageKey,
+  useSessionStore,
+} from '../auth/session'
 import { safeIdSchema } from '../../shared/api/models'
 import type { PublicEmployeeChange } from './employeeForm'
 
@@ -38,12 +44,12 @@ export const useEmployeeCommandState = defineStore('employee-commands', () => {
 
   function persist() {
     try {
-      if (pending.value.length) {
+      const identity = getSessionIdentity(session.employee)
+      if (pending.value.length && identity) {
         sessionStorage.setItem(
           employeeCommandStorageKey,
           JSON.stringify({
-            token: session.token,
-            placeId: session.employee?.place_id,
+            ...identity,
             pending: pending.value,
           }),
         )
@@ -82,19 +88,13 @@ export const useEmployeeCommandState = defineStore('employee-commands', () => {
   try {
     const saved = sessionStorage.getItem(employeeCommandStorageKey)
     if (saved) {
-      const marker = z
-        .object({
-          token: z.string(),
-          placeId: safeIdSchema,
+      const marker = sessionIdentitySchema
+        .extend({
           pending: z.array(markerSchema).max(100),
         })
         .strict()
         .parse(JSON.parse(saved))
-      if (
-        !session.isAuthenticated ||
-        marker.token !== session.token ||
-        marker.placeId !== session.employee?.place_id
-      )
+      if (!session.isAuthenticated || !matchesSessionIdentity(marker, session.employee))
         throw new Error('Another session')
       const keys = new Set<string>()
       for (const command of marker.pending) {

@@ -14,6 +14,14 @@ export const photoSchema = z.object({
   width: z.number().int().min(1),
   height: z.number().int().min(1),
 })
+function hasAtMostSixDecimals(value: number) {
+  return Math.abs(value * 1_000_000 - Math.round(value * 1_000_000)) < 1e-6
+}
+export const placeCoordinatesValueSchema = z.strictObject({
+  latitude: z.number().finite().min(-90).max(90).refine(hasAtMostSixDecimals, 'Широта должна содержать не более 6 знаков после запятой'),
+  longitude: z.number().finite().min(-180).max(180).refine(hasAtMostSixDecimals, 'Долгота должна содержать не более 6 знаков после запятой'),
+})
+export const placeCoordinatesSchema = placeCoordinatesValueSchema.nullable()
 export const promoCodeSchema = z.string()
   .trim()
   .regex(/^[A-Za-z0-9_-]{3,32}$/, 'Введите от 3 до 32 латинских букв, цифр, дефисов или подчёркиваний')
@@ -46,6 +54,7 @@ export const placeSchema = z.object({
   id: idSchema, name: z.string().min(1), address: z.string().min(1), status: placeStatusSchema,
   opening_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), closing_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   paused_until: dateSchema.nullish(), photo: photoSchema.nullable().default(null),
+  coordinates: placeCoordinatesSchema.default(null),
 })
 export const modifierSchema = z.object({ id: idSchema, name: z.string().min(1), price: moneySchema, type: modifierTypeSchema, is_available: z.boolean() })
   .refine((m) => m.type !== 'EXCLUSION' || m.price === 0, 'Исключение не имеет цены')
@@ -105,11 +114,12 @@ export const orderSchema = checkoutAmountsSchema.partial({ subtotal_amount: true
     ctx.addIssue({ code: 'custom', message: 'Итог заказа не соответствует скидке' })
   }
 })
-export const tokenResponseSchema = z.object({ access_token: z.string().min(1), token_type: z.literal('Bearer'), expires_in: z.number().int().positive() })
+export const tokenResponseSchema = z.object({ access_token: z.string().min(1), token_type: z.literal('Bearer'), expires_in: z.number().int().min(1).max(2147483647) })
 export const registerResponseSchema = z.object({ user_id: idSchema, name: z.string().min(1), phone: z.string(), created_at: dateSchema })
 export const errorResponseSchema = z.object({ code: z.string().min(1), message: z.string().optional(), status: z.number().int().optional(), path: z.string().optional(), timestamp: z.string().optional() })
 
 export type Photo = z.infer<typeof photoSchema>
+export type PlaceCoordinates = z.infer<typeof placeCoordinatesSchema>
 export type Place = z.infer<typeof placeSchema>
 export type MenuItem = z.infer<typeof menuItemSchema>
 export type Modifier = z.infer<typeof modifierSchema>

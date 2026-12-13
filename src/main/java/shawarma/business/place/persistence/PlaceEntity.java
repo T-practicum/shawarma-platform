@@ -20,6 +20,7 @@ import lombok.NoArgsConstructor;
 import shawarma.business.media.persistence.MediaAssetEntity;
 import shawarma.business.place.domain.PlaceSchedule;
 import shawarma.business.place.domain.PlaceState;
+import shawarma.shared.place.PlaceCoordinates;
 import shawarma.shared.place.PlaceStatus;
 
 @Entity(name = "BusinessPlace")
@@ -37,6 +38,12 @@ public class PlaceEntity {
 
     @Column(nullable = false, length = 255)
     private String address;
+
+    @Column(precision = 9, scale = 6)
+    private BigDecimal latitude;
+
+    @Column(precision = 9, scale = 6)
+    private BigDecimal longitude;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
@@ -75,6 +82,16 @@ public class PlaceEntity {
 
     public PlaceSchedule schedule() {
         return new PlaceSchedule(openingTime, closingTime);
+    }
+
+    public PlaceCoordinates coordinates() {
+        return PlaceCoordinates.ofNullable(latitude, longitude);
+    }
+
+    @SuppressWarnings("PMD.NullAssignment") // Сброс координат записывает NULL в обе колонки.
+    public void applyCoordinates(PlaceCoordinates coordinates) {
+        latitude = coordinates == null ? null : coordinates.latitude();
+        longitude = coordinates == null ? null : coordinates.longitude();
     }
 
     public PlaceState state() {

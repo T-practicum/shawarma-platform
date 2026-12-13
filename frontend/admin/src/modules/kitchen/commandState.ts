@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia'
 import { onScopeDispose, ref, watch } from 'vue'
 import { z } from 'zod'
-import { sessionStorageKey, useSessionStore } from '../auth/session'
+import {
+  getSessionIdentity,
+  matchesSessionIdentity,
+  sessionIdentitySchema,
+  sessionStorageKey,
+  useSessionStore,
+} from '../auth/session'
 import {
   cancellationReasonSchema,
   kitchenOrderSchema,
@@ -21,8 +27,7 @@ const commandSchema = z.union([
     })
     .strict(),
 ])
-const markerSchema = z.object({
-  token: z.string(),
+const markerSchema = sessionIdentitySchema.extend({
   order: kitchenOrderSchema,
   command: commandSchema,
 })
@@ -47,10 +52,12 @@ export const useKitchenCommandState = defineStore('kitchen-commands', () => {
   }
 
   function remember(order: KitchenOrder, command: OrderStatusCommand) {
+    const identity = getSessionIdentity(session.employee)
+    if (!identity) return
     try {
       sessionStorage.setItem(
         pendingCommandStorageKey,
-        JSON.stringify({ token: session.token, order, command }),
+        JSON.stringify({ ...identity, order, command }),
       )
     } catch {
       // beforeunload remains a fallback when session storage is unavailable.
@@ -74,7 +81,7 @@ export const useKitchenCommandState = defineStore('kitchen-commands', () => {
       const marker = markerSchema.parse(JSON.parse(saved))
       if (
         !session.isAuthenticated ||
-        marker.token !== session.token ||
+        !matchesSessionIdentity(marker, session.employee) ||
         marker.order.place_id !== session.employee?.place_id
       )
         throw new Error('Pending command belongs to another session')

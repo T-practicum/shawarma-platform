@@ -24,26 +24,32 @@ async function fixture(
   const managed = () => ({
     place_id: place.id,
     photo: place.photo,
+    coordinates: place.coordinates,
     name: place.name,
     opening_time: place.opening_time,
     closing_time: place.closing_time,
     status: place.status,
     paused_until: place.paused_until ?? null,
   })
-  const issued = Math.floor(Date.now() / 1000)
-  const token = `${btoa('{}')}.${Buffer.from(
-    JSON.stringify({
-      employee_id: actor.id,
-      place_id: 1,
-      role: actor.role,
-      full_name: actor.full_name,
-      sub: actor.username,
-      iat: issued,
-      exp: issued + 3600,
-    }),
-  ).toString('base64url')}.test`
+  let hasRefreshSession = false
+  let refreshSerial = 0
+  const makeToken = (jti: string) =>
+    `${btoa('{}')}.${Buffer.from(
+      JSON.stringify({
+        employee_id: actor.id,
+        place_id: 1,
+        role: actor.role,
+        full_name: actor.full_name,
+        sub: actor.username,
+        iat: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 900,
+        jti,
+      }),
+    ).toString('base64url')}.test`
+  let activeToken = makeToken('mgr-0')
   const writes: { path: string; body: Record<string, unknown> }[] = []
   let failProfile = false
+  let conflictNextCoordinates = false
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -61,10 +67,23 @@ async function fixture(
         },
         status,
       )
-    if (path.endsWith('/auth/login'))
-      return json({ access_token: token, token_type: 'Bearer', expires_in: 3600 })
+    if (path.endsWith('/auth/login')) {
+      hasRefreshSession = true
+      return json({ access_token: activeToken, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/refresh')) {
+      if (request.headers()['x-auth-request'] !== '1') return error(403, 'ACCESS_DENIED')
+      if (!hasRefreshSession) return error(401, 'AUTHENTICATION_FAILED')
+      activeToken = makeToken(`mgr-${++refreshSerial}`)
+      return json({ access_token: activeToken, token_type: 'Bearer', expires_in: 900 })
+    }
+    if (path.endsWith('/auth/logout')) {
+      if (request.headers()['x-auth-request'] !== '1') return error(403, 'ACCESS_DENIED')
+      hasRefreshSession = false
+      return route.fulfill({ status: 204 })
+    }
     if (path.endsWith('/places/1')) return json(place)
-    if (request.headers().authorization !== `Bearer ${token}`)
+    if (request.headers().authorization !== `Bearer ${activeToken}`)
       return error(401, 'AUTHENTICATION_FAILED')
     if (path.endsWith('/auth/me'))
       return failProfile
@@ -82,6 +101,15 @@ async function fixture(
     if (path.endsWith('/schedule')) {
       if (body.opening_time) place.opening_time = String(body.opening_time)
       if (body.closing_time) place.closing_time = String(body.closing_time)
+      return json(managed())
+    }
+    if (path.endsWith('/coordinates')) {
+      if (conflictNextCoordinates) {
+        conflictNextCoordinates = false
+        place.coordinates = { latitude: 54.7, longitude: 55.9 }
+        return error(409, 'PLACE_COORDINATES_CONFLICT')
+      }
+      place.coordinates = body.coordinates as typeof place.coordinates
       return json(managed())
     }
     if (path.endsWith('/pause') || path.endsWith('/resume')) {
@@ -122,6 +150,9 @@ async function fixture(
     actor,
     employees,
     writes,
+    conflictCoordinatesOnce: () => {
+      conflictNextCoordinates = true
+    },
     failProfile: () => {
       failProfile = true
     },
@@ -242,4 +273,146 @@ test('manager pages retain the layout at phone and desktop sizes', async ({ page
   await page.screenshot({ path: 'test-results/employees-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 360, height: 900 })
   await page.screenshot({ path: 'test-results/employees-mobile.png', fullPage: true })
+})
+
+test('manager updates, resolves conflict, and clears place coordinates', async ({ page }) => {
+  const api = await fixture(page)
+  await login(page)
+  await page.getByRole('link', { name: 'Точка', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Координаты точки' })).toBeVisible()
+
+  await page.getByLabel('Широта', { exact: true }).fill('54.735147')
+  await page.getByLabel('Долгота', { exact: true }).fill('55.958727')
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сохранены.')).toBeVisible()
+  expect(api.writes.find((write) => write.path.endsWith('/coordinates'))?.body).toEqual({
+    coordinates: { latitude: 54.735147, longitude: 55.958727 },
+    expected_coordinates: { latitude: 54.72614, longitude: 55.94726 },
+  })
+
+  // Simulate concurrent coordinate change on server before save
+  api.conflictCoordinatesOnce()
+  await page.getByLabel('Широта', { exact: true }).fill('54.740000')
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText(/Сейчас на сервере: 54\.700000, 55\.900000/)).toBeVisible()
+  await page.getByRole('button', { name: 'Оставить мои значения' }).click()
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сохранены.')).toBeVisible()
+
+  // Clear coordinates with conflict, then confirm reset
+  api.conflictCoordinatesOnce()
+  await page.getByRole('button', { name: 'Сбросить координаты' }).click()
+  await expect(page.getByText(/Сейчас на сервере: 54\.700000, 55\.900000/)).toBeVisible()
+  await page.getByRole('button', { name: 'Оставить мои значения' }).click()
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сброшены.')).toBeVisible()
+  await expect(page.getByText('Координаты не указаны')).toBeVisible()
+})
+
+test('manager can choose coordinates on the map and save them separately', async ({ page }) => {
+  const api = await fixture(page)
+  const tile = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+  const yandexTiles = 'https://tiles.api-maps.yandex.ru/v1/tiles/**'
+  await page.route(yandexTiles, (route) => route.fulfill({ contentType: 'image/gif', body: tile }))
+  await page.setViewportSize({ width: 360, height: 840 })
+  await login(page)
+  await page.getByRole('link', { name: 'Точка', exact: true }).click()
+
+  const openMap = page.getByRole('button', { name: 'Выбрать на карте' })
+  const dialog = page.getByRole('dialog', { name: 'Выбор координат на карте' })
+  const map = dialog.getByRole('region', { name: 'Карта для выбора координат' })
+  const status = dialog.getByRole('status')
+  const latitude = page.getByLabel('Широта', { exact: true })
+  const longitude = page.getByLabel('Долгота', { exact: true })
+  const saved = '54.726140, 55.947260'
+
+  const tileRequest = page.waitForRequest(yandexTiles)
+  await openMap.click()
+  const tileParams = new URL((await tileRequest).url()).searchParams
+  expect(tileParams.get('projection')).toBe('web_mercator')
+  expect(tileParams.get('apikey')).toBe('playwright-tiles-key')
+  await expect(dialog.getByAltText('Выбранная точка')).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Яндекс Карты' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Выбрать центр' })).toBeEnabled()
+  await expect(status).toHaveText(saved)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await map.click({ position: { x: 90, y: 120 } })
+  await expect(status).not.toHaveText(saved)
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await expect(latitude).toHaveValue('54.726140')
+
+  await openMap.click()
+  await expect(dialog.getByRole('button', { name: 'Выбрать центр' })).toBeEnabled()
+  await map.click({ position: { x: 90, y: 120 } })
+  await expect(status).not.toHaveText(saved)
+  const [pickedLatitude, pickedLongitude] = (await status.innerText()).split(', ')
+  await dialog.getByRole('button', { name: 'Подставить координаты' }).click()
+  await expect(latitude).toHaveValue(pickedLatitude!)
+  await expect(longitude).toHaveValue(pickedLongitude!)
+  expect(api.writes).toHaveLength(0)
+
+  await page.getByRole('button', { name: 'Сохранить координаты' }).click()
+  await expect(page.getByText('Координаты точки сохранены.')).toBeVisible()
+  expect(api.writes.find(({ path }) => path.endsWith('/coordinates'))?.body).toEqual({
+    coordinates: { latitude: Number(pickedLatitude), longitude: Number(pickedLongitude) },
+    expected_coordinates: demoPlaces[0]!.coordinates,
+  })
+})
+
+test('manager can switch to OpenStreetMap when Yandex is unavailable', async ({ page }) => {
+  const api = await fixture(page)
+  const tile = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+  await page.route('https://tiles.api-maps.yandex.ru/v1/tiles/**', (route) =>
+    route.fulfill({ status: 403, body: 'Invalid api key' }),
+  )
+  await page.route('https://tile.openstreetmap.org/**', (route) =>
+    route.fulfill({ contentType: 'image/gif', body: tile }),
+  )
+  await page.setViewportSize({ width: 360, height: 840 })
+  await login(page)
+  await page.getByRole('link', { name: 'Точка', exact: true }).click()
+
+  const openMap = page.getByRole('button', { name: 'Выбрать на карте' })
+  const dialog = page.getByRole('dialog', { name: 'Выбор координат на карте' })
+  const switchToOsm = dialog.getByRole('button', { name: 'Включить OpenStreetMap' })
+  const switchToYandex = dialog.getByRole('button', { name: 'Включить Яндекс Карты' })
+  const unavailable = dialog.getByText('Яндекс Карты недоступны.', { exact: false })
+  const selectCenter = dialog.getByRole('button', { name: 'Выбрать центр' })
+  const summary = dialog.locator('.map-selection').getByRole('status')
+
+  await openMap.click()
+  await expect(unavailable).toBeVisible()
+  const zoomedYandex = page.waitForRequest((request) => {
+    const url = new URL(request.url())
+    return url.hostname === 'tiles.api-maps.yandex.ru' && url.searchParams.get('z') === '17'
+  })
+  await dialog.getByRole('button', { name: 'Приблизить' }).click()
+  await zoomedYandex
+  const osmTile = page.waitForRequest('https://tile.openstreetmap.org/17/**')
+  await switchToOsm.click()
+  await osmTile
+  await expect(selectCenter).toBeEnabled()
+  await expect(dialog.getByRole('link', { name: 'OpenStreetMap' })).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Яндекс Карты' })).toHaveCount(0)
+  await expect(summary).toHaveText('54.726140, 55.947260')
+  await dialog.getByRole('region', { name: 'Карта для выбора координат' }).click({
+    position: { x: 90, y: 120 },
+  })
+  await expect(summary).not.toHaveText('54.726140, 55.947260')
+  const picked = await summary.innerText()
+
+  await switchToYandex.click()
+  await expect(unavailable).toBeVisible()
+  await expect(summary).toHaveText(picked)
+  await switchToOsm.click()
+  await expect(selectCenter).toBeEnabled()
+  await expect(summary).toHaveText(picked)
+  expect(api.writes).toHaveLength(0)
+
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await page.reload()
+  await openMap.click()
+  await expect(switchToYandex).toBeVisible()
+  await expect(selectCenter).toBeEnabled()
 })

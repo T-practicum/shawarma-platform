@@ -41,12 +41,18 @@ function isolatedStandGuard() {
     'The isolated app must publish 127.0.0.1:18080.');
 }
 
-async function request(method, route, { token, body, statuses = [200], name = route } = {}) {
+async function request(method, route, { token, cookie, headers: extraHeaders, body, statuses = [200], name = route } = {}) {
   let response;
   try {
     response = await fetch(base.origin + base.pathname + route, {
       method, signal: AbortSignal.timeout(15000),
-      headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: {
+        Accept: 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...extraHeaders,
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
@@ -56,9 +62,11 @@ async function request(method, route, { token, body, statuses = [200], name = ro
   }
   report.steps.push({ name, method, status: response.status });
   assert.ok(statuses.includes(response.status), `${name}: unexpected HTTP ${response.status}; mutations are never retried.`);
-  if (response.status === 204) return null;
+  const setCookie = response.headers.get('set-cookie');
+  const nextCookie = setCookie ? setCookie.split(';')[0] : null;
+  if (response.status === 204) return { data: null, cookie: nextCookie };
   assert.match(response.headers.get('content-type') ?? '', /application\/json/i, `${name}: expected JSON.`);
-  return response.json();
+  return { data: await response.json(), cookie: nextCookie };
 }
 
 function assertCart(cart) {
@@ -84,12 +92,13 @@ async function main() {
   isolatedStandGuard();
   const health = await fetch(base.origin + '/actuator/health/readiness', { signal: AbortSignal.timeout(5000) });
   assert.equal(health.status, 200, 'Isolated backend is not ready.');
-  const places = await request('GET', '/business/places', { name: 'public places' });
+  const { data: places } = await request('GET', '/business/places', { name: 'public places' });
   assert.ok(Array.isArray(places) && places.length > 0);
   const place = places.find((candidate) => candidate.status === 'OPEN' && (!withKitchen || [1, 2].includes(candidate.id)));
   assert.ok(place, 'No OPEN test place. Dev fixtures use real hours; controlled backend Clock is still required for time-independent E2E.');
+  assert.ok(place.coordinates === null || (typeof place.coordinates?.latitude === 'number' && typeof place.coordinates?.longitude === 'number'));
   await request('GET', `/business/places/${place.id}`, { name: 'public place details' });
-  const menu = await request('GET', `/places/${place.id}/menu`, { name: 'public menu' });
+  const { data: menu } = await request('GET', `/places/${place.id}/menu`, { name: 'public menu' });
   const dish = menu.find((candidate) => candidate.is_available);
   assert.ok(dish, 'No available dish in the isolated fixture.');
   const selected = ['ADDON', 'EXCLUSION'].flatMap((type) => {
@@ -98,49 +107,56 @@ async function main() {
   });
   const phone = '+7' + String(randomInt(1_000_000_000, 9_999_999_999));
   const password = 'Integration-Only-123';
-  const customer = await request('POST', '/auth/register', {
+  const { data: customer } = await request('POST', '/auth/register', {
     body: { name: 'Проверка клиента', phone, password }, statuses: [201], name: 'unique customer registration',
   });
   assert.ok(Number.isSafeInteger(customer.user_id));
-  const login = await request('POST', '/auth/login', { body: { phone, password }, name: 'customer login' });
-  assert.equal(login.token_type, 'Bearer');
-  assert.ok(typeof login.access_token === 'string' && login.access_token.length > 0);
-  const token = login.access_token;
-  assert.equal(assertCart(await request('GET', '/cart', { token, name: 'fresh cart' })).items.length, 0);
-  assert.equal(await request('GET', '/orders/latest', { token, statuses: [204], name: 'latest without orders' }), null);
-  assert.deepEqual(await request('GET', '/orders/active', { token, name: 'active without orders' }), []);
+  const loginRes = await request('POST', '/auth/login', { body: { phone, password }, name: 'customer login' });
+  assert.equal(loginRes.data.token_type, 'Bearer');
+  assert.ok(typeof loginRes.data.access_token === 'string' && loginRes.data.access_token.length > 0);
+  assert.ok(loginRes.cookie, 'Login must set customer refresh cookie.');
+  await request('POST', '/auth/refresh', { cookie: loginRes.cookie, statuses: [403], name: 'refresh requires X-Auth-Request' });
+  const refreshed = await request('POST', '/auth/refresh', { cookie: loginRes.cookie, headers: { 'X-Auth-Request': '1' }, name: 'customer session refresh' });
+  assert.ok(refreshed.data.access_token && refreshed.cookie);
+  let activeCookie = refreshed.cookie;
+  const token = refreshed.data.access_token;
+  assert.equal(assertCart((await request('GET', '/cart', { token, name: 'fresh cart' })).data).items.length, 0);
+  assert.equal((await request('GET', '/orders/latest', { token, statuses: [204], name: 'latest without orders' })).data, null);
+  assert.deepEqual((await request('GET', '/orders/active', { token, name: 'active without orders' })).data, []);
   const addBody = { menu_item_id: dish.id, quantity: 1, selected_modifiers: selected };
-  let cart = assertCart(await request('POST', '/cart/items', { token, body: addBody, statuses: [200, 201], name: 'add configured dish' }));
+  let cart = assertCart((await request('POST', '/cart/items', { token, body: addBody, statuses: [200, 201], name: 'add configured dish' })).data);
   const itemId = cart.items[0].item_id;
-  cart = assertCart(await request('PATCH', `/cart/items/${itemId}`, { token, body: { quantity: 2 }, name: 'update quantity' }));
+  cart = assertCart((await request('PATCH', `/cart/items/${itemId}`, { token, body: { quantity: 2 }, name: 'update quantity' })).data);
   assert.equal(cart.items[0].quantity, 2);
   await request('DELETE', `/cart/items/${itemId}`, { token, statuses: [200], name: 'remove position' });
-  assert.equal(assertCart(await request('GET', '/cart', { token })).items.length, 0);
+  assert.equal(assertCart((await request('GET', '/cart', { token })).data).items.length, 0);
   await request('POST', '/cart/items', { token, body: addBody, statuses: [200, 201], name: 'add before clear' });
   await request('DELETE', '/cart', { token, statuses: [204], name: 'clear cart' });
-  assert.equal(assertCart(await request('GET', '/cart', { token })).items.length, 0);
-  cart = assertCart(await request('POST', '/cart/items', { token, body: addBody, statuses: [200, 201], name: 'final add' }));
-  const order = assertOrder(await request('POST', '/orders', { token, body: {}, statuses: [201], name: 'pickup order creation' }));
+  assert.equal(assertCart((await request('GET', '/cart', { token })).data).items.length, 0);
+  cart = assertCart((await request('POST', '/cart/items', { token, body: addBody, statuses: [200, 201], name: 'final add' })).data);
+  const { data: order } = await request('POST', '/orders', { token, body: {}, statuses: [201], name: 'pickup order creation' });
   assert.equal(Math.round(order.total_amount * 100), Math.round(cart.total_amount * 100));
   assert.equal(order.place_id, place.id);
   report.orderId = order.order_id;
-  assert.equal(assertCart(await request('GET', '/cart', { token, name: 'cart after order' })).items.length, 0);
-  assert.equal(assertOrder(await request('GET', `/orders/${order.order_id}`, { token, name: 'order by ID' })).order_id, order.order_id);
-  assert.ok((await request('GET', '/orders/active', { token })).some((candidate) => candidate.order_id === order.order_id));
-  assert.equal(assertOrder(await request('GET', '/orders/latest', { token })).order_id, order.order_id);
+  assert.equal(assertCart((await request('GET', '/cart', { token, name: 'cart after order' })).data).items.length, 0);
+  assert.equal(assertOrder((await request('GET', `/orders/${order.order_id}`, { token, name: 'order by ID' })).data).order_id, order.order_id);
+  assert.ok((await request('GET', '/orders/active', { token })).data.some((candidate) => candidate.order_id === order.order_id));
+  assert.equal(assertOrder((await request('GET', '/orders/latest', { token })).data).order_id, order.order_id);
   if (withKitchen) {
-    const staffLogin = await request('POST', '/business/auth/login', {
+    const { data: staffLogin } = await request('POST', '/business/auth/login', {
       body: { username: place.id === 1 ? 'dev_vuz_cook' : 'dev_hub_cook', password: 'shawarma-dev' }, name: 'isolated dev kitchen login',
     });
     for (const status of ['COOKING', 'READY', 'COMPLETED']) {
       await request('PATCH', `/kitchen/orders/${order.order_id}/status`, { token: staffLogin.access_token, body: { status }, name: `kitchen ${status}` });
-      const actual = assertOrder(await request('GET', `/orders/${order.order_id}`, { token, name: `customer observes ${status}` }));
+      const actual = assertOrder((await request('GET', `/orders/${order.order_id}`, { token, name: `customer observes ${status}` })).data);
       assert.equal(actual.status, status);
       assert.ok(actual[status === 'COOKING' ? 'cooking_started_at' : status === 'READY' ? 'ready_at' : 'completed_at']);
     }
-    assert.ok(!(await request('GET', '/orders/active', { token })).some((candidate) => candidate.order_id === order.order_id));
-    assert.equal((await request('GET', '/orders/latest', { token })).status, 'COMPLETED');
+    assert.ok(!(await request('GET', '/orders/active', { token })).data.some((candidate) => candidate.order_id === order.order_id));
+    assert.equal((await request('GET', '/orders/latest', { token })).data.status, 'COMPLETED');
   }
+  await request('POST', '/auth/logout', { cookie: activeCookie, headers: { 'X-Auth-Request': '1' }, statuses: [204], name: 'customer logout' });
+  await request('POST', '/auth/refresh', { cookie: activeCookie, headers: { 'X-Auth-Request': '1' }, statuses: [401], name: 'refresh rejected after logout' });
   report.passed = true;
 }
 

@@ -7,9 +7,24 @@ type KitchenOrder = components['schemas']['KitchenOrder']
 type StatusUpdate = components['schemas']['OrderStatusUpdateRequest']
 type TokenResponse = components['schemas']['TokenResponse']
 type Session = { account: MockClaims; expiresAt: number }
+type RefreshSessionRecord = {
+  id: string
+  employeeId: number
+  currentToken: string
+  usedTokens: Set<string>
+  expiresAt: number
+  absoluteExpiresAt: number
+  revoked: boolean
+}
 type Failure = 'server-error' | 'network-error' | 'html-response' | 'lost-response'
 type SessionStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const sessionsKey = 'shawarma.demo.issued-sessions'
+const refreshSessionsKey = 'shawarma.demo.refresh-sessions'
+const activeRefreshKey = 'shawarma.demo.active-refresh'
+const ACCESS_LIFETIME_SECONDS = 900
+const REFRESH_IDLE_MS = 7 * 24 * 3600_000
+const REFRESH_ABSOLUTE_MS = 30 * 24 * 3600_000
+const REFRESH_COOKIE_NAME = 'shawarma_employee_refresh'
 
 const activeStatuses = ['ACCEPTED', 'COOKING', 'READY'] as const
 const reasons = [
@@ -44,13 +59,26 @@ function base64Url(value: unknown): string {
     .replace(/=+$/, '')
 }
 
+function readCookie(request: Request, names: string[]): string | null {
+  const header = request.headers.get('cookie')
+  if (!header) return null
+  for (const part of header.split(';')) {
+    const [rawName, ...rest] = part.trim().split('=')
+    if (rawName && names.includes(rawName)) return rest.join('=')
+  }
+  return null
+}
+
 export function createMockApi(
   options: { now?: () => number; latency?: number; storage?: SessionStorage } = {},
 ) {
   const now = options.now ?? Date.now
   let orders = createDemoOrders(now())
   const sessions = new Map<string, Session>()
+  const refreshSessions = new Map<string, RefreshSessionRecord>()
+  let activeBrowserRefreshToken: string | null = null
   let serial = 0
+  let refreshSerial = 0
   let nextFailure: Failure | null = null
 
   // Only the explicitly enabled browser mock passes storage. It lets a valid
@@ -88,6 +116,39 @@ export function createMockApi(
           })
       }
     }
+    const savedRefresh: unknown = JSON.parse(options.storage?.getItem(refreshSessionsKey) ?? 'null')
+    if (Array.isArray(savedRefresh)) {
+      for (const entry of savedRefresh) {
+        if (
+          !jsonRecord(entry) ||
+          typeof entry.id !== 'string' ||
+          !Number.isSafeInteger(entry.employeeId) ||
+          typeof entry.currentToken !== 'string' ||
+          typeof entry.expiresAt !== 'number' ||
+          typeof entry.absoluteExpiresAt !== 'number' ||
+          entry.revoked === true ||
+          entry.expiresAt <= now()
+        )
+          continue
+        refreshSessions.set(entry.id, {
+          id: entry.id,
+          employeeId: Number(entry.employeeId),
+          currentToken: entry.currentToken,
+          usedTokens: new Set(
+            Array.isArray(entry.usedTokens)
+              ? entry.usedTokens.filter((token): token is string => typeof token === 'string')
+              : [],
+          ),
+          expiresAt: entry.expiresAt,
+          absoluteExpiresAt: entry.absoluteExpiresAt,
+          revoked: false,
+        })
+      }
+    }
+    const storedActiveRefresh = options.storage?.getItem(activeRefreshKey)
+    if (typeof storedActiveRefresh === 'string' && storedActiveRefresh) {
+      activeBrowserRefreshToken = storedActiveRefresh
+    }
   } catch {
     /* Storage may be disabled; in-memory demo login still works. */
   }
@@ -100,12 +161,86 @@ export function createMockApi(
         expiresAt: session.expiresAt,
       })).filter((entry) => entry.expiresAt > now())
       options.storage?.setItem(sessionsKey, JSON.stringify(entries))
+
+      const refreshEntries = Array.from(refreshSessions.values())
+        .filter((entry) => !entry.revoked && entry.expiresAt > now())
+        .map((entry) => ({
+          id: entry.id,
+          employeeId: entry.employeeId,
+          currentToken: entry.currentToken,
+          usedTokens: Array.from(entry.usedTokens),
+          expiresAt: entry.expiresAt,
+          absoluteExpiresAt: entry.absoluteExpiresAt,
+          revoked: entry.revoked,
+        }))
+      options.storage?.setItem(refreshSessionsKey, JSON.stringify(refreshEntries))
+      if (activeBrowserRefreshToken) {
+        options.storage?.setItem(activeRefreshKey, activeBrowserRefreshToken)
+      } else {
+        options.storage?.removeItem(activeRefreshKey)
+      }
     } catch {
       /* Storage is optional for the demo. */
     }
   }
 
-  function error(request: Request, status: number, code: string, message: string) {
+  function nextRefreshToken(): string {
+    refreshSerial += 1
+    return `demo_refresh_${refreshSerial}_${Math.random().toString(36).slice(2, 12)}`.padEnd(
+      43,
+      '0',
+    )
+  }
+
+  function findRefreshSession(token: string | null): RefreshSessionRecord | undefined {
+    if (!token) return undefined
+    for (const session of refreshSessions.values()) {
+      if (session.currentToken === token || session.usedTokens.has(token)) return session
+    }
+    return undefined
+  }
+
+  function issueAccessToken(account: MockClaims): string {
+    const issuedAt = Math.floor(now() / 1000)
+    const payload = {
+      employee_id: account.employee_id,
+      place_id: account.place_id,
+      role: account.role,
+      full_name: account.full_name,
+      sub: account.username,
+      iat: issuedAt,
+      exp: issuedAt + ACCESS_LIFETIME_SECONDS,
+      demo: true,
+      jti: `demo-${++serial}`,
+    }
+    const accessToken = `${base64Url({ alg: 'HS256', typ: 'JWT' })}.${base64Url(payload)}.${base64Url(`demo-signature-${serial}`)}`
+    sessions.set(accessToken, { account, expiresAt: payload.exp * 1000 })
+    return accessToken
+  }
+
+  function cookieHeader(value: string, maxAgeSeconds: number): string {
+    return `${REFRESH_COOKIE_NAME}=${value}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Strict`
+  }
+
+  function revokeEmployeeSessions(employeeId: number) {
+    for (const session of refreshSessions.values()) {
+      if (session.employeeId === employeeId) {
+        session.revoked = true
+        if (activeBrowserRefreshToken === session.currentToken) {
+          activeBrowserRefreshToken = null
+        }
+      }
+    }
+    persistSessions()
+  }
+
+  function error(
+    request: Request,
+    status: number,
+    code: string,
+    message: string,
+    headers?: Record<string, string>,
+  ) {
     const names: Record<number, string> = {
       400: 'Bad Request',
       401: 'Unauthorized',
@@ -124,7 +259,7 @@ export function createMockApi(
         message,
         path: new URL(request.url).pathname,
       },
-      { status },
+      { status, ...(headers ? { headers } : {}) },
     )
   }
 
@@ -169,6 +304,7 @@ export function createMockApi(
     authenticate,
     beforeResponse,
     error,
+    revokeEmployeeSessions,
     complete(body, status = 200) {
       if (nextFailure === 'lost-response') {
         nextFailure = null
@@ -177,6 +313,14 @@ export function createMockApi(
       return HttpResponse.json(body as Record<string, unknown>, { status })
     },
   })
+
+  function readPresentedRefreshToken(request: Request): string | null {
+    return (
+      readCookie(request, [REFRESH_COOKIE_NAME, `__Host-${REFRESH_COOKIE_NAME}`]) ??
+      (options.storage ? activeBrowserRefreshToken : null)
+    )
+  }
+
   const handlers = [
     http.post('*/api/v1/business/auth/login', async ({ request }) => {
       const failure = await beforeResponse(request)
@@ -196,26 +340,116 @@ export function createMockApi(
         return error(request, 400, 'VALIDATION_ERROR', 'Введите логин и пароль.')
       const account = management.findLogin(body.username, body.password)
       if (!account) return error(request, 401, 'AUTHENTICATION_FAILED', 'Проверьте логин и пароль.')
-      const issuedAt = Math.floor(now() / 1000)
-      const payload = {
-        employee_id: account.employee_id,
-        place_id: account.place_id,
-        role: account.role,
-        full_name: account.full_name,
-        sub: account.username,
-        iat: issuedAt,
-        exp: issuedAt + 3600,
-        demo: true,
-        jti: `demo-${++serial}`,
+
+      const previousToken = readPresentedRefreshToken(request)
+      const previousSession = findRefreshSession(previousToken)
+      if (previousSession) previousSession.revoked = true
+
+      const refreshToken = nextRefreshToken()
+      const currentTime = now()
+      const record: RefreshSessionRecord = {
+        id: `refresh-${++refreshSerial}`,
+        employeeId: account.employee_id,
+        currentToken: refreshToken,
+        usedTokens: new Set(),
+        expiresAt: currentTime + REFRESH_IDLE_MS,
+        absoluteExpiresAt: currentTime + REFRESH_ABSOLUTE_MS,
+        revoked: false,
       }
-      const accessToken = `${base64Url({ alg: 'HS256', typ: 'JWT' })}.${base64Url(payload)}.${base64Url(`demo-signature-${serial}`)}`
-      sessions.set(accessToken, { account, expiresAt: payload.exp * 1000 })
+      refreshSessions.set(record.id, record)
+      if (options.storage) activeBrowserRefreshToken = refreshToken
+
+      const accessToken = issueAccessToken(account)
       persistSessions()
-      return HttpResponse.json({
-        access_token: accessToken,
-        token_type: 'Bearer',
-        expires_in: 3600,
-      } satisfies TokenResponse)
+      return HttpResponse.json(
+        {
+          access_token: accessToken,
+          token_type: 'Bearer',
+          expires_in: ACCESS_LIFETIME_SECONDS,
+        } satisfies TokenResponse,
+        {
+          headers: {
+            'Set-Cookie': cookieHeader(refreshToken, Math.floor(REFRESH_IDLE_MS / 1000)),
+            'Cache-Control': 'no-store',
+          },
+        },
+      )
+    }),
+    http.post('*/api/v1/business/auth/refresh', async ({ request }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      if (request.headers.get('X-Auth-Request') !== '1') {
+        return error(request, 403, 'ACCESS_DENIED', 'Для этой операции требуется X-Auth-Request.')
+      }
+      const presentedToken = readPresentedRefreshToken(request)
+      const session = findRefreshSession(presentedToken)
+      const unauthorized = () =>
+        error(request, 401, 'AUTHENTICATION_FAILED', 'Сессия завершилась. Войдите снова.', {
+          'Set-Cookie': cookieHeader('', 0),
+          'Cache-Control': 'no-store',
+        })
+      const currentTime = now()
+      if (!session || session.revoked || currentTime >= session.expiresAt) {
+        if (options.storage && session?.currentToken === activeBrowserRefreshToken) {
+          activeBrowserRefreshToken = null
+        }
+        persistSessions()
+        return unauthorized()
+      }
+      if (session.currentToken !== presentedToken) {
+        session.revoked = true
+        if (options.storage) activeBrowserRefreshToken = null
+        persistSessions()
+        return unauthorized()
+      }
+      const account = management.activeAccount(session.employeeId)
+      if (!account) {
+        session.revoked = true
+        if (options.storage) activeBrowserRefreshToken = null
+        persistSessions()
+        return unauthorized()
+      }
+
+      session.usedTokens.add(session.currentToken)
+      const replacement = nextRefreshToken()
+      session.currentToken = replacement
+      session.expiresAt = Math.min(currentTime + REFRESH_IDLE_MS, session.absoluteExpiresAt)
+      if (options.storage) activeBrowserRefreshToken = replacement
+      const accessToken = issueAccessToken(account)
+      persistSessions()
+      const maxAgeSeconds = Math.max(1, Math.floor((session.expiresAt - currentTime) / 1000))
+      return HttpResponse.json(
+        {
+          access_token: accessToken,
+          token_type: 'Bearer',
+          expires_in: ACCESS_LIFETIME_SECONDS,
+        } satisfies TokenResponse,
+        {
+          headers: {
+            'Set-Cookie': cookieHeader(replacement, maxAgeSeconds),
+            'Cache-Control': 'no-store',
+          },
+        },
+      )
+    }),
+    http.post('*/api/v1/business/auth/logout', async ({ request }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      if (request.headers.get('X-Auth-Request') !== '1') {
+        return error(request, 403, 'ACCESS_DENIED', 'Для этой операции требуется X-Auth-Request.')
+      }
+      const presentedToken = readPresentedRefreshToken(request)
+      const session = findRefreshSession(presentedToken)
+      if (session) session.revoked = true
+      if (options.storage) activeBrowserRefreshToken = null
+      persistSessions()
+      return new HttpResponse(null, {
+        status: 204,
+        headers: {
+          'Set-Cookie': cookieHeader('', 0),
+          'Cache-Control': 'no-store',
+        },
+      })
     }),
     http.get('*/api/v1/kitchen/orders', async ({ request }) => {
       const failure = await beforeResponse(request)
@@ -364,6 +598,8 @@ export function createMockApi(
       orders = createDemoOrders(now())
       management.reset()
       sessions.clear()
+      refreshSessions.clear()
+      activeBrowserRefreshToken = null
       nextFailure = null
       persistSessions()
     },

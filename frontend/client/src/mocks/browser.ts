@@ -1,4 +1,4 @@
-import { http } from 'msw'
+import { http, HttpResponse, passthrough } from 'msw'
 import { setupWorker } from 'msw/browser'
 import { demoPhone, FixtureBackend } from './model'
 import type { Order } from '@/shared/api'
@@ -38,4 +38,10 @@ function restoreExampleOrders(ownerId: number, examples: Order[]) {
   }
 }
 backend.persist = state => { try { localStorage.setItem(key, JSON.stringify(state)) } catch { /* Explicit demo may work in memory. */ } }
-export const worker = setupWorker(http.all('*/api/v1/*', ({ request }) => backend.handle(request)))
+export const worker = setupWorker(
+  http.get('*/images/demo/:file', ({ request }) => {
+    const url = new URL(request.url)
+    return url.origin === location.origin ? passthrough() : HttpResponse.redirect(new URL(url.pathname, location.origin))
+  }),
+  http.all('*/api/v1/*', ({ request }) => backend.handle(request)),
+)

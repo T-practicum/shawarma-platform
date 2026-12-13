@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import shawarma.business.auth.application.ActiveManagerAccess;
 import shawarma.business.place.application.PlaceService.ScheduleUpdate;
 import shawarma.business.place.domain.PlaceState;
 import shawarma.business.place.persistence.PlaceEntity;
@@ -32,7 +33,7 @@ final class PlaceTransactionsTest {
     private final PlaceRepository places = mock(PlaceRepository.class);
     private final Clock clock = mock(Clock.class);
     private final PlaceTransactions transactions =
-            new PlaceTransactions(places, clock, ZoneId.of("Asia/Yekaterinburg"));
+            new PlaceTransactions(places, clock, ZoneId.of("Asia/Yekaterinburg"), mock(ActiveManagerAccess.class));
     private final PlaceEntity place = BeanUtils.instantiateClass(PlaceEntity.class);
 
     @BeforeEach

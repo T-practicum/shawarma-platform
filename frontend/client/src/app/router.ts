@@ -4,6 +4,8 @@ import { updateAvailable } from './update'
 import PlacesPage from '@/modules/catalog/PlacesPage.vue'
 import MenuPage from '@/modules/catalog/MenuPage.vue'
 
+import { safeReturnPath } from '@/shared/lib/navigation'
+
 const scrollPositions = new Map<string, { left: number; top: number }>()
 export const router = createRouter({
   history: createWebHistory(),
@@ -32,10 +34,12 @@ export const router = createRouter({
   },
 })
 
-router.beforeEach((to, from) => {
+router.beforeEach(async (to, from) => {
   if (from.path) scrollPositions.set(from.path, { left: window.scrollX, top: window.scrollY })
   const session = useSessionStore()
+  if (!session.initialized) await session.restore()
   if (to.meta.private && !session.isAuthenticated) return { path: '/login', query: { returnTo: to.fullPath } }
+  if ((to.path === '/login' || to.path === '/register') && session.isAuthenticated) return safeReturnPath(to.query.returnTo)
 })
 router.afterEach((to) => { document.title = `${String(to.meta.title || 'Shawarma')} — Shawarma` })
 router.onError((error) => {

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { FixtureBackend, demoPhone, demoPassword } from '../../src/mocks/model'
 import type { Order } from '../../src/shared/api/schemas'
 
@@ -33,32 +33,76 @@ async function addClassic(page: Page) {
   await expect(page.getByRole('button', { name: /Заказать ·/ })).toBeEnabled()
 }
 
-test('catalog loads published photos and falls back when a dish photo is unavailable', async ({ page }) => {
+test('catalog loads published photos and preserves frames for missing place and dish photos', async ({ page }) => {
   const backend = new FixtureBackend()
   const published = '/api/v1/media/58c656af-778f-4c21-940b-fc5645f18e98'
   const missing = '/api/v1/media/9a6f93a0-2ec9-4d95-96ff-0997407629f9'
-  backend.places[0]!.photo = { url: published, width: 152, height: 132 }
+  const portrait = { url: published, width: 320, height: 640 }
+  backend.places[0]!.photo = portrait
+  backend.places[1]!.photo = { ...portrait, url: missing }
   const dishes = backend.menus.get(1)!
-  dishes[0]!.photo = { url: published, width: 152, height: 132 }
+  dishes[0]!.photo = portrait
   dishes[1]!.photo = { url: missing, width: 152, height: 132 }
   await installBackend(page, backend)
-  await page.route(`**${published}`, route => route.fulfill({ path: 'public/images/menu/shawarma.svg' }))
+  await page.route(`**${published}`, route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="640"><rect width="320" height="640" fill="#ddd"/></svg>',
+  }))
   await page.route(`**${missing}`, route => route.fulfill({ status: 404 }))
 
+  async function expectPhotoToFillFrame(image: Locator) {
+    await expect(image).toHaveCSS('object-fit', 'cover')
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => {
+      const frame = img.parentElement!.getBoundingClientRect()
+      const bounds = img.getBoundingClientRect()
+      return img.naturalHeight > 0 && bounds.width === frame.width && bounds.height === frame.height
+    })).toBe(true)
+  }
+
   await page.goto('/')
-  const placeImage = page.locator('.place-card img')
+  const placeFrames = page.locator('.place-card__photo')
+  const placeImage = placeFrames.first().locator('img')
   await expect(placeImage).toHaveAttribute('src', new RegExp(`${published}$`))
-  await expect.poll(() => placeImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expectPhotoToFillFrame(placeImage)
+  await placeFrames.nth(1).scrollIntoViewIfNeeded()
+  await expect(placeFrames.nth(1).locator('svg')).toBeVisible()
+  const cover = (await placeFrames.first().boundingBox())!
+  const missingCover = (await placeFrames.nth(1).boundingBox())!
+  expect(missingCover.width).toBeCloseTo(cover.width, 0)
+  expect(missingCover.height).toBeCloseTo(cover.height, 0)
+  expect(cover.width / cover.height).toBeCloseTo(2, 1)
   await page.goto('/places/1')
   await expect(page.locator('.place-intro img')).toHaveAttribute('src', new RegExp(`${published}$`))
+  await expectPhotoToFillFrame(page.locator('.place-intro img'))
   const menuImages = page.locator('.menu-card__art img')
   await expect(menuImages.first()).toHaveAttribute('src', new RegExp(`${published}$`))
+  await expectPhotoToFillFrame(menuImages.first())
   await menuImages.nth(1).scrollIntoViewIfNeeded()
   await expect(menuImages.nth(1)).toHaveAttribute('src', '/images/menu/shawarma.svg')
+  const frames = page.locator('.menu-card__art')
+  const publishedFrame = (await frames.first().boundingBox())!
+  const fallbackFrame = (await frames.nth(1).boundingBox())!
+  expect(fallbackFrame.width).toBeCloseTo(publishedFrame.width, 0)
+  expect(fallbackFrame.height).toBeCloseTo(publishedFrame.height, 0)
   await page.goto('/places/1/items/12')
   const dishImage = page.locator('.item-overview__art img')
   await expect(dishImage).toHaveAttribute('alt', '')
-  await expect.poll(() => dishImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expectPhotoToFillFrame(dishImage)
+})
+
+test('menu shows an add refusal beside the dish and keeps keyboard focus', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await page.goto('/login?returnTo=/places/1')
+  await login(page)
+  const lemonade = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Лимонад' }) })
+  const add = lemonade.getByRole('button', { name: 'Добавить Лимонад' })
+  await add.focus()
+  backend.menus.get(1)!.find(item => item.name === 'Лимонад')!.is_available = false
+  await add.press('Enter')
+  await expect(lemonade.getByRole('alert')).toHaveText('Блюдо или выбранная опция сейчас недоступны')
+  await expect(add).toBeFocused()
+  expect(backend.state.carts[7]).toBeUndefined()
 })
 
 test('promo validation leaves the cart intact and a full discount reaches checkout', async ({ page }) => {
@@ -589,4 +633,72 @@ test('an unsaved draft prevents reload from the desktop update action', async ({
   await expect(dialog.getByLabel('Халапеньо')).toBeChecked()
   await expect(dialog.locator('.quantity-control__value')).toHaveText('2')
   expect(navigations).toBe(0)
+})
+
+test('session restores on reload via refresh, recovers a read from 401, and revokes on logout', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  let refreshCount = 0
+  let logoutHeader: string | null = null
+  let forceCart401Once = false
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/auth/refresh')) refreshCount += 1
+    if (path.endsWith('/auth/logout')) logoutHeader = request.headers()['x-auth-request'] ?? null
+    if (forceCart401Once && path.endsWith('/cart')) {
+      forceCart401Once = false
+      return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'AUTHENTICATION_FAILED', status: 401 }) })
+    }
+    return route.fallback()
+  })
+
+  await addClassic(page)
+  refreshCount = 0
+  await page.evaluate(() => sessionStorage.clear())
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Шаурма классическая' })).toBeVisible()
+  expect(refreshCount).toBe(1)
+
+  await page.getByRole('link', { name: 'Заказы', exact: true }).click()
+  await expect(page).toHaveURL('/orders')
+  forceCart401Once = true
+  await page.goto('/cart')
+  await expect(page.getByRole('heading', { name: 'Шаурма классическая' })).toBeVisible()
+  expect(refreshCount).toBe(2)
+
+  await page.getByLabel('Меню аккаунта').click()
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await expect(page).toHaveURL('/')
+  expect(logoutHeader).toBe('1')
+  await page.goto('/cart')
+  await expect(page).toHaveURL(/\/login/)
+})
+
+test('expired refresh while adding an item keeps the draft across re-login and places show coordinates when set', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Открыть точку «Шаурма у Вуза» на карте' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть точку «Шаурма у Парка» на карте' })).toHaveCount(0)
+
+  await page.goto('/places/1/items/12')
+  await page.getByRole('button', { name: /Добавить ·/ }).click()
+  await login(page)
+  await expect(page).toHaveURL('/places/1/items/12')
+  await page.getByLabel('Халапеньо').check()
+  await page.getByRole('button', { name: /Увеличить количество/ }).click()
+
+  backend.state.refreshSessions = []
+  backend.state.activeRefreshToken = null
+  await page.route('**/api/v1/cart', route => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'AUTHENTICATION_FAILED', status: 401 }) }), { times: 1 })
+  await page.getByRole('button', { name: /Добавить ·/ }).click()
+  await expect(page).toHaveURL(/\/login\?/)
+  expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/places/1/items/12')
+  await expect(page.getByText('Выбранное блюдо сохранено. После входа вы сможете проверить и добавить его.')).toBeVisible()
+
+  await login(page)
+  await expect(page).toHaveURL('/places/1/items/12')
+  await expect(page.getByLabel('Халапеньо')).toBeChecked()
+  await expect(page.locator('.quantity-control__value')).toHaveText('2')
 })

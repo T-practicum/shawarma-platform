@@ -11,6 +11,7 @@ permissions:
   contents: read
 
 jobs:
+  # === 1. Инфраструктура, контракт переменных и мониторинг ====================
   infra:
     name: Infra & monitoring checks
     runs-on: ubuntu-24.04
@@ -29,14 +30,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check env contract (Compose, Ansible, .env.example)
+        run: python3 infra/ci/env_contract.py
+
       - name: Validate Docker Compose profiles (server & local)
         run: |
           docker compose -f compose.server.yaml --profile server config --quiet
           docker compose -f compose.server.yaml --profile local config --quiet
 
-      - name: Build and validate Caddy reverse proxy
+      # --- Прокси (Caddy) -----------------------------------------------------
+      - name: Build Caddy image
+        run: docker build -t shawarma-caddy:ci infra/proxy
+
+      - name: Validate Caddyfile (prod & local)
         run: |
-          docker build -t shawarma-caddy:ci infra/proxy
           docker run --rm --network none \
             -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN \
             shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -46,6 +53,7 @@ jobs:
             -e GRAFANA_SCHEME=http -e GRAFANA_DOMAIN=127.0.0.1 -e GRAFANA_PORT=8089 \
             shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
+      # --- Мониторинг (Prometheus, Alertmanager, Grafana) ---------------------
       - name: Build and validate Prometheus config & alert rules
         run: docker build -t shawarma-prometheus:ci infra/prometheus
 
@@ -61,6 +69,7 @@ jobs:
       - name: Build Grafana image with provisioned dashboards
         run: docker build -t shawarma-grafana:ci infra/grafana
 
+  # === 2. Бэкенд (миграции, Java-тесты, runtime-стенд) ========================
   Backend:
     name: Backend checks
     runs-on: ubuntu-24.04
@@ -112,6 +121,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # === 3. Фронтенды (admin и client) ==========================================
   frontend:
     name: Frontend checks (${{ matrix.app }})
     runs-on: ubuntu-24.04
@@ -162,6 +172,9 @@ jobs:
         run: docker build .
       - name: Run browser tests
         run: |
+          # Убираем предустановленный apt-репозиторий Microsoft на ubuntu-24.04:
+          # packages.microsoft.com периодически отдаёт 403 Forbidden и роняет apt-get update внутри playwright --with-deps.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           npx playwright install --with-deps ${{ matrix.browsers }}
           npm run test:e2e
       - name: Save browser test reports
@@ -182,11 +195,22 @@ jobs:
           path: frontend/client/dist/
           if-no-files-found: ignore
 
+  # === 4. Прод-контур (только push в main: Ansible -> CD по SSH) ==============
+  provision:
+    name: Provision server & sync env (Ansible)
+    needs: [infra, Backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ansible.yaml
+    with:
+      mode: apply
+
   # Деплой в прод
   deploy:
     name: CD
-    # Требуем прохождения всех проверок и делаем деплой при вливании в main.
-    needs: [infra, Backend, frontend]
+    # Требуем прохождения всех проверок и синхронизации сервера/env перед деплоем в main.
+    needs: [provision]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read

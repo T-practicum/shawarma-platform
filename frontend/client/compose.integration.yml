@@ -25,6 +25,7 @@ services:
       DB_USER: client_integration
       DB_PASSWORD: ${CLIENT_INTEGRATION_DB_PASSWORD:?Run scripts/integration/stand.ps1 init}
       JWT_SECRET: ${CLIENT_INTEGRATION_JWT_SECRET:?Run scripts/integration/stand.ps1 init}
+      REFRESH_COOKIE_SECURE: "false"
       SPRING_PROFILES_ACTIVE: dev
     ports:
       - "127.0.0.1:18080:8080"

@@ -94,7 +94,7 @@ describe('updated business demo contract', () => {
       role: 'COOK',
     })
     expect((await request('/business/places/1/employees', promoted)).status).toBe(403)
-    expect((await request('/business/places/1/status', promoted)).status).toBe(200)
+    expect((await request('/business/places/1/status', promoted)).status).toBe(403)
     await request('/business/places/1/employees/1', manager, { is_active: false })
     expect((await request('/business/auth/me', promoted)).status).toBe(401)
     expect((await request('/business/places/1/employees', promoted)).status).toBe(401)
@@ -182,7 +182,7 @@ describe('demo server contract', () => {
     expect((await request('/kitchen/orders?place_id=1')).status).toBe(401)
     const accessToken = await token()
     expect((await request('/kitchen/orders?place_id=1', accessToken)).status).toBe(200)
-    serverTime += 3600_000
+    serverTime += 900_000
     expect((await request('/kitchen/orders?place_id=1', accessToken)).status).toBe(401)
   })
 
@@ -294,10 +294,11 @@ describe('demo server contract', () => {
     const accessToken = await token()
     const order = (await (await request('/kitchen/orders/106', accessToken)).json()) as KitchenOrder
     serverTime = Date.parse(order.ready_at!) + 30 * 60_000 - 1
+    const freshToken = await token()
     const body = { status: 'CANCELLED', cancellation_reason: 'CLIENT_NO_SHOW' }
-    expect((await request('/kitchen/orders/106/status', accessToken, body)).status).toBe(409)
+    expect((await request('/kitchen/orders/106/status', freshToken, body)).status).toBe(409)
     serverTime += 1
-    expect((await request('/kitchen/orders/106/status', accessToken, body)).status).toBe(200)
+    expect((await request('/kitchen/orders/106/status', freshToken, body)).status).toBe(200)
   })
 
   it('lets a read reconcile a saved command after its response was lost', async () => {
@@ -558,5 +559,102 @@ describe('demo server contract', () => {
     const accessToken = await token()
     server.resetHandlers(...createMockApi({ now: () => serverTime, latency: 0, storage }).handlers)
     expect((await request('/kitchen/orders?place_id=1', accessToken)).status).toBe(200)
+  })
+
+  it('rotates refresh tokens, revokes on replay/security change, and supports logout', async () => {
+    const loginRes = await login('cook')
+    expect(loginRes.status).toBe(200)
+    const loginBody = (await loginRes.json()) as TokenResponse
+    expect(loginBody.expires_in).toBe(900)
+    const firstCookie = loginRes.headers.get('set-cookie')!.split(';')[0]!
+
+    // Missing X-Auth-Request returns 403
+    expect(
+      (
+        await fetch(`${baseUrl}/business/auth/refresh`, {
+          method: 'POST',
+          headers: { Cookie: firstCookie },
+        })
+      ).status,
+    ).toBe(403)
+
+    // Valid refresh rotates cookie
+    const refreshRes = await fetch(`${baseUrl}/business/auth/refresh`, {
+      method: 'POST',
+      headers: { Cookie: firstCookie, 'X-Auth-Request': '1' },
+    })
+    expect(refreshRes.status).toBe(200)
+    const secondCookie = refreshRes.headers.get('set-cookie')!.split(';')[0]!
+    expect(secondCookie).not.toBe(firstCookie)
+
+    // Replaying firstCookie revokes the entire session (including secondCookie)
+    expect(
+      (
+        await fetch(`${baseUrl}/business/auth/refresh`, {
+          method: 'POST',
+          headers: { Cookie: firstCookie, 'X-Auth-Request': '1' },
+        })
+      ).status,
+    ).toBe(401)
+    expect(
+      (
+        await fetch(`${baseUrl}/business/auth/refresh`, {
+          method: 'POST',
+          headers: { Cookie: secondCookie, 'X-Auth-Request': '1' },
+        })
+      ).status,
+    ).toBe(401)
+
+    // Logout revokes session and is idempotent
+    const freshLogin = await login('manager')
+    const managerCookie = freshLogin.headers.get('set-cookie')!.split(';')[0]!
+    const logoutRes = await fetch(`${baseUrl}/business/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: managerCookie, 'X-Auth-Request': '1' },
+    })
+    expect(logoutRes.status).toBe(204)
+    expect(
+      (
+        await fetch(`${baseUrl}/business/auth/refresh`, {
+          method: 'POST',
+          headers: { Cookie: managerCookie, 'X-Auth-Request': '1' },
+        })
+      ).status,
+    ).toBe(401)
+  })
+
+  it('updates, validates, clears, and conflicts place coordinates', async () => {
+    const manager = await token('manager')
+    const initial = (await (await request('/business/places/1/status', manager)).json()) as ManagedPlace
+    expect(initial.coordinates).toEqual({ latitude: 54.72614, longitude: 55.94726 })
+
+    // Stale expected_coordinates triggers 409
+    expect(
+      (
+        await request('/business/places/1/coordinates', manager, {
+          coordinates: { latitude: 54.735147, longitude: 55.958727 },
+          expected_coordinates: null,
+        })
+      ).status,
+    ).toBe(409)
+
+    // Valid update with matching expected_coordinates succeeds
+    const updated = await request('/business/places/1/coordinates', manager, {
+      coordinates: { latitude: 54.735147, longitude: 55.958727 },
+      expected_coordinates: initial.coordinates,
+    })
+    expect(updated.status).toBe(200)
+    expect(((await updated.json()) as ManagedPlace).coordinates).toEqual({
+      latitude: 54.735147,
+      longitude: 55.958727,
+    })
+
+    // Clear coordinates to null
+    const cleared = await request('/business/places/1/coordinates', manager, {
+      coordinates: null,
+      expected_coordinates: { latitude: 54.735147, longitude: 55.958727 },
+    })
+    expect(cleared.status).toBe(200)
+    expect(((await cleared.json()) as ManagedPlace).coordinates).toBeNull()
   })
 })

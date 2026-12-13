@@ -27,6 +27,11 @@ export function useSelectionActions() {
     dialogOpen.value = false; saving.value = false; error.value = ''; addedItemId.value = null; pending.value = null; oldPlaceName.value = 'текущей точки'
   })
 
+  function loginPath(placeId: number, itemId: number) {
+    const category = typeof route.query.category === 'string' ? `?category=${encodeURIComponent(route.query.category)}` : ''
+    return { path: '/login', query: { returnTo: `/places/${placeId}/items/${itemId}${category}` } }
+  }
+
   async function requestAdd(placeId: number, item: MenuItem, modifierIds: number[] = [], quantity = 1) {
     error.value = ''
     addedItemId.value = null
@@ -34,8 +39,7 @@ export function useSelectionActions() {
     if (blocked.value) { error.value = 'Сначала уточните результат предыдущего действия в корзине.'; return }
     draft.setDraft({ placeId, itemId: item.id, modifierIds: [...modifierIds], quantity })
     if (!session.isAuthenticated) {
-      const category = typeof route.query.category === 'string' ? `?category=${encodeURIComponent(route.query.category)}` : ''
-      await router.push({ path: '/login', query: { returnTo: `/places/${placeId}/items/${item.id}${category}` } })
+      await router.push(loginPath(placeId, item.id))
       return
     }
     const selection = { placeId, item, modifierIds: [...modifierIds], quantity }
@@ -52,6 +56,10 @@ export function useSelectionActions() {
       }
       await addPending(selection, generation)
     } catch (caught) {
+      if (!session.isAuthenticated) {
+        await router.push(loginPath(placeId, item.id))
+        return
+      }
       if (session.generation !== generation) return
       if (caught instanceof ApiError && caught.code === 'CART_PLACE_CONFLICT') {
         const cart = await api.getCart().catch(() => null)
@@ -100,6 +108,11 @@ export function useSelectionActions() {
       await addPending(selection, generation)
       dialogOpen.value = false
     } catch (caught) {
+      if (!session.isAuthenticated) {
+        dialogOpen.value = false
+        await router.push(loginPath(selection.placeId, selection.item.id))
+        return
+      }
       if (session.generation !== generation) return
       error.value = cleared ? `Корзина очищена. ${commands.unknown ? 'Проверяем, добавилось ли блюдо.' : `Блюдо не добавлено. ${errorMessage(caught)}`}` : errorMessage(caught)
       dialogOpen.value = false

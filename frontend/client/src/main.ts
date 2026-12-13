@@ -22,7 +22,7 @@ async function bootstrap() {
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
-  useSessionStore(pinia).restore()
+  await useSessionStore(pinia).restore()
   app.use(VueQueryPlugin, { queryClient })
   app.use(router)
   try { await router.isReady() } catch (error) { if (!updateAvailable.value) throw error }

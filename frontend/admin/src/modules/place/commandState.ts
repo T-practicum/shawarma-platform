@@ -1,8 +1,18 @@
 import { defineStore } from 'pinia'
 import { onScopeDispose, ref, watch } from 'vue'
 import { z } from 'zod'
-import { safeIdSchema, type ManagedPlace } from '../../shared/api/models'
-import { sessionStorageKey, useSessionStore } from '../auth/session'
+import {
+  placeCoordinatesSchema,
+  safeIdSchema,
+  type ManagedPlace,
+} from '../../shared/api/models'
+import {
+  getSessionIdentity,
+  matchesSessionIdentity,
+  sessionIdentitySchema,
+  sessionStorageKey,
+  useSessionStore,
+} from '../auth/session'
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const commandSchema = z.discriminatedUnion('kind', [
@@ -21,14 +31,21 @@ const commandSchema = z.discriminatedUnion('kind', [
     .strict(),
   z
     .object({
+      kind: z.literal('coordinates'),
+      coordinates: placeCoordinatesSchema,
+      expected: placeCoordinatesSchema,
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal('pause'),
       minutes: z.number().int().positive().max(2147483647).nullable(),
     })
     .strict(),
   z.object({ kind: z.literal('resume') }).strict(),
 ])
-const markerSchema = z
-  .object({ token: z.string(), placeId: safeIdSchema, command: commandSchema })
+const markerSchema = sessionIdentitySchema
+  .extend({ placeId: safeIdSchema, command: commandSchema })
   .strict()
 export type PlaceCommand = z.infer<typeof commandSchema>
 export const pendingPlaceStorageKey = `${sessionStorageKey}.pending-place`
@@ -42,6 +59,7 @@ export const usePlaceCommandState = defineStore('place-commands', () => {
   const message = ref('')
   const failure = ref('')
   const conflict = ref<ManagedPlace | null>(null)
+  const coordinatesConflict = ref<ManagedPlace | null>(null)
   const lastVerified = ref(0)
   const verificationCount = ref(0)
 
@@ -58,12 +76,13 @@ export const usePlaceCommandState = defineStore('place-commands', () => {
     pending.value = command
     lastVerified.value = 0
     verificationCount.value = 0
+    const identity = getSessionIdentity(session.employee)
+    if (!identity) return
     try {
       sessionStorage.setItem(
         pendingPlaceStorageKey,
         JSON.stringify({
-          token: session.token,
-          placeId: session.employee?.place_id,
+          ...identity,
           command,
         }),
       )
@@ -79,6 +98,7 @@ export const usePlaceCommandState = defineStore('place-commands', () => {
     message.value = ''
     failure.value = ''
     conflict.value = null
+    coordinatesConflict.value = null
     lastVerified.value = 0
     verificationCount.value = 0
   }
@@ -87,11 +107,7 @@ export const usePlaceCommandState = defineStore('place-commands', () => {
     const saved = sessionStorage.getItem(pendingPlaceStorageKey)
     if (saved) {
       const marker = markerSchema.parse(JSON.parse(saved))
-      if (
-        !session.isAuthenticated ||
-        marker.token !== session.token ||
-        marker.placeId !== session.employee?.place_id
-      )
+      if (!session.isAuthenticated || !matchesSessionIdentity(marker, session.employee))
         throw new Error('Pending place command belongs to another session')
       pending.value = marker.command
     }
@@ -122,6 +138,7 @@ export const usePlaceCommandState = defineStore('place-commands', () => {
     message,
     failure,
     conflict,
+    coordinatesConflict,
     lastVerified,
     verificationCount,
     clearPending,

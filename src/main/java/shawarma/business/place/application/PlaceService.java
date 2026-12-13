@@ -11,6 +11,7 @@ import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.metrics.BusinessMetrics;
 import shawarma.common.validation.TextValidation;
+import shawarma.shared.place.PlaceCoordinates;
 
 /** Проверяет доступ к операциям с точками и выполняет команды. */
 @Service
@@ -48,6 +49,12 @@ public class PlaceService {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Передайте хотя бы одно поле расписания");
         }
         return transactions.updateSchedule(placeId, update);
+    }
+
+    @PreAuthorize(MANAGER_ACCESS)
+    public PlaceView updateCoordinates(long placeId, PlaceCoordinates coordinates, PlaceCoordinates expected) {
+        access.checkAccess(placeId);
+        return transactions.updateCoordinates(placeId, coordinates, expected);
     }
 
     @PreAuthorize(MANAGER_ACCESS)

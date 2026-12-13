@@ -11,3 +11,9 @@ databaseChangeLog:
       file: db/changelog/changes/incremental/20261203120100-shared-free-promo-orders.sql
   - include:
       file: db/changelog/changes/incremental/20261203123229-k2-photo-assets.sql
+  - include:
+      file: db/changelog/changes/incremental/20261204090000-shared-refresh-sessions.sql
+  - include:
+      file: db/changelog/changes/incremental/20261204090100-shared-expire-revoked-refresh-sessions.sql
+  - include:
+      file: db/changelog/changes/incremental/20261204134000-k2-place-coordinates.sql

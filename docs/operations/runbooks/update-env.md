@@ -1,18 +1,76 @@
-# Runbook: Обновление `production.env` и подтягивание новых переменных
+# Runbook: Обновление `production.env` (через Ansible и напрямую на сервере)
 
-Краткий сценарий для двух задач на работающем сервере:
-1. **Подтянуть новые переменные** из обновлённого `.env.example` в существующий `~/.config/shawarma-platform/production.env` без перезаписи текущих паролей.
-2. **Обновить значения** в `production.env` (вебхуки, домены, ротация паролей) и применить их к контейнерам.
+Инструкция по обновлению серверного `production.env`, добавлению новых переменных и ротации секретов. Поддерживаются два способа:
 
-> Все команды выполняются под серверным пользователем деплоя (`runner`), через `ssh runner@<SERVER_IP>` или `machinectl shell runner@`.
+1. **Через Infisical и Ansible (основной)** — для сервера, развёрнутого по [first-deploy.md](first-deploy.md). Файл `/home/deploy/shawarma/production.env` генерируется автоматически из `group_vars/prod.yml` и секретов Infisical.
+2. **Напрямую на сервере (без Ansible / legacy)** — для ручного стенда по [first-deploy-manual.md](first-deploy-manual.md) или экстренной отладки.
+
+> [!NOTE]
+> Для генерации криптостойких паролей и ключей (`DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `MEDIA_S3_*`, `GRAFANA_PASSWORD`) используйте [runbooks/generate-secrets.md](generate-secrets.md).
 
 ---
 
-## 1. Подтянуть новые переменные из обновления (скрипт для терминала)
+## Способ 1 (основной). Обновление через Infisical и Ansible
+
+На сервере под управлением Ansible файл `/home/deploy/shawarma/production.env` рендерится из шаблона [infra/ansible/roles/deploy_prep/templates/production.env.j2](../../../infra/ansible/roles/deploy_prep/templates/production.env.j2). **Не редактируйте его вручную на сервере** — следующий прогон Ansible перезапишет локальные правки.
+
+### 1.1. Где менять значения
+
+- **Секреты** (`DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `MEDIA_S3_ACCESS_KEY`, `MEDIA_S3_SECRET_KEY`, `GRAFANA_PASSWORD`, домены, вебхуки) — обновите в **Infisical** (окружение `prod`, пути `/app`, `/cloudflare`, `/grafana`). Для ротации паролей сгенерируйте значения по [generate-secrets.md](generate-secrets.md).
+- **Несекретные параметры** (`app_port`, `db_name`, `media_s3_bucket`, `acme_email`, `grafana_user` и т.д.) — измените в [infra/ansible/group_vars/prod.yml](../../../infra/ansible/group_vars/prod.yml).
+- **Новые переменные окружения** — добавьте ключ в `.env.example`, при необходимости в `group_vars/prod.yml` / Infisical и в шаблон `production.env.j2` (проверка контракта `infra/ci/env_contract.py` в CI подтвердит согласованность).
+
+> Если вы меняете `DB_PASSWORD` или `GRAFANA_PASSWORD` на работающем стенде, сначала ознакомьтесь с разделом [«Особые действия при ротации конкретных переменных»](#особые-действия-при-ротации-конкретных-переменных).
+
+### 1.2. Синхронизация `production.env` на сервере через Ansible
+
+1. Откройте **GitHub → Actions → Ansible (Server Provisioning) → Run workflow**.
+2. При необходимости сначала выполните сухой прогон с `mode = check` (`--check --diff`).
+3. Запустите workflow с `mode = apply` — Ansible обновит `/home/deploy/shawarma/production.env` с правами `0600` (секреты скрыты через `no_log: true`).
+
+> При `push` в ветку `main` workflow `CI` автоматически запускает `Ansible (mode: apply)` и сразу после него `CD`.
+
+### 1.3. Применение обновлённого `production.env` к контейнерам
+
+- **Штатный вариант (через GitHub Actions):** запустите **Actions → CD → Run workflow** (с пустым `ref` для текущего `main`) либо дождитесь автодеплоя после merge в `main`.
+- **Быстро без пересборки образов (по SSH под `deploy`):**
+  ```bash
+  ssh deploy@<SERVER_IP>
+  cd /home/deploy/shawarma/src
+
+  COMPOSE_ENV_FILES="/home/deploy/shawarma/production.env" \
+  COMPOSE_FILE="compose.server.yaml" \
+  COMPOSE_PROFILES="server" \
+  SPRING_PROFILES_ACTIVE="prod" \
+  docker compose config --quiet
+
+  COMPOSE_ENV_FILES="/home/deploy/shawarma/production.env" \
+  COMPOSE_FILE="compose.server.yaml" \
+  COMPOSE_PROFILES="server" \
+  SPRING_PROFILES_ACTIVE="prod" \
+  docker compose up -d --no-build --wait --wait-timeout 180
+  ```
+
+Проверьте состояние стенда:
+
+```bash
+docker ps --format 'table {{.Names}}\t{{.Status}}'
+curl --fail --show-error --max-time 10 https://shawarma.liexer.tech/actuator/health/readiness
+```
+
+---
+
+## Способ 2 (напрямую на сервере, без Ansible)
+
+> [!WARNING]
+> Используйте этот способ для стенда, развёрнутого вручную по [first-deploy-manual.md](first-deploy-manual.md). Если сервер управляется Ansible, любые ручные правки в `/home/deploy/shawarma/production.env` будут перезаписаны при следующем запуске workflow `Ansible (mode: apply)`.
+> Все команды ниже выполняются под серверным пользователем деплоя (`runner` или `deploy`).
+
+### 2.1. Подтянуть новые переменные из `.env.example` (скрипт для терминала)
 
 Скрипт:
-- автоматически находит серверный `.env` (`~/.config/shawarma-platform/production.env`, `~/shawarma-keys/.env` или `./.env`), а если не находит — спрашивает путь (либо принимает `ENV_FILE=...`);
-- предлагает выбрать источник актуального `.env.example`: локальный файл из checkout runner (по умолчанию — не требует токена для приватного репозитория), GitHub с `GITHUB_TOKEN` (`main`, `develop`, произвольная ветка/тег/коммит) или встроенный режим без шаблона;
+- автоматически находит серверный `.env` (`/home/deploy/shawarma/production.env`, `~/.config/shawarma-platform/production.env`, `~/shawarma-keys/.env` или `./.env`), а если не находит — спрашивает путь (либо принимает `ENV_FILE=...`);
+- предлагает выбрать источник актуального `.env.example`: локальный файл из checkout (по умолчанию — не требует токена для приватного репозитория), GitHub с `GITHUB_TOKEN` (`main`, `develop`, произвольная ветка/тег/коммит) или встроенный режим без шаблона;
 - делает резервную копию `.env` с правами `0600`;
 - добавляет **только отсутствующие** ключи из `.env.example`, не трогая существующие значения;
 - заполняет пустые или отсутствующие серверные параметры (`SPRING_PROFILES_ACTIVE=prod`, `DOCKER_SOCK`, `DOCKER_DATA_DIR`, `GRAFANA_ROOT_URL`) и автогенерирует пустые секреты (`DB_PASSWORD`, `JWT_SECRET`, `GRAFANA_PASSWORD`);
@@ -30,6 +88,7 @@ GH_AUTH_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 # 0. Находим серверный файл с переменными (или спрашиваем путь)
 if [[ -z "$ENV_FILE" ]]; then
   for candidate in \
+    "/home/deploy/shawarma/production.env" \
     "${HOME}/.config/shawarma-platform/production.env" \
     "${HOME}/shawarma-keys/.env" \
     "${HOME}/shawarma-keys/production.env" \
@@ -48,7 +107,7 @@ fi
 
 ENV_FILE="${ENV_FILE/#\~/$HOME}"
 if [[ -z "$ENV_FILE" || ! -f "$ENV_FILE" ]]; then
-  echo "Ошибка: файл '${ENV_FILE:-<не задан>}' не найден. Передайте ENV_FILE=... или используйте runbooks/first-deploy.md." >&2
+  echo "Ошибка: файл '${ENV_FILE:-<не задан>}' не найден. Передайте ENV_FILE=... или используйте runbooks/first-deploy-manual.md." >&2
   exit 1
 fi
 
@@ -257,7 +316,7 @@ grep '^GRAFANA_PASSWORD=' ~/.config/shawarma-platform/production.env
 
 ---
 
-## 2. Ручное изменение значений (и ротация паролей)
+### 2.2. Ручное редактирование значений на сервере
 
 Откройте файл:
 
@@ -270,26 +329,10 @@ nano ~/.config/shawarma-platform/production.env
 - не используйте символ `$` в паролях/URL (если нужен буквально `$`, экранируйте как `$$`);
 - **не добавляйте `COMPOSE_PROJECT_NAME`** (имя `shawarma-platform` зафиксировано в `compose.server.yaml`).
 
-### Особые действия при смене конкретных переменных
+### 2.3. Применение ручных правок на сервере
 
-| Переменная | Что нужно сделать кроме правки `production.env` |
-| --- | --- |
-| `GRAFANA_IRM_WEBHOOK_URL`, `DMS_WEBHOOK_URL`, `ACME_EMAIL`, `SITE_DOMAIN`, `GRAFANA_DOMAIN`, `GRAFANA_ROOT_URL` | Ничего дополнительного — достаточно применить Compose (Шаг 3). |
-| `JWT_SECRET` | Сгенерируйте `openssl rand -base64 32`. После перезапуска `app` все выданные токены станут недействительны. |
-| `GRAFANA_PASSWORD` | `GF_SECURITY_ADMIN_PASSWORD` действует только на чистом томе. Для уже работающей Grafana также смените пароль в контейнере:<br>`docker exec shawarma-platform-grafana-1 grafana cli admin reset-admin-password '<NEW_PASSWORD>'` |
-| `DB_PASSWORD` | `POSTGRES_PASSWORD` действует только при первом создании БД. Сначала обновите пароль внутри PostgreSQL, затем поменяйте в `production.env` и пересоздайте контейнеры:<br>`docker exec -i shawarma-platform-db-1 psql -U shawarma -d shawarma -c "ALTER USER shawarma WITH PASSWORD '<NEW_PASSWORD>';"` |
-
----
-
-## 3. Применить изменения на сервере
-
-### Вариант А — если вместе с `.env` выходит обновление кода (штатный CD)
-
-Обновите `production.env` **до** деплоя, затем влейте PR в `main` (или перезапустите джобу **CD** в GitHub Actions). CD подхватит файл через `DEPLOY_ENV_FILE` и пересоздаст нужные контейнеры.
-
-### Вариант Б — применить правки `.env` сразу на сервере (без пересборки образов)
-
-Перейдите в рабочий checkout runner (там лежит актуальный `compose.server.yaml`), проверьте конфиг и обновите только затронутые контейнеры:
+- **Через штатный CD:** обновите `production.env` до деплоя и запустите workflow **CD**.
+- **Сразу на сервере без пересборки образов:** перейдите в рабочий checkout (например, `~/actions-runner/_work/shawarma-platform/shawarma-platform`), проверьте конфиг и обновите только затронутые контейнеры:
 
 ```bash
 cd ~/actions-runner/_work/shawarma-platform/shawarma-platform
@@ -311,14 +354,12 @@ docker compose up -d --no-build --wait --wait-timeout 180
 
 ```bash
 docker ps --format 'table {{.Names}}\t{{.Status}}'
-curl --fail --show-error --max-time 10 https://shawarma.mooo.com/actuator/health/readiness
+curl --fail --show-error --max-time 10 https://shawarma.liexer.tech/actuator/health/readiness
 ```
 
----
+### 2.4. Откат при ошибке
 
-## 4. Откат при ошибке
-
-Если после правки контейнер не стартует или конфиг не проходит `docker compose config --quiet`, верните резервную копию и повторите `up -d --no-build`:
+Если после ручной правки контейнер не стартует или конфиг не проходит `docker compose config --quiet`, верните резервную копию и повторите `up -d --no-build`:
 
 ```bash
 ls -lt ~/.config/shawarma-platform/production.env.bak.*
@@ -328,7 +369,21 @@ cp -p ~/.config/shawarma-platform/production.env.bak.<TIMESTAMP> \
 
 ---
 
-## 5. Локальный `.env` (для разработки)
+## Особые действия при ротации конкретных переменных
+
+Актуально для **обоих** способов (и через Infisical + Ansible, и при ручной правке на сервере):
+
+| Переменная | Что нужно сделать кроме обновления Infisical / `production.env` |
+| --- | --- |
+| `GRAFANA_IRM_WEBHOOK_URL`, `DMS_WEBHOOK_URL`, `ACME_EMAIL`, `SITE_DOMAIN`, `GRAFANA_DOMAIN`, `GRAFANA_ROOT_URL`, `ADMIN_PASSWORD` | Ничего дополнительного — достаточно применить Compose (или CD). |
+| `JWT_SECRET` | Сгенерируйте новый ключ по [generate-secrets.md](generate-secrets.md). После перезапуска `app` прежние access JWT станут недействительны; действующие refresh-сессии получат новые access JWT. |
+| `MEDIA_S3_ACCESS_KEY`, `MEDIA_S3_SECRET_KEY` | После обновления ключей пересоздайте оба контейнера (`photo-storage` и `app`), чтобы SeaweedFS перечитал политику доступа к бакету. |
+| `GRAFANA_PASSWORD` | `GF_SECURITY_ADMIN_PASSWORD` действует только на чистом томе. Для уже работающей Grafana также смените пароль в контейнере:<br>`docker exec shawarma-platform-grafana-1 grafana cli admin reset-admin-password '<NEW_PASSWORD>'` |
+| `DB_PASSWORD` | `POSTGRES_PASSWORD` действует только при первом создании БД. Сначала обновите пароль внутри PostgreSQL, затем поменяйте в Infisical / `production.env` и пересоздайте контейнеры (`app`, `postgres-exporter`):<br>`docker exec -i shawarma-platform-db-1 psql -U shawarma -d shawarma -c "ALTER USER shawarma WITH PASSWORD '<NEW_PASSWORD>';"` |
+
+---
+
+## Локальный `.env` (для разработки)
 
 Чтобы подтянуть новые ключи из `.env.example` в локальный `.env` без перезаписи существующих настроек:
 

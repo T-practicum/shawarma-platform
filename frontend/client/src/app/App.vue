@@ -6,12 +6,14 @@ import { ShoppingBag, ReceiptText, UtensilsCrossed, LogOut, UserRound, WifiOff }
 import { api } from '@/shared/api'
 import { cartKey } from '@/shared/api/cache'
 import { useSessionStore } from '@/modules/auth/session'
+import { clearPromoDraft, useDraftStore } from '@/modules/catalog/draft'
 import { useCheckoutStore } from '@/modules/checkout/store'
 import { updateAvailable, reloadError, requestSafeReload } from './update'
 
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
+const draft = useDraftStore()
 const checkout = useCheckoutStore()
 const online = ref(navigator.onLine)
 const demo = import.meta.env.MODE === 'demo'
@@ -24,7 +26,18 @@ const cart = useQuery({
 })
 const count = computed(() => cart.data.value?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0)
 function updateOnline() { online.value = navigator.onLine }
-function logout() { manualLogout = true; session.logout(); void router.push('/').finally(() => { manualLogout = false }) }
+async function logout() {
+  manualLogout = true
+  draft.clear()
+  clearPromoDraft()
+  const pendingSignOut = session.signOut()
+  try {
+    await router.push('/')
+    await pendingSignOut
+  } finally {
+    manualLogout = false
+  }
+}
 onMounted(() => { window.addEventListener('online', updateOnline); window.addEventListener('offline', updateOnline) })
 onBeforeUnmount(() => { window.removeEventListener('online', updateOnline); window.removeEventListener('offline', updateOnline) })
 watch(() => session.isAuthenticated, (authenticated) => {

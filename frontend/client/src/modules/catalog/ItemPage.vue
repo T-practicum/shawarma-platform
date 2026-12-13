@@ -79,7 +79,17 @@ function backdrop(event: MouseEvent) {
       <div v-if="blocked" class="notice notice--warning" role="status"><p>Сначала уточните результат предыдущего действия. <RouterLink to="/cart" class="text-link">Проверить корзину</RouterLink></p></div>
       <div v-if="addedItemId === itemId" class="notice notice--success" role="status"><Check :size="20" aria-hidden="true" /><div class="notice__copy"><p>Блюдо добавлено в корзину</p><RouterLink to="/cart" class="text-link">Проверить заказ</RouterLink></div></div>
       <div class="item-layout">
-        <section class="surface item-overview"><div class="item-overview__art"><CatalogPhoto :photo="item.photo" :category="item.category" eager /></div><div class="item-overview__copy"><span class="eyebrow">{{ placeQuery.data.value?.name }}</span><h1>{{ item.name }}</h1><p v-if="item.description" class="muted">{{ item.description }}</p><span class="money item-overview__price">{{ money(item.base_price) }}</span><p v-if="!item.is_available" class="notice notice--warning">Блюдо закончилось. Выберите другое в меню.</p><StatusBadge v-if="placeQuery.data.value" :status="placeQuery.data.value.status" /></div></section>
+        <section class="surface item-overview">
+          <div class="catalog-frame item-overview__art"><CatalogPhoto :photo="item.photo" :category="item.category" eager /></div>
+          <div class="item-overview__copy">
+            <span class="eyebrow">{{ placeQuery.data.value?.name }}</span>
+            <h1>{{ item.name }}</h1>
+            <p v-if="item.description" class="muted">{{ item.description }}</p>
+            <span class="money item-overview__price">{{ money(item.base_price) }}</span>
+            <p v-if="!item.is_available" class="notice notice--warning">Блюдо закончилось. Выберите другое в меню.</p>
+            <StatusBadge v-if="placeQuery.data.value" :status="placeQuery.data.value.status" />
+          </div>
+        </section>
         <section class="surface item-options" aria-label="Настройка блюда">
           <fieldset v-if="addons.length" class="option-group"><legend>Добавить</legend><p class="option-group__hint">Можно выбрать несколько добавок</p><label v-for="modifier in addons" :key="modifier.id" class="option-row" :class="{ 'option-row--disabled': !modifier.is_available }"><input v-model="selected" type="checkbox" :value="modifier.id" :disabled="(!modifier.is_available && !selected.includes(modifier.id)) || saving || commands.busy" /><span class="option-row__copy"><span>{{ modifier.name }}</span><span v-if="!modifier.is_available" class="small">Закончилось{{ selected.includes(modifier.id) ? ' — уберите из выбора' : '' }}</span></span><span class="option-row__price money">+{{ money(modifier.price) }}</span></label></fieldset>
           <fieldset v-if="exclusions.length" class="option-group"><legend>Убрать</legend><p class="option-group__hint">Без доплаты</p><label v-for="modifier in exclusions" :key="modifier.id" class="option-row" :class="{ 'option-row--disabled': !modifier.is_available }"><input v-model="selected" type="checkbox" :value="modifier.id" :disabled="(!modifier.is_available && !selected.includes(modifier.id)) || saving || commands.busy" /><span class="option-row__copy"><span>{{ modifier.name }}</span><span v-if="!modifier.is_available" class="small">Сейчас недоступно</span></span><span class="option-row__price money">0 ₽</span></label></fieldset>
@@ -101,9 +111,8 @@ function backdrop(event: MouseEvent) {
 .item-route-dialog { position: fixed; max-width: 640px; width: calc(100% - 48px); max-height: calc(100dvh - 48px); margin: auto; padding: 24px; border: 0; border-radius: 24px; color: #242528; background: #f5f6f7; overflow: auto; box-shadow: 0 16px 48px rgb(36 37 40 / 16%); }
 .item-route-dialog::backdrop { background: rgb(20 24 32 / 40%); }
 .item-route-dialog .item-layout { display: block; }
-.item-route-dialog .item-overview { padding: 24px; margin-bottom: 16px; }
-.item-route-dialog .item-overview__art { height: 160px; }
-.item-route-dialog .item-overview__art img { width: 200px; height: 150px; }
+.item-route-dialog .item-overview { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; padding: 20px; margin-bottom: 16px; }
+.item-route-dialog .item-overview__art { aspect-ratio: 4 / 3; }
 .item-route-dialog h1 { font-size: 28px; line-height: 36px; }
 @media(min-width:768px) { .action-bar--item { display: none; } .item-page { padding-bottom: 48px; } }
 </style>

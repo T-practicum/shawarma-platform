@@ -22,7 +22,8 @@ export function tokenFixture(claims: Record<string, unknown> = {}): TokenRespons
     full_name: 'Иван Иванов',
     sub: 'cook',
     iat: now,
-    exp: now + 3600,
+    exp: now + 900,
+    jti: 'test-jti',
     ...claims,
   }
   const encode = (data: object) =>
@@ -33,7 +34,7 @@ export function tokenFixture(claims: Record<string, unknown> = {}): TokenRespons
   return {
     access_token: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.test-signature`,
     token_type: 'Bearer',
-    expires_in: 3600,
+    expires_in: 900,
   }
 }
 

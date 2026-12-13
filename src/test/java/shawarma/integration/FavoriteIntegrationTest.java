@@ -60,15 +60,17 @@ class FavoriteIntegrationTest {
         mvc.perform(put(FAVORITE, first).header(HttpHeaders.AUTHORIZATION, customer))
                 .andExpect(status().isNoContent());
 
-        jdbc.update("UPDATE places SET status = 'OPEN' WHERE id = ?", second);
+        jdbc.update(
+                "UPDATE places SET status = 'OPEN', latitude = 54.735147, longitude = 55.958727 WHERE id = ?", second);
         mvc.perform(get(FAVORITES).header(HttpHeaders.AUTHORIZATION, customer))
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
                         [
                           {"id":%d,"name":"Вторая точка","address":"Адрес","status":"OPEN",
-                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null},
+                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null,
+                           "coordinates":{"latitude":54.735147,"longitude":55.958727}},
                           {"id":%d,"name":"Первая точка","address":"Адрес","status":"CLOSED",
-                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null}
+                           "paused_until":null,"opening_time":"10:00","closing_time":"22:00","photo":null,"coordinates":null}
                         ]
                         """.formatted(second, first), JsonCompareMode.STRICT));
     }

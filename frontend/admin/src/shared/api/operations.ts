@@ -22,6 +22,7 @@ import {
   menuModifierSchema,
   menuModifierUpdateSchema,
   placeScheduleUpdateSchema,
+  placeCoordinatesUpdateSchema,
   placePauseSchema,
   placeStatusResponseSchema,
   placePromoCodesPageSchema,
@@ -50,6 +51,7 @@ import {
   type AdminPlaceCreate,
   type AdminManagerCreate,
   type ManagedPlace,
+  type PlaceCoordinatesUpdate,
   type PlaceScheduleUpdate,
   type PlacePause,
   type PlaceStatusResponse,
@@ -89,6 +91,7 @@ export async function login(
     !isWellFormedUnicode(credentials.password)
   )
     throw new ApiError('Введите логин (до 50 символов) и пароль.', { kind: 'validation' })
+  await useSessionStore().waitForPendingLogout()
   const response = await apiRequest<TokenResponse>(
     (context) => apiClient.POST('/business/auth/login', { ...context, body: credentials }),
     tokenResponseSchema,
@@ -100,6 +103,37 @@ export async function login(
     throw new ApiError('Invalid session token', { kind: 'invalid-response', status: 200, cause })
   }
   return response
+}
+
+export async function refreshSession(signal?: AbortSignal): Promise<TokenResponse> {
+  const response = await apiRequest<TokenResponse>(
+    (context) =>
+      apiClient.POST('/business/auth/refresh', {
+        ...context,
+        params: { header: { 'X-Auth-Request': '1' } },
+      }),
+    tokenResponseSchema,
+    { public: true, signal },
+  )
+  try {
+    decodeEmployeeToken(response.access_token)
+  } catch (cause) {
+    throw new ApiError('Invalid session token', { kind: 'invalid-response', status: 200, cause })
+  }
+  return response
+}
+
+export async function logoutSession(signal?: AbortSignal): Promise<void> {
+  await apiRequest<undefined>(
+    (context) =>
+      apiClient.POST('/business/auth/logout', {
+        ...context,
+        params: { header: { 'X-Auth-Request': '1' } },
+        keepalive: true,
+      }),
+    z.undefined(),
+    { public: true, expectedStatus: 204, signal },
+  )
 }
 
 function requestBody<T>(schema: z.ZodTypeAny, value: unknown): T {
@@ -170,6 +204,25 @@ export async function updatePlaceSchedule(
         (body.opening_time === undefined || body.opening_time === place.opening_time) &&
         (body.closing_time === undefined || body.closing_time === place.closing_time),
     ),
+    { mutation: true, manager: true, signal },
+  )
+}
+
+export async function updatePlaceCoordinates(
+  placeId: number,
+  changes: PlaceCoordinatesUpdate,
+  signal?: AbortSignal,
+): Promise<ManagedPlace> {
+  requirePlace(placeId)
+  const body = requestBody<PlaceCoordinatesUpdate>(placeCoordinatesUpdateSchema, changes)
+  return apiRequest<ManagedPlace>(
+    (context) =>
+      apiClient.PATCH('/business/places/{placeId}/coordinates', {
+        ...context,
+        params: { path: { placeId } },
+        body,
+      }),
+    managedPlaceSchema.refine((place) => place.place_id === placeId),
     { mutation: true, manager: true, signal },
   )
 }

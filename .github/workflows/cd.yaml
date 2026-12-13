@@ -1,8 +1,15 @@
 name: CD
 
-# CI вызывает деплой только после успешных проверок push в main.
+# CI вызывает деплой после успешных проверок и провижининга сервера (Ansible) при push в main;
+# также workflow можно запустить вручную (в том числе для быстрого отката по ref).
 on:
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Полный SHA из истории main (пусто = текущий main)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -14,48 +21,116 @@ concurrency:
 
 jobs:
   deploy:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: production
     name: Deploy main to server
-    runs-on: [self-hosted, linux, shawarma-deploy]
+    runs-on: ubuntu-latest
     # Зависшая сборка не должна занимать runner бесконечно.
     timeout-minutes: 25
     permissions:
       contents: read
+    env:
+      DEPLOY_USER: deploy
+      DEPLOY_SRC_DIR: /home/deploy/shawarma/src
+      DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE || '/home/deploy/shawarma/production.env' }}
     steps:
-      - uses: actions/checkout@v6
+      # === 1. Исходники и доступ к серверу (Infisical /beget) =================
+      - name: Checkout repository
+        uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Build and deploy
-        shell: bash
+      - name: Allow rollback only to an ancestor of the selected main commit
+        if: inputs.ref != ''
         env:
-          # Абсолютный путь к серверному файлу с секретами вне checkout.
-          COMPOSE_ENV_FILES: ${{ vars.DEPLOY_ENV_FILE }}
-          COMPOSE_FILE: compose.server.yaml
-          COMPOSE_PROFILES: server
-          SPRING_PROFILES_ACTIVE: prod
+          REVISION: ${{ inputs.ref }}
         run: |
-          # Не допускаем запуск с локальным .env при пропущенной настройке сервера.
+          set -eu
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          git checkout --detach "$REVISION"
+
+      - name: Load /beget secrets from Infisical
+        uses: Infisical/secrets-action@v1.0.10
+        with:
+          method: universal
+          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+          env-slug: prod
+          secret-path: /beget
+          export-type: env
+
+      - name: Configure SSH access to server
+        run: |
+          : "${TF_VAR_server_ip:?Добавь TF_VAR_server_ip в Infisical (/beget)}"
+          : "${SSH_PRIVATE_KEY:?Добавь SSH_PRIVATE_KEY в Infisical (/beget)}"
+
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          cat > ~/.ssh/config <<EOF
+          Host prod
+            HostName ${TF_VAR_server_ip}
+            User ${DEPLOY_USER}
+            IdentityFile ~/.ssh/id_deploy
+            StrictHostKeyChecking no
+            UserKnownHostsFile /dev/null
+            ConnectTimeout 15
+          EOF
+          chmod 600 ~/.ssh/config
+
+      # === 2. Доставка кода и проверка окружения ==============================
+      - name: Sync repository to server
+        run: |
+          ssh prod "mkdir -p $(printf '%q' "$DEPLOY_SRC_DIR")"
+          rsync -az --delete --exclude='.git/' ./ "prod:${DEPLOY_SRC_DIR}/"
+
+      - name: Validate production.env and Compose config
+        run: |
+          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") bash -euo pipefail" <<'EOF'
+          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod"
           if [[ ! -r "$COMPOSE_ENV_FILES" ]]; then
-            echo "::error::Set DEPLOY_ENV_FILE to a readable server environment file"
+            echo "::error::Файл $COMPOSE_ENV_FILES не найден или недоступен. Сначала прогони Ansible (mode: apply)."
             exit 1
           fi
+          cd "$DEPLOY_SRC_DIR"
+          docker compose config --quiet
+          EOF
 
-          # Собираем все образы из одного checkout до обновления контейнеров.
+      # === 3. Сборка образов и выкатка стенда =================================
+      - name: Build Docker images
+        run: |
+          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") bash -euo pipefail" <<'EOF'
+          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod"
+          cd "$DEPLOY_SRC_DIR"
           docker compose build
+          EOF
 
-          # Ждём готовности БД, Spring и обоих фронтов по healthcheck.
+      - name: Roll out containers and wait for healthchecks
+        run: |
+          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") bash -euo pipefail" <<'EOF'
+          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod"
+          cd "$DEPLOY_SRC_DIR"
           if ! docker compose up -d --no-build --wait --wait-timeout 180; then
             docker compose ps --all
             exit 1
           fi
+          EOF
 
-      - name: Clean unused Docker resources
-        # Освобождаем место и после ошибки; Docker этого пользователя выделен проекту.
+      # === 4. Очистка ресурсов Docker и временных SSH-файлов ==================
+      - name: Prune unused Docker resources
         if: always()
-        shell: bash
         run: |
-          # Удаляем образы без тегов, которые больше не используются контейнерами.
-          docker image prune -f
+          if [[ -f ~/.ssh/config ]]; then
+            ssh prod 'docker image prune -f && docker builder prune -a -f --filter "until=168h"' || true
+          fi
 
-          # Сохраняем свежий кеш для следующих сборок; тома БД не затрагиваем.
-          docker builder prune -a -f --filter "until=168h"
+      - name: Remove temporary SSH files
+        if: always()
+        run: rm -f ~/.ssh/id_deploy ~/.ssh/config

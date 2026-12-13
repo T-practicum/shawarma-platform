@@ -3,8 +3,10 @@ package shawarma.integration;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static shawarma.support.PlaceScheduleExamples.at;
@@ -64,7 +66,16 @@ class PlaceScheduleOperationsIntegrationTest {
 
     private static final String OPEN_STATUS = "OPEN";
 
+    private static final String STATUS_OPERATION = "status";
     private static final String SCHEDULE_OPERATION = "schedule";
+    private static final String COORDINATES_URL = "/api/v1/business/places/{id}/coordinates";
+    private static final String MANAGER_ROLE = "MANAGER";
+    private static final String FIRST_COORDINATES = """
+            {"coordinates":{"latitude":54.735147,"longitude":55.958727},"expected_coordinates":null}
+            """;
+    private static final String OTHER_COORDINATES = """
+            {"coordinates":{"latitude":-90,"longitude":180},"expected_coordinates":null}
+            """;
 
     private static final Instant NOW = at("12:00:00");
 
@@ -100,6 +111,7 @@ class PlaceScheduleOperationsIntegrationTest {
 
     private long own;
     private long foreign;
+    private long managerId;
 
     @BeforeEach
     void resetPlaces() {
@@ -108,8 +120,10 @@ class PlaceScheduleOperationsIntegrationTest {
                 jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_vuz_manager'", Long.class));
         foreign = requireNonNull(
                 jdbc.queryForObject("SELECT place_id FROM employees WHERE username = 'dev_hub_manager'", Long.class));
+        managerId = requireNonNull(
+                jdbc.queryForObject("SELECT id FROM employees WHERE username = 'dev_vuz_manager'", Long.class));
         jdbc.update("UPDATE places SET status = 'OPEN', paused_until = NULL, pause_started_at = NULL, "
-                + "opening_time = '10:00', closing_time = '22:00'");
+                + "opening_time = '10:00', closing_time = '22:00', latitude = NULL, longitude = NULL");
     }
 
     @Test
@@ -117,7 +131,7 @@ class PlaceScheduleOperationsIntegrationTest {
         setPause(NOW.minusSeconds(60), NOW);
         String orders = snapshot("orders");
         String items = snapshot("order_items");
-        var response = mvc.perform(manager("status", own))
+        var response = mvc.perform(manager(STATUS_OPERATION, own))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.place_id").value(own))
                 .andExpect(jsonPath("$.name")
@@ -128,7 +142,8 @@ class PlaceScheduleOperationsIntegrationTest {
                 .andReturn()
                 .getResponse();
         var body = json.readTree(response.getContentAsString());
-        assertThat(body.size()).isEqualTo(7);
+        assertThat(body.size()).isEqualTo(8);
+        assertThat(body.get("coordinates").isNull()).isTrue();
         assertThat(body.get("photo").isNull()).isTrue();
         assertThat(body.has("paused_until")).isTrue();
         assertThat(body.get("paused_until").isNull()).isTrue();
@@ -246,7 +261,7 @@ class PlaceScheduleOperationsIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status", SCHEDULE_OPERATION})
+    @ValueSource(strings = {STATUS_OPERATION, SCHEDULE_OPERATION})
     void onlyManagerOfOwnPlaceHasAccessAndIdentifiersAreValidated(String operation) throws Exception {
         mvc.perform(request(operation, own)).andExpect(status().isUnauthorized());
         mvc.perform(request(operation, own).header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
@@ -266,8 +281,7 @@ class PlaceScheduleOperationsIntegrationTest {
         mvc.perform(manager(operation, Long.MAX_VALUE)).andExpect(status().isForbidden());
         mvc.perform(request(operation, Long.MAX_VALUE)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token("MANAGER", Long.MAX_VALUE)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(status().isForbidden());
         for (String id : List.of("abc", "9223372036854775808")) {
             mvc.perform(manager(operation, id))
                     .andExpect(status().isBadRequest())
@@ -311,35 +325,44 @@ class PlaceScheduleOperationsIntegrationTest {
             connection.commit();
             assertThat(opening.get(10, TimeUnit.SECONDS)).isEqualTo(200);
             assertThat(closing.get(10, TimeUnit.SECONDS)).isEqualTo(200);
-            mvc.perform(manager("status", own))
+            mvc.perform(manager(STATUS_OPERATION, own))
                     .andExpect(jsonPath("$.opening_time").value("11:00"))
                     .andExpect(jsonPath("$.closing_time").value("23:00"));
         }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status", SCHEDULE_OPERATION})
+    @ValueSource(strings = {STATUS_OPERATION, SCHEDULE_OPERATION})
     void placeChangesRollBackWithOuterTransaction(String operation) {
         setPause(NOW.minusSeconds(60), NOW);
         String before = snapshot("places");
-        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-            var view = "status".equals(operation)
-                    ? transactions.status(own)
-                    : transactions.updateSchedule(own, new ScheduleUpdate(null, java.time.LocalTime.of(23, 0)));
-            entityManager.flush();
-            assertThat(view.status().name()).isEqualTo(OPEN_STATUS);
-            assertPauseCleared(OPEN_STATUS);
-            var expectedClosingTime = java.time.LocalTime.of(SCHEDULE_OPERATION.equals(operation) ? 23 : 22, 0);
-            assertThat(jdbc.queryForObject("SELECT closing_time FROM places WHERE id = ?", java.sql.Time.class, own)
-                            .toLocalTime())
-                    .isEqualTo(expectedClosingTime);
-            transaction.setRollbackOnly();
-        });
+        try {
+            SecurityContextHolder.getContext()
+                    .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                            new EmployeePrincipal(managerId, EmployeeRole.MANAGER, own, "Менеджер"),
+                            null,
+                            List.of(new SimpleGrantedAuthority("ROLE_MANAGER"))));
+            new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+                var view = STATUS_OPERATION.equals(operation)
+                        ? transactions.status(own)
+                        : transactions.updateSchedule(own, new ScheduleUpdate(null, java.time.LocalTime.of(23, 0)));
+                entityManager.flush();
+                assertThat(view.status().name()).isEqualTo(OPEN_STATUS);
+                assertPauseCleared(OPEN_STATUS);
+                var expectedClosingTime = java.time.LocalTime.of(SCHEDULE_OPERATION.equals(operation) ? 23 : 22, 0);
+                assertThat(jdbc.queryForObject("SELECT closing_time FROM places WHERE id = ?", java.sql.Time.class, own)
+                                .toLocalTime())
+                        .isEqualTo(expectedClosingTime);
+                transaction.setRollbackOnly();
+            });
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
         assertThat(snapshot("places")).isEqualTo(before);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status", SCHEDULE_OPERATION})
+    @ValueSource(strings = {STATUS_OPERATION, SCHEDULE_OPERATION})
     void currentTimeIsReadAfterWaitingForPlaceLock(String operation) throws Exception {
         clock.set(NOW.minusSeconds(1));
         setPause(NOW.minusSeconds(60), NOW);
@@ -383,13 +406,135 @@ class PlaceScheduleOperationsIntegrationTest {
                 "SELECT jsonb_agg(to_jsonb(t) ORDER BY id)::text FROM " + table + " t", String.class);
     }
 
+    @Test
+    void savesCoordinatesReadsThemBackAndResolvesStaleAndRepeatedUpdates() throws Exception {
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, FIRST_COORDINATES))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coordinates.latitude").value(54.735147));
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, FIRST_COORDINATES)).andExpect(status().isOk());
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, OTHER_COORDINATES))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PLACE_COORDINATES_CONFLICT"));
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, """
+                        {"coordinates":{"latitude":-90,"longitude":180},
+                         "expected_coordinates":{"latitude":54.7351470,"longitude":55.958727}}
+                        """)).andExpect(status().isOk());
+        mvc.perform(manager(STATUS_OPERATION, own))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coordinates.latitude").value(-90))
+                .andExpect(jsonPath("$.coordinates.longitude").value(180));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{}",
+                "{\"expected_coordinates\":null}",
+                "{\"coordinates\":{\"latitude\":0,\"longitude\":0}}",
+                "{\"coordinates\":{\"latitude\":0},\"expected_coordinates\":null}",
+                "{\"coordinates\":{\"latitude\":\"0\",\"longitude\":0},\"expected_coordinates\":null}",
+                "{\"coordinates\":{\"latitude\":0.0000001,\"longitude\":0},\"expected_coordinates\":null}",
+                "{\"coordinates\":{\"latitude\":90.000001,\"longitude\":0},\"expected_coordinates\":null}",
+                "{\"coordinates\":{\"latitude\":0,\"longitude\":-180.000001},\"expected_coordinates\":null}",
+                "{\"coordinates\":{\"latitude\":0,\"longitude\":0},\"expected_coordinates\":{\"longitude\":0}}"
+            })
+    void invalidCoordinatesAreRejected(String body) throws Exception {
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void editingCoordinatesRequiresAManagerOfThePlace() throws Exception {
+        mvc.perform(patch(COORDINATES_URL, own)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(FIRST_COORDINATES))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(patchCoordinates(own, "COOK", FIRST_COORDINATES)).andExpect(status().isForbidden());
+        mvc.perform(patchCoordinates(foreign, MANAGER_ROLE, FIRST_COORDINATES)).andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void managerOperationsCheckCurrentEmployeeRecord(boolean active) throws Exception {
+        jdbc.update("UPDATE employees SET is_active = ?, role = 'COOK' WHERE id = ?", active, managerId);
+        try {
+            int expected = active ? 403 : 401;
+            String bearer = "Bearer " + token(MANAGER_ROLE, own);
+            for (var request : List.of(
+                    manager(STATUS_OPERATION, own),
+                    manager(SCHEDULE_OPERATION, own),
+                    patchCoordinates(own, MANAGER_ROLE, FIRST_COORDINATES),
+                    post("/api/v1/business/places/{id}/pause", own)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}")
+                            .header(HttpHeaders.AUTHORIZATION, bearer),
+                    post("/api/v1/business/places/{id}/resume", own).header(HttpHeaders.AUTHORIZATION, bearer))) {
+                mvc.perform(request).andExpect(status().is(expected));
+            }
+        } finally {
+            jdbc.update("UPDATE employees SET is_active = true, role = 'MANAGER' WHERE id = ?", managerId);
+        }
+    }
+
+    @Test
+    void coordinatesCanBeClearedAndRetriedWithoutOverwritingAnUnexpectedPair() throws Exception {
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, FIRST_COORDINATES)).andExpect(status().isOk());
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, """
+                        {"coordinates":null,"expected_coordinates":null}
+                        """)).andExpect(status().isConflict());
+        String clear = """
+                {"coordinates":null,"expected_coordinates":{"latitude":54.735147,"longitude":55.958727}}
+                """;
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, clear))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coordinates").value(nullValue()));
+        mvc.perform(patchCoordinates(own, MANAGER_ROLE, clear)).andExpect(status().isOk());
+        mvc.perform(manager(STATUS_OPERATION, own))
+                .andExpect(jsonPath("$.coordinates").value(nullValue()));
+    }
+
+    @Test
+    void onlyOneOfTwoCoordinateUpdatesWithTheSameBaselineCommits() throws Exception {
+        try (var executor = Executors.newFixedThreadPool(2);
+                var connection = dataSource.getConnection()) {
+            lock(connection, "UPDATE");
+            try {
+                var first = executor.submit(() -> mvc.perform(patchCoordinates(own, MANAGER_ROLE, FIRST_COORDINATES))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus());
+                var second = executor.submit(() -> mvc.perform(patchCoordinates(own, MANAGER_ROLE, OTHER_COORDINATES))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus());
+                awaitBlocked(2);
+                connection.commit();
+                assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(200, 409);
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    private MockHttpServletRequestBuilder patchCoordinates(long placeId, String role, String body) {
+        String bearer = tokens.issue(
+                "test-manager",
+                Map.of("employee_id", managerId, "role", role, "place_id", own, "full_name", "Сотрудник"));
+        return patch(COORDINATES_URL, placeId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
     private MockHttpServletRequestBuilder manager(String operation, Object placeId) {
         return request(operation, placeId).header(HttpHeaders.AUTHORIZATION, "Bearer " + token("MANAGER", own));
     }
 
     private MockHttpServletRequestBuilder request(String operation, Object placeId) {
         String url = "/api/v1/business/places/{id}/" + operation;
-        return "status".equals(operation)
+        return STATUS_OPERATION.equals(operation)
                 ? get(url, placeId)
                 : patch(url, placeId).contentType(MediaType.APPLICATION_JSON).content("{\"closing_time\":\"23:00\"}");
     }
@@ -397,7 +542,7 @@ class PlaceScheduleOperationsIntegrationTest {
     private String token(String role, long placeId) {
         return tokens.issue(
                 "test-employee",
-                Map.of("employee_id", 1L, "role", role, "place_id", placeId, "full_name", "Сотрудник"));
+                Map.of("employee_id", managerId, "role", role, "place_id", placeId, "full_name", "Сотрудник"));
     }
 
     private void lock(Connection connection, String mode) throws Exception {

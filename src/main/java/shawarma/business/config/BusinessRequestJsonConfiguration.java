@@ -12,6 +12,7 @@ import shawarma.business.menu.api.dto.MenuItemCreateRequest;
 import shawarma.business.menu.api.dto.MenuItemUpdateRequest;
 import shawarma.business.menu.api.dto.ModifierCreateRequest;
 import shawarma.business.menu.api.dto.ModifierUpdateRequest;
+import shawarma.business.place.api.dto.PlaceCoordinatesUpdateRequest;
 import shawarma.business.place.api.dto.PlacePauseRequest;
 import shawarma.shared.menu.MenuCategory;
 import shawarma.shared.menu.ModifierType;
@@ -88,6 +89,7 @@ public class BusinessRequestJsonConfiguration implements WebMvcConfigurer {
                 ModifierCreateRequest.class,
                 ModifierUpdateRequest.class,
                 PlaceCreateRequest.class,
+                PlaceCoordinatesUpdateRequest.class,
                 PlacePauseRequest.class)) {
             converter.registerMappersForType(type, mappers -> {
                 mappers.put(MediaType.APPLICATION_JSON, strict);

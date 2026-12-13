@@ -42,9 +42,16 @@ const phone = ref(typeof route.query.phone === 'string' ? route.query.phone : ''
 const password = ref('')
 const showPassword = ref(false)
 const busy = ref(false)
+const retryingRestore = ref(false)
 const stage = ref<'register' | 'login'>('login')
 const error = ref('')
 const accountCreatedNotice = computed(() => error.value.startsWith('Аккаунт создан.'))
+const sessionEndedNotice = computed(() =>
+  !register.value &&
+  !error.value &&
+  route.query.registered !== '1' &&
+  (session.logoutReason === 'expired' || session.logoutReason === 'unauthorized'),
+)
 const suggestLogin = ref(false)
 const touched = reactive({ name: false, phone: false, password: false })
 const form = ref<HTMLFormElement>()
@@ -72,8 +79,18 @@ const errors = computed(() => ({
 const switchQuery = computed(() => ({ returnTo: returnTo.value, ...(forFavorites.value ? { intent: 'favorites' } : {}), ...(phone.value ? { phone: phone.value } : {}) }))
 watch(() => route.path, () => { error.value = ''; suggestLogin.value = false; touched.name = false; touched.phone = false; touched.password = false })
 watch(() => route.query.phone, (value) => { if (typeof value === 'string') phone.value = value })
+watch(() => session.isAuthenticated, (authenticated) => { if (authenticated && !busy.value) void router.replace(returnTo.value) })
 onMounted(() => { if (session.isAuthenticated) void router.replace(returnTo.value) })
 onBeforeUnmount(() => { controller?.abort(); password.value = '' })
+async function retryRestoreSession() {
+  if (retryingRestore.value || busy.value) return
+  retryingRestore.value = true
+  try {
+    if (await session.retryRestore()) await router.replace(returnTo.value)
+  } finally {
+    retryingRestore.value = false
+  }
+}
 async function submit() {
   if (busy.value) return
   touched.name = true; touched.phone = true; touched.password = true
@@ -97,6 +114,7 @@ async function submit() {
     const token = await api.login(credentials, controller.signal)
     if (session.generation !== generation) return
     session.login(token)
+    touched.password = false
     password.value = ''
     // Adding the selected dish remains an explicit action after the return.
     await router.replace(returnTo.value)
@@ -126,6 +144,8 @@ async function submit() {
       <aside v-else class="auth-context"><span class="auth-context__symbol"><ShoppingBag :size="36" aria-hidden="true" /></span><h2>Ваш заказ — в ваших руках</h2><p>Выберите блюда, заберите в удобной точке и оплатите на кассе.</p><p v-if="draft.itemId">Выбранное блюдо и опции сохранены. После входа вернёмся к ним.</p><div class="row small muted"><ShieldCheck :size="20" aria-hidden="true" />Ваши заказы доступны только вам</div></aside>
       <section class="surface auth-card">
         <div class="auth-card__heading"><h1>{{ authHeading }}</h1><p class="small muted">{{ authDescription }}</p></div>
+        <div v-if="session.restoreError" class="notice notice--warning" role="status"><div class="notice__copy"><p>Не удалось проверить сохранённую сессию: {{ errorMessage(session.restoreError) }}</p><button type="button" class="button button--secondary" :disabled="retryingRestore || busy" @click="retryRestoreSession">{{ retryingRestore ? 'Проверяем…' : 'Повторить проверку' }}</button></div></div>
+        <div v-else-if="sessionEndedNotice" class="notice notice--warning" role="status">Сессия завершилась. Войдите снова, чтобы продолжить.</div>
         <div v-if="route.query.registered === '1' && !error" class="notice notice--success" role="status">Аккаунт создан. Войдите, чтобы продолжить.</div>
         <div v-if="error" class="notice" :class="accountCreatedNotice ? 'notice--success' : 'notice--error'" role="alert"><div class="notice__copy"><p>{{ error }}</p><RouterLink v-if="suggestLogin" :to="{ path: '/login', query: switchQuery }" class="text-link">Войти с этим телефоном</RouterLink></div></div>
         <form ref="form" class="auth-form" novalidate @submit.prevent="submit">

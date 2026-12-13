@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import shawarma.business.place.application.PlaceView;
 import shawarma.shared.media.PhotoView;
+import shawarma.shared.place.PlaceCoordinates;
 import shawarma.shared.place.PlaceStatus;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -23,7 +24,8 @@ public record PlaceResponse(
         @JsonProperty("closing_time") @JsonFormat(pattern = "HH:mm")
         LocalTime closingTime,
 
-        PhotoView photo) {
+        PhotoView photo,
+        PlaceCoordinates coordinates) {
     public static PlaceResponse from(PlaceView place) {
         return new PlaceResponse(
                 place.id(),
@@ -33,6 +35,7 @@ public record PlaceResponse(
                 place.pausedUntil(),
                 place.openingTime(),
                 place.closingTime(),
-                place.photo());
+                place.photo(),
+                place.coordinates());
     }
 }

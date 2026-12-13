@@ -8,6 +8,7 @@ import {
   getManagedPlace,
   pausePlace,
   resumePlace,
+  updatePlaceCoordinates,
   updatePlaceSchedule,
 } from '../../shared/api/operations'
 import type { ManagedPlace } from '../../shared/api/models'
@@ -19,6 +20,7 @@ vi.mock('../../shared/api/operations', () => ({
   getManagedPlace: vi.fn(),
   pausePlace: vi.fn(),
   resumePlace: vi.fn(),
+  updatePlaceCoordinates: vi.fn(),
   updatePlaceSchedule: vi.fn(),
   uploadPlacePhoto: vi.fn(),
   removePlacePhoto: vi.fn(),
@@ -27,6 +29,7 @@ vi.mock('../../shared/api/operations', () => ({
 const placeFixture = (changes: Partial<ManagedPlace> = {}): ManagedPlace => ({
   place_id: 1,
   photo: null,
+  coordinates: null,
   name: 'Точка у Вуза',
   opening_time: '10:00',
   closing_time: '22:00',
@@ -67,6 +70,7 @@ beforeEach(() => {
   vi.mocked(getManagedPlace).mockReset().mockResolvedValue(placeFixture())
   vi.mocked(pausePlace).mockReset()
   vi.mocked(resumePlace).mockReset()
+  vi.mocked(updatePlaceCoordinates).mockReset()
   vi.mocked(updatePlaceSchedule).mockReset()
   app = createApp(
     defineComponent({
@@ -144,6 +148,7 @@ describe('place commands', () => {
     expect(pausePlace).toHaveBeenCalledTimes(1)
     actions.acknowledge()
     expect(actions.pending.value).toBeNull()
+    vi.useRealTimers()
   })
 
   it('does not claim OPEN when resume returns CLOSED', async () => {
@@ -179,14 +184,47 @@ describe('place commands', () => {
     expect(actions.pending.value).toBeNull()
     expect(cache.getQueryData<ManagedPlace>(key)?.closing_time).toBe('22:00')
   })
+
+  it('saves and clears place coordinates and recovers from 409 or lost response', async () => {
+    const nextCoords = { latitude: 54.735147, longitude: 55.958727 }
+    vi.mocked(updatePlaceCoordinates).mockResolvedValue(placeFixture({ coordinates: nextCoords }))
+    const saved = await actions.saveCoordinates(null, nextCoords)
+    expect(saved?.coordinates).toEqual(nextCoords)
+    expect(updatePlaceCoordinates).toHaveBeenCalledWith(1, {
+      coordinates: nextCoords,
+      expected_coordinates: null,
+    })
+
+    // 409 conflict refreshes latest place into coordinatesConflict
+    const serverCoords = { latitude: 54.7, longitude: 55.9 }
+    vi.mocked(getManagedPlace)
+      .mockResolvedValueOnce(placeFixture({ coordinates: nextCoords }))
+      .mockResolvedValueOnce(placeFixture({ coordinates: serverCoords }))
+    vi.mocked(updatePlaceCoordinates).mockRejectedValueOnce(
+      new ApiError('Conflict', { kind: 'http', status: 409, code: 'PLACE_COORDINATES_CONFLICT' }),
+    )
+    await actions.saveCoordinates(nextCoords, null)
+    expect(actions.coordinatesConflict.value?.coordinates).toEqual(serverCoords)
+
+    // Lost response verifies by comparing current coordinates with desired coordinates
+    vi.mocked(getManagedPlace)
+      .mockResolvedValueOnce(placeFixture({ coordinates: serverCoords }))
+      .mockResolvedValueOnce(placeFixture({ coordinates: null }))
+    vi.mocked(updatePlaceCoordinates).mockRejectedValueOnce(
+      new ApiError('Lost', { kind: 'network', outcomeUnknown: true }),
+    )
+    await actions.saveCoordinates(serverCoords, null)
+    expect(actions.pending.value).toBeNull()
+    expect(actions.message.value).toContain('проверено')
+  })
 })
 
 describe('place command recovery', () => {
-  it('restores only a validated marker for the same authenticated point', () => {
+  it('restores only a validated marker for the same authenticated point', async () => {
     usePlaceCommandState().remember({ kind: 'schedule', patch: { closing_time: '23:00' } })
     const otherPinia = createPinia()
     setActivePinia(otherPinia)
-    useSessionStore().restore()
+    await useSessionStore().restore()
     expect(usePlaceCommandState().pending).toEqual({
       kind: 'schedule',
       patch: { closing_time: '23:00' },
@@ -194,19 +232,20 @@ describe('place command recovery', () => {
     disposePinia(otherPinia)
     setActivePinia(pinia)
   })
-  it('rejects corrupted persisted commands instead of replaying them', () => {
-    const session = useSessionStore()
+  it('rejects corrupted persisted commands instead of replaying them', async () => {
     sessionStorage.setItem(
       pendingPlaceStorageKey,
       JSON.stringify({
-        token: session.token,
+        employeeId: 1,
         placeId: 1,
+        username: 'manager',
+        placeIdCheck: 1,
         command: { kind: 'schedule', patch: {} },
       }),
     )
     const otherPinia = createPinia()
     setActivePinia(otherPinia)
-    useSessionStore().restore()
+    await useSessionStore().restore()
     expect(usePlaceCommandState().pending).toBeNull()
     expect(sessionStorage.getItem(pendingPlaceStorageKey)).toBeNull()
     disposePinia(otherPinia)

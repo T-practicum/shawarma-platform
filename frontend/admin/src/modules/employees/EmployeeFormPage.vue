@@ -430,8 +430,8 @@ function keepDraft() {
               baseline.is_active ? 'Активен' : 'Отключён'
             }}</span>
             <p class="muted">
-              Отключение запрещает новые входы. Ранее выданный доступ может действовать до истечения
-              сессии.
+              Отключение отзывает refresh-сессии и запрещает новые входы. Ранее выданный доступ
+              действует до истечения текущего токена.
             </p>
             <p v-if="self" class="small-label">
               Вы не можете отключить собственную учётную запись.
@@ -451,8 +451,8 @@ function keepDraft() {
           <section class="surface form-section" aria-labelledby="employee-password-title">
             <h2 id="employee-password-title">Смена пароля</h2>
             <p class="muted">
-              Пароль сохраняется отдельно. Существующие сессии остаются действительными до истечения
-              срока.
+              Пароль сохраняется отдельно и отзывает refresh-сессии. Ранее выданный доступ
+              действует до истечения текущего токена.
             </p>
             <button
               v-if="!passwordOpen"
@@ -527,8 +527,8 @@ function keepDraft() {
       @update:visible="!$event && !busy && (disableDialog = false)"
     >
       <p>
-        Сотрудник больше не сможет войти. Ранее выданный доступ может действовать до истечения
-        сессии. Доступ можно восстановить позже.
+        Refresh-сессии сотрудника будут отозваны, он больше не сможет войти. Ранее выданный доступ
+        действует до истечения текущего токена. Доступ можно восстановить позже.
       </p>
       <div class="dialog-actions">
         <button autofocus class="button secondary" :disabled="busy" @click="disableDialog = false">

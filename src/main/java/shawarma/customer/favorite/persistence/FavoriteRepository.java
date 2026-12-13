@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import shawarma.customer.favorite.domain.FavoritePlace;
 import shawarma.shared.media.PhotoView;
+import shawarma.shared.place.PlaceCoordinates;
 import shawarma.shared.place.PlaceStatus;
 
 @Repository
@@ -22,7 +23,8 @@ public class FavoriteRepository {
     public List<FavoritePlace> findByUserId(long userId) {
         return jdbc.sql("""
                 SELECT p.id, p.name, p.address, p.status, p.paused_until,
-                       p.opening_time, p.closing_time, asset.id AS photo_id, asset.width, asset.height
+                       p.opening_time, p.closing_time, p.latitude, p.longitude,
+                       asset.id AS photo_id, asset.width, asset.height
                 FROM favorites f
                 JOIN places p ON p.id = f.place_id
                 LEFT JOIN media_assets asset ON asset.id = p.photo_id AND asset.status = 'READY'
@@ -41,7 +43,8 @@ public class FavoriteRepository {
                             row.getObject("opening_time", LocalTime.class),
                             row.getObject("closing_time", LocalTime.class),
                             PhotoView.from(
-                                    row.getObject("photo_id", UUID.class), row.getInt("width"), row.getInt("height")));
+                                    row.getObject("photo_id", UUID.class), row.getInt("width"), row.getInt("height")),
+                            PlaceCoordinates.ofNullable(row.getBigDecimal("latitude"), row.getBigDecimal("longitude")));
                 })
                 .list();
     }
