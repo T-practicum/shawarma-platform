@@ -73,6 +73,7 @@ resource "grafana_synthetic_monitoring_check" "uptime" {
 
   probes = [
     for name in var.synthetic_probes : data.grafana_synthetic_monitoring_probes.main.probes[name]
+    if contains(keys(data.grafana_synthetic_monitoring_probes.main.probes), name)
   ]
 
   settings {
