@@ -1,0 +1,29 @@
+# Несекретные настройки продакшена (хранятся в Git).
+# Все пароли и токены подтягиваются автоматически из Infisical (/app, /cloudflare, /grafana) в production.env.j2.
+
+deploy_user: deploy
+deploy_dir: /home/deploy/shawarma
+deploy_env_file: /home/deploy/shawarma/production.env
+swap_size_mb: 2048
+ssh_config_dropin: /etc/ssh/sshd_config.d/00-shawarma.conf
+
+# --- Приложение (compose.server.yaml) ---
+app_port: 8080
+spring_profiles_active: prod
+db_port: 5432
+db_name: shawarma
+db_user: shawarma
+refresh_cookie_secure: "true"
+
+# --- SeaweedFS (S3 для фото) ---
+media_s3_compose_profile: server
+media_s3_endpoint: "http://photo-storage:8333"
+media_s3_port: 8333
+media_s3_bucket: shawarma-photos
+media_s3_region: us-east-1
+
+# --- Домены и Grafana ---
+site_domain: "shawarma.mooo.com"
+grafana_domain: "grafana-shawarma.mooo.com"
+acme_email: "xmsad@proton.me"
+grafana_user: admin
