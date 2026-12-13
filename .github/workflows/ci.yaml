@@ -205,6 +205,7 @@ jobs:
     uses: ./.github/workflows/ansible.yaml
     with:
       mode: apply
+    secrets: inherit
 
   # Деплой в прод
   deploy:
@@ -215,3 +216,4 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/cd.yaml
+    secrets: inherit

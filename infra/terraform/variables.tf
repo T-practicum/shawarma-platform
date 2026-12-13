@@ -62,7 +62,7 @@ variable "grafana_resource_prefix" {
 variable "synthetic_probes" {
   description = "Локации проверок Synthetic Monitoring"
   type        = list(string)
-  default     = ["Frankfurt", "Amsterdam"]
+  default     = ["Frankfurt", "London"]
 }
 
 variable "grafana_telegram_channel_id" {
