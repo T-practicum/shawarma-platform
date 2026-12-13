@@ -9,7 +9,7 @@ alerting:
             - alertmanager:9093
 
 rule_files:
-  - /etc/prometheus/alerts.yml
+  - /etc/prometheus/rules/*.yml
 
 scrape_configs:
   - job_name: prometheus

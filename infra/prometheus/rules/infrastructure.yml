@@ -1,0 +1,63 @@
+groups:
+  - name: infrastructure_use
+    rules:
+      - alert: HighHostCpuUsage
+        expr: (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая загрузка CPU хоста (> 85%)"
+          description: "Загрузка CPU сервера: {{ $value | humanizePercentage }}."
+
+      - alert: HighHostMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Занято более 85% оперативной памяти хоста"
+          description: "Использование RAM хоста: {{ $value | humanizePercentage }}."
+
+      - alert: LowDiskSpace
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+            /
+            node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+          ) < 0.15
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Мало свободного места на диске (< 15%)"
+          description: "На корневом разделе осталось {{ $value | humanizePercentage }} свободного места."
+
+      - alert: HighPostgresConnections
+        expr: |
+          (
+            sum(pg_stat_activity_count)
+            /
+            clamp_min(max(pg_settings_max_connections), 1)
+          ) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Занято более 80% лимита подключений PostgreSQL"
+          description: "Использование подключений к БД: {{ $value | humanizePercentage }}."
+
+      - alert: HighContainerMemoryUsage
+        expr: |
+          (
+            container_memory_working_set_bytes{name!=""}
+            /
+            container_spec_memory_limit_bytes{name!=""}
+          ) > 0.85
+          and container_spec_memory_limit_bytes{name!=""} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Контейнер {{ $labels.name }} использует > 85% лимита памяти"
+          description: "Потребление памяти контейнером {{ $labels.name }}: {{ $value | humanizePercentage }}."
