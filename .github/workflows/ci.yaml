@@ -172,6 +172,9 @@ jobs:
         run: docker build .
       - name: Run browser tests
         run: |
+          # Убираем предустановленный apt-репозиторий Microsoft на ubuntu-24.04:
+          # packages.microsoft.com периодически отдаёт 403 Forbidden и роняет apt-get update внутри playwright --with-deps.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           npx playwright install --with-deps ${{ matrix.browsers }}
           npm run test:e2e
       - name: Save browser test reports
