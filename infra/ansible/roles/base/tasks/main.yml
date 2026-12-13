@@ -1,4 +1,16 @@
 ---
+- name: Настроить IPv4 и таймауты для apt
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/99ansible-network
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Acquire::ForceIPv4 "true";
+      Acquire::http::Timeout "20";
+      Acquire::https::Timeout "20";
+      Acquire::Retries "2";
+
 - name: Обновить кэш пакетов и поставить базовые утилиты
   ansible.builtin.apt:
     name:
@@ -13,6 +25,9 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+    update_cache_retries: 2
+    update_cache_retry_max_delay: 5
+    lock_timeout: 120
 
 - name: Создать пользователя деплоя ({{ deploy_user }})
   ansible.builtin.user:
