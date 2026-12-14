@@ -1,0 +1,12 @@
+---
+- name: Подготовка продакшн-сервера Shawarma Platform
+  hosts: prod
+  become: true
+
+  roles:
+    - role: base
+      tags: [base]
+    - role: docker
+      tags: [docker]
+    - role: deploy_prep
+      tags: [deploy_prep]

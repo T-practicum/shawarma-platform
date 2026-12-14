@@ -5,20 +5,31 @@
 [![CI / CD (main)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml/badge.svg?branch=main&event=push)](https://github.com/T-practicum/shawarma-platform/actions/workflows/ci.yaml?query=branch%3Amain+event%3Apush)
 
 **Стенды:**
-[![Client Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2F&up_message=UP&down_message=DOWN&label=Client%20Stand)](https://shawarma.mooo.com/)
-[![Admin Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.mooo.com%2Fadmin%2F&up_message=UP&down_message=DOWN&label=Admin%20Stand)](https://shawarma.mooo.com/admin/)
-[![Swagger UI](https://img.shields.io/badge/Swagger_UI-OpenAPI_3-85EA2D?logo=swagger&logoColor=black)](https://shawarma.mooo.com/swagger-ui/index.html)
-[![Grafana](https://img.shields.io/website?url=https%3A%2F%2Fgrafana-shawarma.mooo.com%2F&up_message=UP&down_message=DOWN&label=Grafana)](https://grafana-shawarma.mooo.com/)
+[![Client Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.liexer.tech%2F&up_message=UP&down_message=DOWN&label=Client%20Stand)](https://shawarma.liexer.tech/)
+[![Admin Stand](https://img.shields.io/website?url=https%3A%2F%2Fshawarma.liexer.tech%2Fadmin%2F&up_message=UP&down_message=DOWN&label=Admin%20Stand)](https://shawarma.liexer.tech/admin/)
+[![Swagger UI](https://img.shields.io/badge/Swagger_UI-OpenAPI_3-85EA2D?logo=swagger&logoColor=black)](https://shawarma.liexer.tech/swagger-ui/index.html)
+[![Grafana](https://img.shields.io/website?url=https%3A%2F%2Fshawarma-grafana.liexer.tech%2F&up_message=UP&down_message=DOWN&label=Grafana)](https://shawarma-grafana.liexer.tech/)
 
 **Backend & Frontend:**
 ![Java 25](https://img.shields.io/badge/Java-25_LTS-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot 4.1.1](https://img.shields.io/badge/Spring_Boot-4.1.1-6DB33F?logo=springboot&logoColor=white)
+![Spring Security](https://img.shields.io/badge/Spring_Security-JWT-6DB33F?logo=springsecurity&logoColor=white)
+![Gradle](https://img.shields.io/badge/Gradle-Groovy_DSL-02303A?logo=gradle&logoColor=white)
 ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Liquibase](https://img.shields.io/badge/Liquibase-Migrations-2962FF?logo=liquibase&logoColor=white)
 ![Vue 3](https://img.shields.io/badge/Vue.js-3-4FC08D?logo=vuedotjs&logoColor=white)
 
-**SRE & Monitoring:**
+**Infrastructure & IaC:**
+![Terraform](https://img.shields.io/badge/Terraform-GitOps-844FBA?logo=terraform&logoColor=white)
+![Ansible](https://img.shields.io/badge/Ansible-Provisioning-EE0000?logo=ansible&logoColor=white)
+![Infisical](https://img.shields.io/badge/Infisical-Secrets-BFEE50?logo=infisical&logoColor=black)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-DNS_%26_R2-F38020?logo=cloudflare&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Caddy 2](https://img.shields.io/badge/Caddy-2-1F88C0?logo=caddy&logoColor=white)
+![SeaweedFS](https://img.shields.io/badge/SeaweedFS-S3_Storage-2E7D32?logo=amazons3&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI%2FCD-2088FF?logo=githubactions&logoColor=white)
+
+**Monitoring & Alerting:**
 ![Prometheus 3.4.1](https://img.shields.io/badge/Prometheus-3.4.1-E6522C?logo=prometheus&logoColor=white)
 ![Grafana 11.6.1](https://img.shields.io/badge/Grafana-11.6.1-F46800?logo=grafana&logoColor=white)
 ![Alertmanager 0.28.1](https://img.shields.io/badge/Alertmanager-0.28.1-FF6600?logo=prometheus&logoColor=white)
@@ -35,7 +46,6 @@
 
 - [Цель и возможности](#цель-и-возможности)
 - [Команды](#команды)
-- [Технологии](#технологии)
 - [Быстрый старт](#быстрый-старт)
 - [Обновление фронтендов](#обновление-фронтендов)
 - [CI/CD](#cicd)
@@ -61,16 +71,6 @@
 | **2 - бизнес-контур** | Вход сотрудников, очередь кухни, статусы заказов, меню и доступность, пауза точки |
 
 Направления **Java, SA, QA и SRE** работают в обеих командах. Модель заказа и границы владения данными согласуются **совместно**.
-
-## Технологии
-
-- **Java 25 LTS**
-- **Spring Boot 4.1.1**
-- **Gradle (Groovy DSL)**
-- **PostgreSQL** — запускается через Docker Compose.
-- **Spring Data JPA**; **Liquibase** — миграции в `src/main/resources/db/changelog`.
-- **Spring Security** - проверка JWT и прав доступа.
-- **Lombok** - сокращение шаблонного кода; правила использования в [структуре проекта](docs/architecture/project_structure.md).
 
 ## Быстрый старт
 
@@ -158,14 +158,13 @@ git subtree pull --prefix=frontend/client --squash https://github.com/T-practicu
 ## CI/CD
 
 - PR в `develop` и `main`, push в эти ветки и ручной запуск запускают CI.
-- Infra CI (`infra`) проверяет оба профиля Compose, оба варианта Caddyfile, конфигурацию и правила Prometheus, генерацию конфига Alertmanager и сборку образа Grafana.
+- Infra CI (`infra`) проверяет контракт переменных окружения (`infra/ci/env_contract.py`), оба профиля Compose, оба варианта Caddyfile, конфигурацию и правила Prometheus, генерацию конфига Alertmanager и сборку образа Grafana.
 - Backend CI проверяет Java, миграции, схему PostgreSQL, health и восстановление после отказа БД.
 - Frontend CI запускается отдельно для админки и клиента. Он проверяет контракты, lint, модульные и браузерные тесты, production-сборку и сборку Docker-образов.
 - Перед merge в `main` изменения вручную проверяет `Radma123` или `YaiiFaii`.
-- После успешного CI в `main` CD обновляет стенд через self-hosted runner и rootless Docker.
-- Runner работает под отдельным серверным пользователем: его Docker используется только для этого проекта. Rootless-контекст должен быть выбран у этого пользователя и доступен службе runner.
-- Секреты хранятся на сервере вне репозитория. Данные PostgreSQL сохраняются между обновлениями.
-- В GitHub Actions Variables нужно задать `DEPLOY_ENV_FILE`: абсолютный путь к доступному для чтения файлу секретов, например `/home/runner/.config/shawarma-platform/production.env` (замените `runner` на серверного пользователя). CD передаёт путь через `COMPOSE_ENV_FILES`; без доступного файла деплой остановится до сборки. Пошаговая инструкция первичной настройки сервера, rootless Docker, генерации секретов и `DEPLOY_ENV_FILE` — в [runbook первого размещения](docs/operations/runbooks/first-deploy.md).
+- После успешного CI в `main` автоматически запускается Ansible (`mode: apply`) для синхронизации конфигурации сервера и `/home/deploy/shawarma/production.env` из Infisical, а затем CD по SSH (`ubuntu-latest` → `rsync` → Docker Compose) выкатывает обновление на сервер.
+- Секреты хранятся в Infisical и генерируются на сервере вне репозитория (`/home/deploy/shawarma/production.env`). Данные PostgreSQL сохраняются между обновлениями.
+- В GitHub Environment `production` с доступом только из ветки `main` нужны `INFISICAL_CLIENT_ID` и `INFISICAL_CLIENT_SECRET`; путь `/home/deploy/shawarma/production.env` и slug проекта заданы дефолтами в workflow. Для аварийного отката у `CD` есть ручной запуск (`workflow_dispatch`) с выбором коммита (`ref`).
 - CD запускает серверный профиль Spring `prod`; Liquibase применит подключённую prod-миграцию демонстрационных данных при следующем деплое. Она выполнится один раз. Учётные данные из миграции публичны (`dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`, клиент `+79000000001`; пароль `shawarma-dev`) — после проверки смените или отключите их.
 - Имя проекта берётся из `name: shawarma-platform` в `compose.server.yaml`. Не переопределяйте его в окружении runner или файле секретов: другое имя создаст отдельные ресурсы, включая том БД. Если стенд уже запущен с другим именем, перед переходом нужно согласовать имя с существующим стендом.
 - CD включает профиль `server` единого `compose.server.yaml`, собирает Spring Boot, Caddy и оба фронтенда из одного checkout, затем обновляет контейнеры. Compose ждёт готовности PostgreSQL, Spring и обоих фронтендов по healthcheck. Внешний HTTPS проверяется отдельно. Автоматического отката нет.
@@ -179,19 +178,19 @@ git subtree pull --prefix=frontend/client --squash https://github.com/T-practicu
 
 | Компонент | Адрес | Состояние |
 |---|---|---|
-| API | `https://shawarma.mooo.com/api/v1/…` | Доступен |
-| Swagger | `https://shawarma.mooo.com/swagger-ui/index.html` | Доступен |
-| Readiness | `https://shawarma.mooo.com/actuator/health/readiness` | Доступен |
-| Админка | `https://shawarma.mooo.com/admin/` | Доступен |
-| Клиентский сайт | `https://shawarma.mooo.com/` | Доступен |
-| Grafana | `https://grafana-shawarma.mooo.com/` | Подключена в `compose.server.yaml` и `Caddyfile` (нужен `GRAFANA_PASSWORD` на сервере) |
+| API | `https://shawarma.liexer.tech/api/v1/…` | Доступен |
+| Swagger | `https://shawarma.liexer.tech/swagger-ui/index.html` | Доступен |
+| Readiness | `https://shawarma.liexer.tech/actuator/health/readiness` | Доступен |
+| Админка | `https://shawarma.liexer.tech/admin/` | Доступен |
+| Клиентский сайт | `https://shawarma.liexer.tech/` | Доступен |
+| Grafana | `https://shawarma-grafana.liexer.tech/` | Подключена в `compose.server.yaml` и `Caddyfile` (нужен `GRAFANA_PASSWORD` на сервере) |
 
 ### Проверка после деплоя
 
 С внешней машины выполнить:
 
 ```bash
-curl --fail --show-error --max-time 10 https://shawarma.mooo.com/actuator/health/readiness
+curl --fail --show-error --max-time 10 https://shawarma.liexer.tech/actuator/health/readiness
 ```
 
 `curl` отправляет запрос; `--fail` считает HTTP-ошибку неуспехом, `--show-error` выводит причину ошибки,
