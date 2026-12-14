@@ -57,17 +57,20 @@ public class DeliveryQueue {
                 .single();
     }
 
-    public Optional<Job> claim() {
+    public Optional<Job> claim(Channel.Provider provider) {
         UUID lease = UUID.randomUUID();
         return db.sql("""
                 UPDATE deliveries SET due_at=now()+interval '30 seconds',attempts=attempts+1,lease_id=?
-                WHERE job_key=(SELECT job_key FROM deliveries WHERE state='PENDING' AND due_at<=now()
+                WHERE job_key=(SELECT d.job_key FROM deliveries d
+                    LEFT JOIN subscriptions s ON s.order_id=d.order_id
+                    WHERE d.state='PENDING' AND d.due_at<=now()
+                    AND starts_with(coalesce(d.welcome_subject,s.subject),?)
                     AND NOT (SELECT paused FROM delivery_control)
-                    AND (welcome_subject IS NOT NULL OR %s)
-                    ORDER BY due_at,job_key LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    AND (d.welcome_subject IS NOT NULL OR %s)
+                    ORDER BY d.due_at,d.job_key LIMIT 1 FOR UPDATE OF d SKIP LOCKED)
                 RETURNING job_key,order_id,reply_kind,attempts
                 """.formatted(FEED_READY))
-                .param(lease)
+                .params(lease, provider.prefix())
                 .query((row, index) -> new Job(
                         row.getString(1),
                         lease,

@@ -1,6 +1,7 @@
 package bots.notifications;
 
 import bots.channels.Channel;
+import bots.channels.Channel.Provider;
 import bots.channels.ChannelRegistry;
 import bots.channels.ChannelRouteService;
 import bots.notifications.persistence.DeliveryQueue;
@@ -41,16 +42,26 @@ public class DeliveryWorker {
     }
 
     @Scheduled(fixedDelayString = "${bots.delivery-ms:300}", initialDelayString = "${bots.initial-ms:0}")
-    public void deliver() {
-        if (deliveryPaused()) return;
+    public void deliverTelegram() {
+        deliver(Provider.TELEGRAM);
+    }
+
+    @Scheduled(fixedDelayString = "${bots.delivery-ms:300}", initialDelayString = "${bots.initial-ms:0}")
+    public void deliverMax() {
+        deliver(Provider.MAX);
+    }
+
+    private void deliver(Provider provider) {
+        // Флаг в БД проверяется в самом UPDATE при захвате задания и ещё раз перед отправкой.
+        if (paused) return;
         for (int count = 0; count < 10; count++) {
-            var job = queue.claim();
+            var job = queue.claim(provider);
             if (job.isEmpty()) return;
-            send(job.get());
+            send(provider, job.get());
         }
     }
 
-    private void send(DeliveryQueue.Job job) {
+    private void send(Provider provider, DeliveryQueue.Job job) {
         if (deliveryPaused() || (job.order() != null && !queue.feedReady())) {
             queue.defer(job);
             return;
@@ -65,9 +76,14 @@ public class DeliveryWorker {
             return;
         }
         var recipient = target.get();
+        // Между захватом задания и чтением получателя клиент мог сменить канал.
+        if (!recipient.subject().startsWith(provider.prefix())) {
+            queue.defer(job);
+            return;
+        }
         Channel.Result result;
         try {
-            var channel = channels.forSubject(recipient.subject());
+            var channel = channels.require(provider);
             result = channel.send(
                     recipient.chat(), new Channel.Message(text(job.order(), recipient), job.order(), job.reply()));
         } catch (Failure disabled) {

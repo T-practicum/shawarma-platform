@@ -1,4 +1,4 @@
-"""Локальный Telegram Mini App через HTTPS-туннель."""
+"""Локальные команды и мини-приложения Telegram и MAX. Только для тестовых ботов."""
 
 import argparse
 import http.client
@@ -8,13 +8,16 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
+import tempfile
 import time
 from contextlib import ExitStack
 from functools import cache
 from pathlib import Path
 
 from dev import COMPOSE, DOTENV, ROOT, wait_for_backend
+from max_polling import WEBHOOK as MAX_WEBHOOK, MaxPolling
 
 BUILD = ROOT / "build"
 GATEWAY = ROOT / "services" / "bots-gateway"
@@ -22,6 +25,7 @@ ADMIN_PASSWORD_FILE = BUILD / "local-admin-password.txt"
 TUNNEL_LOG = BUILD / "telegram-tunnel.log"
 STOP = BUILD / "local-bots.stop"
 BACKEND_PORT, GATEWAY_PORT, PROXY_PORT, BUSINESS_PORT = 18080, 18081, 18082, 5175
+PROVIDERS = {"telegram": ("TELEGRAM",), "max": ("MAX",), "all": ("TELEGRAM", "MAX")}
 
 
 @cache
@@ -130,23 +134,58 @@ def start_database(gateway_password):
     return port
 
 
-def config():
-    values = dict(line.split("=", 1) for line in compose("config", "--environment", capture_output=True).splitlines()
-                  if "=" in line)
-    required = (
-        "GATEWAY_DB_PASSWORD", "TELEGRAM_BOT_NAME", "TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET",
-        "INTEGRATION_IDENTITY_ISSUER", "INTEGRATION_IDENTITY_TOKEN", "INTEGRATION_ORDER_EVENTS_TOKEN",
-    )
-    if missing := [key for key in required if not values.get(key, "").strip()]:
+def config(provider, max_webhook=False):
+    # Учитываем профиль bots-gateway только при чтении конфигурации. Сам сервис запускаем локально.
+    services = json.loads(compose("--profile", "*", "config", "--format", "json", "app", "bots-gateway",
+                                  capture_output=True))["services"]
+    backend = services["app"]["environment"]
+    gateway = services["bots-gateway"]["environment"]
+    channels = PROVIDERS[provider]
+    if "MAX" in channels and not max_webhook:
+        # Этот секрет нужен только для локального POST из polling в gateway.
+        gateway["MAX_WEBHOOK_SECRET"] = secrets.token_urlsafe(32)
+    required = ["GATEWAY_DB_PASSWORD"]
+    for channel in channels:
+        required.extend([f"{channel}_BOT_NAME", f"{channel}_BOT_TOKEN", f"{channel}_WEBHOOK_SECRET"])
+    missing = [key for key in required if not gateway.get(key, "").strip()]
+    missing.extend(key for key in ("INTEGRATION_IDENTITY_ISSUER", "INTEGRATION_IDENTITY_TOKEN",
+                                    "INTEGRATION_ORDER_EVENTS_TOKEN") if not backend.get(key, "").strip())
+    if missing:
         raise RuntimeError("Заполните локальные настройки: " + ", ".join(missing))
-    backend = json.loads(compose("config", "--format", "json", "app", capture_output=True))
-    return values, backend["services"]["app"]["environment"]
+    settings = {key: gateway[key] for key in required}
+    settings.update(
+        PLATFORM_BASE_URL=local_url(BACKEND_PORT),
+        PLATFORM_IDENTITY_TOKEN=backend["INTEGRATION_IDENTITY_TOKEN"],
+        PLATFORM_EVENTS_TOKEN=backend["INTEGRATION_ORDER_EVENTS_TOKEN"],
+        SPRING_PROFILES_ACTIVE="default",
+        TELEGRAM_ENABLED="true" if "TELEGRAM" in channels else "false",
+        TELEGRAM_POLLING="true" if "TELEGRAM" in channels else "false",
+        MAX_ENABLED="true" if "MAX" in channels else "false",
+    )
+    return settings, backend
 
 
-def start_java(resources, java, jar, port, settings):
+def gateway_trust(resources, java, ca_file):
+    if not ca_file:
+        return []
+    # Сохраняем стандартные корни JDK для Telegram. Системное хранилище не меняем.
+    props = subprocess.run([java, "-XshowSettings:properties", "-version"],
+                           capture_output=True, text=True, errors="replace", check=True)
+    home = Path(next(line.split(" = ", 1)[1] for line in props.stderr.splitlines()
+                     if line.strip().startswith("java.home = ")))
+    trust = Path(resources.enter_context(tempfile.TemporaryDirectory())) / "cacerts"
+    shutil.copyfile(home / "lib/security/cacerts", trust)
+    keytool = home / "bin" / ("keytool.exe" if os.name == "nt" else "keytool")
+    certificate = ssl.PEM_cert_to_DER_cert(ca_file.read_text(encoding="ascii").strip())
+    subprocess.run([keytool, "-importcert", "-noprompt", "-alias", "local-max-ca",
+                    "-keystore", trust, "-storepass", "changeit"], input=certificate, check=True)
+    return [f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
+
+
+def start_java(resources, java, jar, port, settings, jvm_args=()):
     env = dict(os.environ, **settings)
     env.update(SERVER_ADDRESS="127.0.0.1", SERVER_PORT=str(port))
-    child = start_process(resources, [java, "-Duser.timezone=UTC", "-jar", jar], env=env)
+    child = start_process(resources, [java, "-Duser.timezone=UTC", *jvm_args, "-jar", jar], env=env)
     wait_for_backend(child, local_url(port))
     return child
 
@@ -194,48 +233,59 @@ def clear_temporary_menu(token):
     print("Не удалось сбросить временную кнопку Telegram. Проверьте меню тестового бота.")
 
 
-def start_proxy(resources, client):
+def start_proxy(resources, client, max_enabled):
     container = subprocess.check_output([
         "docker", "run", "--rm", "-d", "-p", f"127.0.0.1:{PROXY_PORT}:8080",
+        "-e", f"MAX_ENABLED={max_enabled}",
         "--mount", f"type=bind,source={ROOT / 'infra/local/Telegram.Caddyfile'},target=/etc/caddy/Caddyfile,readonly",
         "--mount", f"type=bind,source={client / 'dist'},target=/srv,readonly", "caddy:2-alpine",
     ], text=True).strip()
     resources.callback(subprocess.run, ["docker", "stop", "-t", "3", container], check=False)
 
 
-def gateway_settings(values, db_port, public_url):
-    return {
-        "PLATFORM_BASE_URL": local_url(BACKEND_PORT),
-        "PLATFORM_IDENTITY_TOKEN": values["INTEGRATION_IDENTITY_TOKEN"],
-        "PLATFORM_EVENTS_TOKEN": values["INTEGRATION_ORDER_EVENTS_TOKEN"],
-        "GATEWAY_DB_URL": f"jdbc:postgresql://127.0.0.1:{db_port}/bots_gateway",
-        "GATEWAY_DB_PASSWORD": values["GATEWAY_DB_PASSWORD"],
-        "SPRING_PROFILES_ACTIVE": "default",
-        "TELEGRAM_POLLING": "true",
-        "TELEGRAM_ENABLED": "true",
-        "MAX_ENABLED": "false",
-        "TELEGRAM_BOT_NAME": values["TELEGRAM_BOT_NAME"],
-        "TELEGRAM_BOT_TOKEN": values["TELEGRAM_BOT_TOKEN"],
-        "TELEGRAM_WEBHOOK_SECRET": values["TELEGRAM_WEBHOOK_SECRET"],
-        "PUBLIC_APP_URL": public_url,
-        "SUPPORT_URL": public_url + "/help",
-    }
+def show_max_setup(url):
+    print(
+        f"MAX Mini App: {url}\n"
+        "Только для тестового бота! Туннель видит трафик. Подписками управляйте вручную.\n"
+        "1. Проверьте тестового бота и его подписки через GET /me и GET /subscriptions "
+        "на https://platform-api2.max.ru с заголовком Authorization: <MAX_BOT_TOKEN>.\n"
+        "2. Укажите адрес Mini App в настройках бота. Не меняйте чужие подписки.\n"
+        "3. Выполните POST /subscriptions с полями secret (MAX_WEBHOOK_SECRET), "
+        "update_types (bot_started, bot_stopped, message_created) и url:\n"
+        f"{url}{MAX_WEBHOOK}\n"
+        "4. Перед остановкой снимите только эту подписку через DELETE /subscriptions?url=<адрес вебхука>.",
+        flush=True,
+    )
 
 
-def run(admin=False):
-    ports = [BACKEND_PORT, GATEWAY_PORT, PROXY_PORT] + ([BUSINESS_PORT] if admin else [])
+def run(admin=False, provider="telegram", *, commands_only=False, max_webhook=False, max_ca=None):
+    if commands_only and (provider != "max" or admin or max_webhook):
+        raise RuntimeError("--commands-only требует --provider max без --admin и --max-webhook.")
+    if provider == "telegram" and (max_webhook or max_ca):
+        raise RuntimeError("Выберите --provider max или all для параметров MAX.")
+    ports = [BACKEND_PORT, GATEWAY_PORT] + ([] if commands_only else [PROXY_PORT])
+    if admin:
+        ports.append(BUSINESS_PORT)
     preflight(ports)
-    values, backend_settings = config()
-    client = frontend("shawarma-client-web", "BOTS_CLIENT_DIR")
+    gateway_settings, backend_settings = config(provider, max_webhook)
+    polling = None
+    if gateway_settings["MAX_ENABLED"] == "true" and not max_webhook:
+        polling = MaxPolling(gateway_settings, GATEWAY_PORT, max_ca)
+        polling.check()
+    client = None if commands_only else frontend("shawarma-client-web", "BOTS_CLIENT_DIR")
     business = frontend("shawarma-business-web", "BOTS_BUSINESS_DIR") if admin else None
-    java, node = java_executable(), node_executable()
+    java = java_executable()
     app_jar, gateway_jar = build_archives()
-    subprocess.run([node, "node_modules/vite/bin/vite.js", "build"], cwd=client, check=True)
-    db_port = start_database(values["GATEWAY_DB_PASSWORD"])
+    if client:
+        node = node_executable()
+        subprocess.run([node, "node_modules/vite/bin/vite.js", "build"], cwd=client, check=True)
+    db_port = start_database(gateway_settings["GATEWAY_DB_PASSWORD"])
+    gateway_settings["GATEWAY_DB_URL"] = f"jdbc:postgresql://127.0.0.1:{db_port}/bots_gateway"
     STOP.unlink(missing_ok=True)
 
     with ExitStack() as resources:
         resources.callback(STOP.unlink, missing_ok=True)
+        jvm_args = gateway_trust(resources, java, max_ca)
         admin_password = backend_settings.get("ADMIN_PASSWORD", "") if admin else ""
         if admin and not admin_password:
             admin_password = secrets.token_urlsafe(24)
@@ -255,29 +305,49 @@ def run(admin=False):
                             "--port", str(BUSINESS_PORT), "--strictPort"],
                 cwd=business, env=dict(os.environ, API_PROXY_TARGET=local_url(BACKEND_PORT)),
             ))
-        start_proxy(resources, client)
-        ssh, url = open_tunnel(resources)
-        children.append(ssh)
-        resources.callback(clear_temporary_menu, values["TELEGRAM_BOT_TOKEN"])
+        if commands_only:
+            url = "https://max.ru/" + gateway_settings["MAX_BOT_NAME"]
+        else:
+            start_proxy(resources, client, "true" if max_webhook else "false")
+            ssh, url = open_tunnel(resources)
+            children.append(ssh)
+        if gateway_settings["TELEGRAM_ENABLED"] == "true":
+            resources.callback(clear_temporary_menu, gateway_settings["TELEGRAM_BOT_TOKEN"])
 
         with ExitStack() as gateway_process:
             while not STOP.exists():
-                print(f"Telegram Mini App: {url}", flush=True)
-                gateway = start_java(gateway_process, java, gateway_jar, GATEWAY_PORT,
-                                     gateway_settings(values, db_port, url))
+                settings = dict(gateway_settings, PUBLIC_APP_URL=url, SUPPORT_URL=url if commands_only else url + "/help")
+                gateway = start_java(gateway_process, java, gateway_jar, GATEWAY_PORT, settings, jvm_args)
+                if settings["TELEGRAM_ENABLED"] == "true":
+                    print(f"Telegram Mini App: {url}", flush=True)
+                if polling:
+                    print("MAX Long Polling запущен. Отправьте /start в личный чат.", flush=True)
+                    if not commands_only:
+                        print(f"MAX Mini App: {url}", flush=True)
+                elif max_webhook:
+                    show_max_setup(url)
+                    gateway_process.callback(print, f"Проверьте, что подписка MAX на {url}{MAX_WEBHOOK} снята.")
                 while not STOP.exists():
                     if any(child.poll() is not None for child in [*children, gateway]):
                         raise RuntimeError("Один из процессов стенда завершился.")
-                    if (urls := tunnel_urls()) and urls[-1] != url:
+                    if not commands_only and (urls := tunnel_urls()) and urls[-1] != url:
                         url = urls[-1]
                         gateway_process.close()
                         break
-                    time.sleep(1)
+                    if polling:
+                        polling.tick()
+                    else:
+                        time.sleep(1)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", choices=PROVIDERS, default="telegram",
+                        help="Запустить Telegram (по умолчанию), MAX или оба мессенджера")
     parser.add_argument("--admin", action="store_true", help="Запустить локальную панель сотрудников и админку")
+    parser.add_argument("--commands-only", action="store_true", help="Команды MAX без клиента и HTTPS-туннеля")
+    parser.add_argument("--max-webhook", action="store_true", help="Ручная настройка webhook MAX вместо polling")
+    parser.add_argument("--max-ca", type=Path, help="Дополнительный доверенный корневой сертификат MAX в PEM")
     parser.add_argument("--stop", action="store_true", help="Остановить процессы стенда")
     args = parser.parse_args()
     if args.stop:
@@ -285,8 +355,11 @@ if __name__ == "__main__":
         STOP.touch()
     else:
         try:
-            run(admin=args.admin)
+            run(admin=args.admin, provider=args.provider, commands_only=args.commands_only,
+                max_webhook=args.max_webhook, max_ca=args.max_ca)
         except KeyboardInterrupt:
             pass
-        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        except ssl.SSLCertVerificationError:
+            raise SystemExit("Не удалось проверить TLS. Для MAX укажите доверенный корневой PEM через --max-ca.")
+        except (OSError, RuntimeError, ValueError, http.client.HTTPException, subprocess.CalledProcessError) as error:
             raise SystemExit(str(error))

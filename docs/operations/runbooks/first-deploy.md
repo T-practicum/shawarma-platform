@@ -231,26 +231,78 @@ Gateway обращается к служебным ручкам по `http://app
 В соседнем `shawarma-client-web` Vite использует эти HTTP-порты по умолчанию.
 Для локальной проверки без токенов ботов выполните `./gradlew :services:bots-gateway:test` с запущенным Docker.
 
-### Локальный Telegram без домена
+### Локальный запуск Telegram и MAX без домена
 
-Для разработки используйте отдельного бота со свободным `getUpdates` и пустым webhook.
-Нужны Docker, JDK 25, Node 24, установленные зависимости соседнего `shawarma-client-web`
-и локальный `.env` с `DB_PASSWORD`, `JWT_SECRET`, тремя `INTEGRATION_*` для учётных данных,
-`GATEWAY_DB_PASSWORD`, `TELEGRAM_BOT_NAME`, `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET`.
+Используйте отдельных тестовых ботов и тестовые данные. Сервис туннеля localhost.run завершает TLS
+и видит трафик, включая данные входа и секрет вебхука. Не используйте рабочие токены и секреты.
+Нужны Docker Desktop, Python 3.10+ и JDK 25. Для запуска с туннелем также нужны OpenSSH,
+Node 24 и установленные зависимости соседнего `shawarma-client-web`. Подготовьте локальный `.env` по README и задайте
+`INTEGRATION_IDENTITY_ISSUER` и `GATEWAY_DB_PASSWORD`. Для `INTEGRATION_IDENTITY_TOKEN`
+и `INTEGRATION_ORDER_EVENTS_TOKEN` используйте разные секреты. Заполните реквизиты только выбранных ботов.
+
+| Запуск из корня платформы на Windows | Реквизиты в `.env` |
+| --- | --- |
+| `py infra/local/bots.py` или `py infra/local/bots.py --provider telegram` | `TELEGRAM_BOT_NAME`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
+| `py infra/local/bots.py --provider max --commands-only` | `MAX_BOT_NAME`, `MAX_BOT_TOKEN`, без туннеля |
+| `py infra/local/bots.py --provider max` | `MAX_BOT_NAME`, `MAX_BOT_TOKEN`, с туннелем для Mini App |
+| `py infra/local/bots.py --provider max --max-webhook` | Дополнительно `MAX_WEBHOOK_SECRET`, с ручной подпиской |
+| `py infra/local/bots.py --provider all` | Оба комплекта для проверки привязки |
+
+Аргумент `--provider` определяет включённые каналы независимо от флагов в `.env`.
 Скрипт использует PostgreSQL из локального Compose-проекта и создаёт в нём базу `bots_gateway`.
-Платформа слушает порт 18080, gateway — 18081.
-При `TELEGRAM_POLLING=true` gateway получает обновления через Telegram Bot API.
+Платформа слушает порт 18080, gateway — 18081. В режиме `--commands-only` кнопка «Помощь» ведёт
+в чат бота. В остальных режимах скрипт собирает соседний клиент, запускает Caddy
+на 127.0.0.1:18082 и открывает временный HTTPS-адрес. Через туннель доступны клиент и разрешённые
+клиентские API. Только с `--max-webhook` доступен внешний `POST /integrations/v1/webhooks/max`.
 
-**Mini App в Telegram.** На Windows с Docker Desktop и OpenSSH выполните в корне платформы
-`py infra/local/bots.py`. Скрипт собирает соседний клиент, запускает Caddy на 127.0.0.1:18082
-и открывает временный HTTPS-адрес через localhost.run. Сервис туннеля завершает TLS и видит трафик.
-Используйте только тестовые данные. Публично доступны сборка клиента и разрешённые клиентские API.
+**Mini App в Telegram.** Нужен тестовый бот со свободным `getUpdates` и пустым webhook.
+Скрипт включает `TELEGRAM_POLLING=true` только для режимов с Telegram.
 После строк `Telegram polling connected` и `Telegram menu configured` нажмите «Открыть приложение»
 рядом с полем ввода. Отправьте `/start` один раз, чтобы убрать старую клавиатуру. Команды `/menu` и
 `/orders` возвращают кнопки для заказа и истории. При первом входе выберите «Продолжить с Telegram»
 или привяжите существующий аккаунт. При смене адреса скрипт перезапускает gateway и обновляет меню.
 Старые сообщения сохраняют прежние ссылки. При штатной остановке скрипт убирает временную кнопку.
 Если SSH-соединение прервётся, запустите команду заново. Диагностика подключения доступна в `build/telegram-tunnel.log`.
+
+**Команды MAX.** Задайте username бота без `@`. По умолчанию в режимах `max` и `all`
+локальный скрипт использует [Long Polling](https://dev.max.ru/docs-api/methods/GET/updates/).
+Он проверяет имя и отсутствие webhook, не меняет подписки и передаёт события на 127.0.0.1
+с одноразовым секретом. Остановите другие процессы polling этого тестового бота.
+После запуска отправьте в личный чат `/start`, `/menu`, `/orders`, `/help`.
+Если цепочка TLS MAX не распознаётся, добавьте `--max-ca <путь-к-PEM>` с проверенным корневым
+сертификатом. Он добавляется в контекст Python и временную копию хранилища JDK для gateway.
+
+**Мини-приложение MAX.** Для проверки открытия кнопок запустите стенд без `--commands-only`
+и задайте URL из строки `MAX Mini App` в [настройках бота](https://dev.max.ru/docs/webapps/introduction/).
+Для входа и заказов выполните шаг 4 ниже. При остановке уберите временный URL.
+
+**Ручная проверка webhook MAX.** Только с `--max-webhook`. Для секрета используйте 5–256 символов
+из `A–Z`, `a–z`, `0–9`, `_` и `-`. Скрипт выводит два адреса и не меняет подписки.
+
+1. Проверьте тестового бота через `GET /me` и [текущие подписки](https://dev.max.ru/docs-api/methods/GET/subscriptions/)
+   через `GET /subscriptions`. Для запросов к `https://platform-api2.max.ru` используйте заголовок
+   `Authorization: <MAX_BOT_TOKEN>`. Если обнаружили чужую подписку, возьмите другого тестового бота.
+2. Укажите адрес из строки `MAX Mini App` в [настройках мини-приложения](https://dev.max.ru/docs/webapps/introduction/).
+3. Выполните [POST /subscriptions](https://dev.max.ru/docs-api/methods/POST/subscriptions/) с JSON ниже,
+   подставив полный URL вебхука из вывода скрипта и секрет из локального окружения.
+
+   ```json
+   {
+     "url": "https://<туннель>/integrations/v1/webhooks/max",
+     "secret": "<MAX_WEBHOOK_SECRET>",
+     "update_types": ["bot_started", "bot_stopped", "message_created"]
+   }
+   ```
+
+4. Начните личный диалог, проверьте `/menu`, `/orders`, `/help` и вход через MAX.
+   Если после запуска по прямой ссылке уведомления недоступны, отправьте боту `/start`,
+   вернитесь к заказу, нажмите «Обновить» и выберите MAX. Проверьте готовность и отмену
+   на двух заказах, включая открытие карточки по кнопке. В режиме `all` привяжите второй
+   мессенджер через «Ваши заказы», сверив код в обоих окнах.
+5. Перед остановкой [снимите подписку](https://dev.max.ru/docs-api/methods/DELETE/subscriptions/)
+   через `DELETE /subscriptions?url=<URL-encoded адрес вебхука>` только для своего тестового URL.
+   Уберите временную ссылку из настроек бота. При смене адреса туннеля снимите старую
+   подписку и повторите настройку с новым адресом.
 
 **Админка и кухня.** Добавьте `--admin` к команде запуска, например `py infra/local/bots.py --admin`.
 Нужны зависимости соседнего `shawarma-business-web`. На этой же базе работают
@@ -259,6 +311,7 @@ Gateway обращается к служебным ручкам по `http://app
 Если в `.env` не задан `ADMIN_PASSWORD`, скрипт генерирует пароль на один запуск в
 `build/local-admin-password.txt` и удаляет файл при остановке.
 
-Перед установкой webhook остановите локальный запуск с помощью Ctrl+C или `py infra/local/bots.py --stop`.
+Для остановки используйте Ctrl+C или `py infra/local/bots.py --stop`.
+Если тестовому Telegram-боту нужен webhook, установите его после остановки polling.
 Контейнер PostgreSQL остаётся запущенным. Параметры `BOTS_CLIENT_DIR` и `BOTS_BUSINESS_DIR` позволяют
 указать другие пути к локальным рабочим копиям фронтендов.

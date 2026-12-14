@@ -22,11 +22,4 @@ public record ChannelRegistry(List<Channel> enabled) {
                 .findFirst()
                 .orElseThrow(Failure::missing);
     }
-
-    public Channel forSubject(String subject) {
-        return enabled.stream()
-                .filter(channel -> subject.startsWith(channel.provider().prefix()))
-                .findFirst()
-                .orElseThrow(Failure::missing);
-    }
 }

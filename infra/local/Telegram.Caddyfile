@@ -26,7 +26,23 @@
 		reverse_proxy host.docker.internal:18080
 	}
 
-	@miniapp path_regexp miniapp ^/integrations/v1/(auth/miniapp/(session|register|link)|me/bot-channels|orders/[0-9]+/subscription)$
+	@maxWebhook {
+		method POST
+		path /integrations/v1/webhooks/max
+		expression "'{$MAX_ENABLED:false}' == 'true'"
+	}
+	handle @maxWebhook {
+		request_body {
+			max_size 256KB
+		}
+		reverse_proxy host.docker.internal:18081 {
+			header_up -X-Real-IP
+			header_up -Cookie
+			header_up -Authorization
+		}
+	}
+
+	@miniapp path_regexp miniapp ^/integrations/v1/(auth/miniapp/(session|register|link|pairings(/(claim|[0-9a-f-]{36}(/confirm)?))?)|me/bot-channels|orders/[0-9]+/subscription)$
 	handle @miniapp {
 		request_body {
 			max_size 256KB
@@ -38,13 +54,13 @@
 
 	handle /help {
 		header Content-Type "text/html; charset=utf-8"
-		respond `<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Как заказать</title><body style="font:18px/1.5 system-ui;max-width:34em;margin:2em auto;padding:0 1em"><h1>Как заказать</h1><p>В чате с ботом нажмите «Открыть приложение». Выберите точку и добавьте блюдо в корзину.</p><p>При первом входе нажмите «Продолжить с Telegram» или привяжите существующий аккаунт. В корзине включите уведомления о готовности.</p><p>Чтобы проверить статус заказа, отправьте боту /orders и нажмите «Мои заказы».</p></body></html>`
+		respond `<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Как заказать</title><body style="font:18px/1.5 system-ui;max-width:34em;margin:2em auto;padding:0 1em"><h1>Как заказать</h1><p>Откройте мини-приложение из личного чата с ботом. Выберите точку и добавьте блюдо в корзину.</p><p>Войдите через Telegram или MAX либо привяжите существующий аккаунт. В корзине включите уведомления о готовности.</p><p>Чтобы проверить статус заказа, отправьте боту /orders и нажмите «Мои заказы».</p></body></html>`
 	}
 
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 	@site {
 		method GET HEAD
-		path / /index.html /favicon.svg /assets/* /images/* /licenses/* /places/* /orders /orders/* /cart /favorites /login /register
+		path / /index.html /favicon.svg /assets/* /images/* /licenses/* /places/* /orders /orders/* /cart /favorites /login /register /connect
 	}
 	handle @site {
 		root * /srv

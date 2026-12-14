@@ -78,6 +78,8 @@ class GatewayTest {
     private static final CopyOnWriteArrayList<String> messages = new CopyOnWriteArrayList<>();
     private static volatile String feed;
     private static volatile int sendStatus;
+    private static volatile CompletableFuture<Void> maxRequest;
+    private static volatile CompletableFuture<Void> maxResponse;
     private static volatile boolean stale;
     private static volatile boolean maxLinked;
     private static volatile boolean loseLinkResponse;
@@ -119,6 +121,7 @@ class GatewayTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Thread::startVirtualThread);
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
             var headers = exchange.getRequestHeaders();
@@ -147,7 +150,12 @@ class GatewayTest {
                     && "max-test".equals(headers.getFirst("Authorization"))
                     && "user_id=42".equals(exchange.getRequestURI().getQuery())) {
                 messages.add(input);
-                result = "{\"message\":{}}";
+                if (maxResponse != null) {
+                    maxRequest.complete(null);
+                    maxResponse.orTimeout(10, TimeUnit.SECONDS).join();
+                    status = 503;
+                    result = "{}";
+                } else result = "{\"message\":{}}";
             } else if (path.equals("/internal/v1/order-events")
                     && "events".equals(headers.getFirst("X-Integration-Token"))) {
                 if (stale && exchange.getRequestURI().getQuery() != null) {
@@ -163,8 +171,9 @@ class GatewayTest {
             } else if (path.equals("/internal/v1/external-auth/link")
                     && "identity".equals(headers.getFirst("X-Integration-Token"))
                     && "Bearer buyer".equals(headers.getFirst("Authorization"))
-                    && input.contains("max:42")) {
-                maxLinked = true;
+                    && (input.contains("max:42") || input.contains("telegram:42"))) {
+                if (input.contains("max:42")) maxLinked = true;
+                else telegramRegistered = true;
                 if (loseLinkResponse) {
                     status = 503;
                     result = "{}";
@@ -191,12 +200,14 @@ class GatewayTest {
                 result = "{\"code\":\"EXTERNAL_IDENTITY_NOT_LINKED\"}";
             } else if (path.equals("/internal/v1/external-auth/register")
                     && "identity".equals(headers.getFirst("X-Integration-Token"))
-                    && input.contains("telegram:42")) {
-                if (telegramRegistered) {
+                    && (input.contains("telegram:42") || input.contains("max:42"))) {
+                boolean max = input.contains("max:42");
+                if (max ? maxLinked : telegramRegistered) {
                     status = 409;
                     result = "{\"code\":\"EXTERNAL_IDENTITY_CONFLICT\"}";
                 } else {
-                    telegramRegistered = true;
+                    if (max) maxLinked = true;
+                    else telegramRegistered = true;
                     if (loseRegisterResponse) {
                         status = 503;
                         result = "{}";
@@ -296,19 +307,38 @@ class GatewayTest {
 
     private String launch(long timestamp, String token, long id) throws Exception {
         String user = "{\"id\":" + id + ",\"first_name\":\"Ира\"}";
-        var mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec("WebAppData".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        mac.init(new SecretKeySpec(mac.doFinal(token.getBytes(StandardCharsets.UTF_8)), "HmacSHA256"));
-        String hash = HexFormat.of()
-                .formatHex(mac.doFinal(("auth_date=" + timestamp + "\nuser=" + user).getBytes(StandardCharsets.UTF_8)));
+        String hash = signature(token, "auth_date=" + timestamp + "\nuser=" + user);
         return "user=" + URLEncoder.encode(user, StandardCharsets.UTF_8) + "&auth_date=" + timestamp + "&hash=" + hash;
     }
 
+    private String maxLaunch(String startParam) throws Exception {
+        long timestamp = Instant.now().getEpochSecond();
+        String user = "{\"id\":42,\"first_name\":\"Ира + Оля\",\"username\":null,\"language_code\":\"ru\"}";
+        String chat = "{\"id\":81,\"type\":\"DIALOG\"}";
+        String hash = signature(
+                "max-test",
+                "auth_date=" + timestamp + "\nchat=" + chat + "\nip=192.0.2.1\nquery_id=test-id\nstart_param="
+                        + startParam + "\nuser=" + user);
+        return "chat=" + URLEncoder.encode(chat, StandardCharsets.UTF_8)
+                + "&ip=192.0.2.1&user=" + URLEncoder.encode(user, StandardCharsets.UTF_8)
+                + "&query_id=test-id&start_param=" + startParam + "&auth_date=" + timestamp + "&hash=" + hash;
+    }
+
+    private String signature(String token, String canonical) throws Exception {
+        var mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("WebAppData".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        mac.init(new SecretKeySpec(mac.doFinal(token.getBytes(StandardCharsets.UTF_8)), "HmacSHA256"));
+        return HexFormat.of().formatHex(mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8)));
+    }
+
     private String registrationRequest() throws Exception {
-        String data = launch(Instant.now().getEpochSecond());
+        return registrationRequest("TELEGRAM", launch(Instant.now().getEpochSecond()));
+    }
+
+    private String registrationRequest(String provider, String data) throws Exception {
         var result = mvc.perform(post("/integrations/v1/auth/miniapp/session")
                         .contentType("application/json")
-                        .content("{\"provider\":\"TELEGRAM\",\"init_data\":\"" + data + "\"}"))
+                        .content("{\"provider\":\"" + provider + "\",\"init_data\":\"" + data + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.state").value("ACCOUNT_REQUIRED"))
                 .andExpect(header().string("Cache-Control", "no-store"))
@@ -473,7 +503,7 @@ class GatewayTest {
                     """))
                     .andExpect(status().isOk());
         }
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(messages).hasSize(1);
         assertThat(json.readTree(messages.getFirst())
                         .at("/reply_markup/remove_keyboard")
@@ -506,9 +536,9 @@ class GatewayTest {
         subscribe();
         subscribe();
         event("READY");
-        worker.deliver();
+        worker.deliverTelegram();
         subscribe();
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(messages).hasSize(1);
         assertThat(json.readTree(messages.getFirst())
                         .at("/reply_markup/inline_keyboard/0/0/web_app/url")
@@ -523,14 +553,14 @@ class GatewayTest {
         subscribe();
         sendStatus = 429;
         event("READY");
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(db.sql("SELECT due_at>now()+interval '40 seconds' FROM deliveries WHERE order_id=88")
                         .query(Boolean.class)
                         .single())
                 .isTrue();
         event("COMPLETED");
         db.sql("UPDATE deliveries SET due_at=now()").update();
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(messages).hasSize(1);
     }
 
@@ -541,7 +571,7 @@ class GatewayTest {
         subscribe();
         event("READY");
         db.sql("UPDATE delivery_control SET paused=true").update();
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(messages).isEmpty();
         assertThat(queue.pending()).isEqualTo(1);
         assertThat(db.sql("SELECT attempts FROM deliveries WHERE order_id=88")
@@ -549,7 +579,7 @@ class GatewayTest {
                         .single())
                 .isZero();
         db.sql("UPDATE delivery_control SET paused=false").update();
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(messages).hasSize(1);
     }
 
@@ -559,9 +589,9 @@ class GatewayTest {
         start();
         subscribe();
         event("READY");
-        var first = queue.claim().orElseThrow();
+        var first = queue.claim(Channel.Provider.TELEGRAM).orElseThrow();
         db.sql("UPDATE deliveries SET due_at=now()").update();
-        var second = queue.claim().orElseThrow();
+        var second = queue.claim(Channel.Provider.TELEGRAM).orElseThrow();
         assertThat(second.lease()).isNotEqualTo(first.lease());
         assertThat(queue.finish(first, Channel.DeliveryState.SENT, 0)).isFalse();
         assertThat(queue.finish(second, Channel.DeliveryState.SENT, 0)).isTrue();
@@ -589,12 +619,12 @@ class GatewayTest {
         stale = true;
         feed = "{\"events\":[],\"next_cursor\":\"restored\",\"has_more\":false}";
         orderFeed.poll();
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(messages).isEmpty();
         assertThat(db.sql("SELECT position FROM feed").query(String.class).single())
                 .isEqualTo("restored");
         orderFeed.poll();
-        worker.deliver();
+        worker.deliverTelegram();
         assertThat(messages).singleElement().asString().contains("Закончились ингредиенты", "order_88");
     }
 
@@ -618,6 +648,171 @@ class GatewayTest {
     }
 
     @Test
+    void slowMaxDoesNotHoldUpTelegramAndItsFailureIsRetried() throws Exception {
+        maxWebhook("bot_started", 1000);
+        maxRequest = new CompletableFuture<>();
+        maxResponse = new CompletableFuture<>();
+        var maxDelivery = CompletableFuture.runAsync(worker::deliverMax);
+        try {
+            maxRequest.get(5, TimeUnit.SECONDS);
+            updates.receive(new Channel.Update("telegram:1", "telegram:42", "42", 123, true, Channel.Reply.START));
+            worker.deliverTelegram();
+            assertThat(messages).hasSize(2);
+            assertThat(messages.getLast()).contains("remove_keyboard");
+            assertThat(maxDelivery).isNotDone();
+        } finally {
+            maxResponse.complete(null);
+            maxDelivery.get(10, TimeUnit.SECONDS);
+            maxResponse = null;
+        }
+        assertThat(queue.pending()).isEqualTo(1);
+        db.sql("UPDATE deliveries SET due_at=now() WHERE state='PENDING'").update();
+        worker.deliverTelegram();
+        assertThat(messages).hasSize(2);
+        worker.deliverMax();
+        assertThat(messages).hasSize(3);
+        assertThat(messages.getLast()).contains("open_app");
+        assertThat(queue.pending()).isZero();
+    }
+
+    @Test
+    void rejectsExpiredOrTamperedMaxLaunchAndWrongWebhookSecret() throws Exception {
+        var now = Instant.now().getEpochSecond();
+        for (String data : java.util.List.of(
+                launch(now - 3601, "max-test", 42), maxLaunch("menu").replace("menu", "orders"), launch(now))) {
+            mvc.perform(post("/integrations/v1/auth/miniapp/session")
+                            .contentType("application/json")
+                            .content("{\"provider\":\"MAX\",\"init_data\":\"" + data + "\"}"))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(post("/integrations/v1/webhooks/max")
+                        .header("X-Max-Bot-Api-Secret", "untrusted")
+                        .contentType("application/json")
+                        .content("""
+                            {"update_type":"bot_started","timestamp":1000,"chat_id":81,"user":{"user_id":42}}
+                            """))
+                .andExpect(status().isForbidden());
+        assertThat(queue.pending()).isZero();
+        assertThat(db.sql("SELECT count(*) FROM routes").query(Integer.class).single())
+                .isZero();
+    }
+
+    private String registerMax() throws Exception {
+        String data = maxLaunch("menu");
+        mvc.perform(post("/integrations/v1/auth/miniapp/register")
+                        .contentType("application/json")
+                        .content(registrationRequest("MAX", data)))
+                .andExpect(status().isCreated())
+                .andExpect(header().exists("Set-Cookie"))
+                .andExpect(jsonPath("$.access_token").value("buyer"));
+        return data;
+    }
+
+    @Test
+    void maxRegistrationAndReentryNeedAPrivateEventBeforeNotifications() throws Exception {
+        String data = registerMax();
+        mvc.perform(post("/integrations/v1/auth/miniapp/session")
+                        .contentType("application/json")
+                        .content("{\"provider\":\"MAX\",\"init_data\":\"" + data + "\"}"))
+                .andExpect(jsonPath("$.state").value("AUTHENTICATED"))
+                .andExpect(jsonPath("$.session.access_token").value("buyer"));
+        String path = "/integrations/v1/orders/88/subscription";
+        String subscription = "{\"enabled\":true,\"provider\":\"MAX\"}";
+        mvc.perform(put(path)
+                        .header("Authorization", "Bearer buyer")
+                        .contentType("application/json")
+                        .content(subscription))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_CHANNEL_UNAVAILABLE"));
+        for (int repeat = 0; repeat < 2; repeat++) {
+            mvc.perform(post("/integrations/v1/webhooks/max")
+                            .header("X-Max-Bot-Api-Secret", "max_secret")
+                            .contentType("application/json")
+                            .content("""
+                                {"update_type":"message_created","timestamp":1000,"message":{
+                                "recipient":{"chat_type":"dialog","chat_id":81},"sender":{"user_id":42,"is_bot":false},
+                                "body":{"mid":"mid.abc","text":"/orders"}}}
+                                """))
+                    .andExpect(status().isOk());
+        }
+        worker.deliverMax();
+        assertThat(messages).singleElement().asString().contains("open_app", "orders");
+        mvc.perform(put(path)
+                        .header("Authorization", "Bearer buyer")
+                        .contentType("application/json")
+                        .content(subscription))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.provider").value("MAX"));
+        event("CANCELLED");
+        worker.deliverTelegram();
+        assertThat(messages).hasSize(1);
+        worker.deliverMax();
+        assertThat(messages).hasSize(2);
+        assertThat(messages.getLast()).contains("отменён", "order_88");
+        maxWebhook("bot_stopped", 3000);
+        maxWebhook("bot_started", 2000);
+        worker.deliverMax();
+        assertThat(messages).hasSize(2);
+        mvc.perform(get("/integrations/v1/me/bot-channels").header("Authorization", "Bearer buyer"))
+                .andExpect(jsonPath("$.channels[1].linked").value(true))
+                .andExpect(jsonPath("$.channels[1].can_notify").value(false));
+    }
+
+    @Test
+    void linksExistingBuyerToMaxWithTicket() throws Exception {
+        String data = launch(Instant.now().getEpochSecond(), "max-test", 42);
+        mvc.perform(post("/integrations/v1/auth/miniapp/link")
+                        .header("Authorization", "Bearer buyer")
+                        .contentType("application/json")
+                        .content(registrationRequest("MAX", data)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/integrations/v1/me/bot-channels").header("Authorization", "Bearer buyer"))
+                .andExpect(jsonPath("$.channels[1].provider").value("MAX"))
+                .andExpect(jsonPath("$.channels[1].linked").value(true))
+                .andExpect(jsonPath("$.channels[1].can_notify").value(false));
+    }
+
+    @Test
+    void pairsTelegramFromMaxAndKeepsTheSameBuyer() throws Exception {
+        registerMax();
+        String path = "/integrations/v1/auth/miniapp/pairings";
+        var created = mvc.perform(post(path)
+                        .header("Authorization", "Bearer buyer")
+                        .contentType("application/json")
+                        .content("{\"provider\":\"TELEGRAM\"}"))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse();
+        var pairing = json.readTree(created.getContentAsByteArray());
+        String url = pairing.path("launch_url").asString();
+        assertThat(url).startsWith("https://t.me/test_bot?startapp=link_");
+        String code = url.substring(url.indexOf("link_") + 5);
+        String data = launch(Instant.now().getEpochSecond());
+        var claimed = mvc.perform(post(path + "/claim")
+                        .contentType("application/json")
+                        .content("{\"pairing_code\":\"" + code + "\",\"init_data\":\"" + data + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+        String comparison = json.readTree(claimed.getContentAsByteArray())
+                .path("comparison_code")
+                .asString();
+        mvc.perform(post(path + "/" + pairing.path("pairing_id").asString() + "/confirm")
+                        .header("Authorization", "Bearer buyer")
+                        .contentType("application/json")
+                        .content("{\"comparison_code\":\"" + comparison + "\"}"))
+                .andExpect(jsonPath("$.state").value("CONFIRMED"));
+        mvc.perform(post("/integrations/v1/auth/miniapp/session")
+                        .contentType("application/json")
+                        .content("{\"provider\":\"TELEGRAM\",\"init_data\":\"" + data + "\"}"))
+                .andExpect(jsonPath("$.session.access_token").value("buyer"));
+        assertThat(db.sql("SELECT subject FROM routes WHERE user_id=7")
+                        .query(String.class)
+                        .list())
+                .containsExactlyInAnyOrder("telegram:42", "max:42");
+    }
+
+    @Test
     void pairsMaxWithTelegramAndRoutesOnlyToTheSelectedPrivateChat() throws Exception {
         register();
         start();
@@ -635,7 +830,7 @@ class GatewayTest {
         String code = url.substring(url.indexOf("link_") + 5);
         String id = pairing.path("pairing_id").asString();
         long now = Instant.now().getEpochSecond();
-        String data = launch(now, "max-test", 42);
+        String data = maxLaunch("link_" + code);
         String claim = "{\"pairing_code\":\"" + code + "\",\"init_data\":\"%s\"}";
         mvc.perform(post(path + "/claim").contentType("application/json").content(claim.formatted(launch(now))))
                 .andExpect(status().isUnauthorized());
@@ -680,7 +875,7 @@ class GatewayTest {
                         .list())
                 .containsExactlyInAnyOrder("telegram:42", "max:42");
         for (int repeat = 0; repeat < 2; repeat++) maxWebhook("bot_started", 1000);
-        worker.deliver();
+        worker.deliverMax();
         assertThat(messages).singleElement().asString().contains("open_app", "orders", "test_max_bot");
         subscribe();
         event("READY");
@@ -689,7 +884,7 @@ class GatewayTest {
                         .contentType("application/json")
                         .content("{\"enabled\":true,\"provider\":\"MAX\"}"))
                 .andExpect(status().isOk());
-        worker.deliver();
+        worker.deliverMax();
         assertThat(messages).hasSize(2);
         assertThat(messages.getLast()).contains("open_app", "order_88");
         maxWebhook("bot_stopped", 2000);
