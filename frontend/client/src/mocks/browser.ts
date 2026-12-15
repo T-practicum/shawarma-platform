@@ -7,6 +7,8 @@ const key = 'shawarma-client:demo:fixture-data'
 let saved
 try { saved = JSON.parse(localStorage.getItem(key) || 'null') } catch { saved = undefined }
 const backend = new FixtureBackend(saved || undefined)
+const park = backend.places.find(place => place.id === 2)
+if (park) park.coordinates = { latitude: 54.735162, longitude: 55.958481 }
 const demoAccount = backend.state.accounts.find(account => account.phone === demoPhone)
 const sampleOrder: Order = {
   order_id: 104, place_id: 1, status: 'COMPLETED', order_type: 'PICKUP', customer_name: 'Покупатель',

@@ -132,6 +132,7 @@ public class SecurityConfiguration {
                         // корзина, заказы, отзывы и избранное - покупатель
                         .requestMatchers(
                                 HttpMethod.GET,
+                                "/api/v1/auth/me",
                                 "/api/v1/cart",
                                 "/api/v1/favorites",
                                 "/api/v1/places/{placeId}/reviews",

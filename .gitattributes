@@ -1,4 +1,5 @@
 /gradlew text eol=lf
+/services/bots-gateway/max-root.pem text eol=lf
 /infra/storage/start-photos.sh text eol=lf
 /src/**/*.java text eol=lf
 /*.gradle text eol=lf

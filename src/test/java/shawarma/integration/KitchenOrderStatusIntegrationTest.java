@@ -3,11 +3,13 @@ package shawarma.integration;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.sql.Connection;
@@ -19,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
@@ -68,12 +71,15 @@ import shawarma.shared.place.PlaceStatus;
 import shawarma.support.MutableClock;
 import shawarma.support.PostgresTestConfiguration;
 
-@SpringBootTest
+@SpringBootTest(properties = "INTEGRATION_ORDER_EVENTS_TOKEN=test-kitchen-events-token")
 @AutoConfigureMockMvc
 @ActiveProfiles({"persistence-test", "security-test"})
 @Import({PostgresTestConfiguration.class, KitchenOrderStatusIntegrationTest.ClockConfiguration.class})
 class KitchenOrderStatusIntegrationTest {
 
+    private static final String ERROR_CODE = "$.code";
+    private static final String NEXT_CURSOR = "$.next_cursor";
+    private static final String EVENTS_TOKEN = "test-kitchen-events-token";
     private static final String START_COOKING_REQUEST = "{\"status\":\"COOKING\"}";
 
     private static final Instant NOW = Instant.parse("2026-11-08T12:00:00Z");
@@ -127,11 +133,141 @@ class KitchenOrderStatusIntegrationTest {
     void cleanup() {
         SecurityContextHolder.clearContext();
         for (long id : createdOrders) {
+            jdbc.update("DELETE FROM order_status_events WHERE order_id = ?", id);
             jdbc.update("DELETE FROM orders WHERE id = ?", id);
         }
         for (long id : createdPlaces) {
             jdbc.update("DELETE FROM places WHERE id = ?", id);
         }
+    }
+
+    @Test
+    void statusEventsAreVisibleInOrderAcrossPages() throws Exception {
+        String cursor = latestCursor();
+        long id = insertOrder(own, OrderStatus.ACCEPTED);
+        update(id, START_COOKING_REQUEST).andExpect(status().isOk());
+        update(id, cancellation(CancellationReason.OUT_OF_STOCK)).andExpect(status().isOk());
+
+        var firstPage = mvc.perform(eventFeed().param("cursor", cursor).param("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.events[0].status").value("COOKING"))
+                .andExpect(jsonPath("$.events[0].order_id").value(id))
+                .andExpect(jsonPath("$.has_more").value(true))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String next = JsonPath.read(firstPage, NEXT_CURSOR);
+        mvc.perform(eventFeed().param("cursor", next))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.events[0].status").value("CANCELLED"))
+                .andExpect(jsonPath("$.events[0].cancellation_reason").value("OUT_OF_STOCK"))
+                .andExpect(jsonPath("$.has_more").value(false));
+    }
+
+    @Test
+    void cursorAheadOfJournalReturnsAnExplicitConflict() throws Exception {
+        long latest = requireNonNull(
+                jdbc.queryForObject("SELECT last_event_id FROM order_status_event_cursor WHERE id = 1", Long.class));
+
+        mvc.perform(eventFeed().param("cursor", Long.toString(latest + 1)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(ERROR_CODE).value("ORDER_EVENT_CURSOR_AHEAD"));
+    }
+
+    @Test
+    void cursorIsRejectedAfterJournalPositionIsReused() throws Exception {
+        long first = insertOrder(own, OrderStatus.ACCEPTED);
+        update(first, START_COOKING_REQUEST).andExpect(status().isOk());
+        String oldCursor = latestCursor();
+        long reusedPosition = Long.parseLong(oldCursor.split(":", 2)[0]);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            jdbc.update("DELETE FROM order_status_events WHERE order_id = ?", first);
+            jdbc.update("UPDATE order_status_event_cursor SET last_event_id = ? WHERE id = 1", reusedPosition - 1);
+        });
+        long replacement = insertOrder(own, OrderStatus.ACCEPTED);
+        update(replacement, START_COOKING_REQUEST).andExpect(status().isOk());
+        String replacementCursor = latestCursor();
+        assertThat(replacementCursor).startsWith(reusedPosition + ":").isNotEqualTo(oldCursor);
+        update(replacement, cancellation(CancellationReason.OUT_OF_STOCK)).andExpect(status().isOk());
+
+        mvc.perform(eventFeed().param("cursor", oldCursor))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(ERROR_CODE).value("ORDER_EVENT_CURSOR_STALE"));
+        mvc.perform(eventFeed().param("cursor", replacementCursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.events[0].status").value("CANCELLED"));
+    }
+
+    private String latestCursor() throws Exception {
+        var response = mvc.perform(eventFeed())
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return JsonPath.read(response, NEXT_CURSOR);
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder eventFeed() {
+        return get("/internal/v1/order-events").header("X-Integration-Token", EVENTS_TOKEN);
+    }
+
+    @Test
+    void laterEventCannotBecomeVisibleBeforeEarlierCommit() throws Exception {
+        long first = insertOrder(own, OrderStatus.ACCEPTED);
+        long second = insertOrder(own, OrderStatus.ACCEPTED);
+        var firstWritten = new CountDownLatch(1);
+        var commitFirst = new CountDownLatch(1);
+        var secondWritten = new CountDownLatch(1);
+        var commitSecond = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstWrite = executor.submit(() -> transitionBeforeCommit(first, firstWritten, commitFirst));
+            try {
+                assertThat(firstWritten.await(10, TimeUnit.SECONDS)).isTrue();
+                var secondWrite = executor.submit(() -> transitionBeforeCommit(second, secondWritten, commitSecond));
+                awaitBlocked(1, "%UPDATE order_status_event_cursor%", "%");
+                assertThat(eventOrderIds(first, second)).isEmpty();
+
+                commitFirst.countDown();
+                firstWrite.get(10, TimeUnit.SECONDS);
+                assertThat(secondWritten.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(eventOrderIds(first, second)).containsExactly(first);
+
+                commitSecond.countDown();
+                secondWrite.get(10, TimeUnit.SECONDS);
+                assertThat(eventOrderIds(first, second)).containsExactly(first, second);
+            } finally {
+                commitFirst.countDown();
+                commitSecond.countDown();
+            }
+        }
+    }
+
+    private void transitionBeforeCommit(long id, CountDownLatch written, CountDownLatch commit) {
+        authenticate(EmployeeRole.COOK, own);
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+                service.updateStatus(id, OrderStatus.COOKING, null, null);
+                written.countDown();
+                try {
+                    assertThat(commit.await(15, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(exception);
+                }
+            });
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private List<Long> eventOrderIds(long first, long second) {
+        return jdbc.queryForList(
+                "SELECT order_id FROM order_status_events WHERE order_id IN (?, ?) ORDER BY event_id",
+                Long.class,
+                first,
+                second);
     }
 
     @Test
@@ -222,7 +358,7 @@ class KitchenOrderStatusIntegrationTest {
         String before = orderSnapshot(id);
         update(id, cancellation(reason))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CANCELLATION_NOT_ALLOWED"));
+                .andExpect(jsonPath(ERROR_CODE).value("CANCELLATION_NOT_ALLOWED"));
         assertThat(orderSnapshot(id)).isEqualTo(before);
     }
 
@@ -238,7 +374,7 @@ class KitchenOrderStatusIntegrationTest {
         before = orderSnapshot(id);
         update(id, cancellation(CancellationReason.CLIENT_NO_SHOW))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CANCELLATION_NOT_ALLOWED"));
+                .andExpect(jsonPath(ERROR_CODE).value("CANCELLATION_NOT_ALLOWED"));
         assertThat(orderSnapshot(id)).isEqualTo(before);
         clock.set(NOW.plusSeconds(1800));
         update(id, cancellation(CancellationReason.CLIENT_NO_SHOW))
@@ -263,7 +399,7 @@ class KitchenOrderStatusIntegrationTest {
         String before = orderSnapshot(id);
         update(id, "{\"status\":\"" + target + "\"}")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ORDER_STATUS_TRANSITION_NOT_ALLOWED"));
+                .andExpect(jsonPath(ERROR_CODE).value("ORDER_STATUS_TRANSITION_NOT_ALLOWED"));
         assertThat(orderSnapshot(id)).isEqualTo(before);
     }
 
@@ -297,7 +433,7 @@ class KitchenOrderStatusIntegrationTest {
         String before = orderSnapshot(id);
         update(id, body)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE).value("VALIDATION_ERROR"));
         assertThat(orderSnapshot(id)).isEqualTo(before);
     }
 
@@ -346,7 +482,7 @@ class KitchenOrderStatusIntegrationTest {
         String before = orderSnapshot(id);
         update(id, cancellationWithComment(character.repeat(501)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(ERROR_CODE).value("VALIDATION_ERROR"));
         assertThat(orderSnapshot(id)).isEqualTo(before);
     }
 
@@ -380,10 +516,10 @@ class KitchenOrderStatusIntegrationTest {
         mvc.perform(employeeRequest(id, START_COOKING_REQUEST, role)).andExpect(status().isOk());
         mvc.perform(employeeRequest(other, START_COOKING_REQUEST, role))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+                .andExpect(jsonPath(ERROR_CODE).value("ACCESS_DENIED"));
         mvc.perform(employeeRequest(Long.MAX_VALUE, START_COOKING_REQUEST, role))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(jsonPath(ERROR_CODE).value("RESOURCE_NOT_FOUND"));
         assertThat(orderSnapshot(other)).isEqualTo(foreignBefore);
     }
 
@@ -397,7 +533,7 @@ class KitchenOrderStatusIntegrationTest {
         String customer = tokens.issue("customer", Map.of("role", "ROLE_CUSTOMER", "user_id", user, "name", "Клиент"));
         mvc.perform(request(id, START_COOKING_REQUEST).header(HttpHeaders.AUTHORIZATION, "Bearer " + customer))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+                .andExpect(jsonPath(ERROR_CODE).value("ACCESS_DENIED"));
         assertThatThrownBy(() -> service.updateStatus(id, OrderStatus.COOKING, null, null))
                 .isInstanceOf(AuthenticationCredentialsNotFoundException.class);
         authenticate(EmployeeRole.COOK, foreign);
@@ -418,6 +554,8 @@ class KitchenOrderStatusIntegrationTest {
             transaction.setRollbackOnly();
         });
         assertThat(orderSnapshot(id)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_status_events WHERE order_id = ?", Long.class, id))
+                .isZero();
     }
 
     @Test
@@ -640,12 +778,18 @@ class KitchenOrderStatusIntegrationTest {
     }
 
     private void awaitBlocked(int count) throws Exception {
+        awaitBlocked(count, "%orders%", "%FOR UPDATE%");
+    }
+
+    private void awaitBlocked(int count, String queryFragment, String lockFragment) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
         while (System.nanoTime() < deadline) {
             int blocked = requireNonNull(jdbc.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                            + "AND wait_event_type = 'Lock' AND query ILIKE '%orders%' AND query ILIKE '%FOR UPDATE%'",
-                    Integer.class));
+                            + "AND wait_event_type = 'Lock' AND query ILIKE ? AND query ILIKE ?",
+                    Integer.class,
+                    queryFragment,
+                    lockFragment));
             if (blocked >= count) {
                 return;
             }

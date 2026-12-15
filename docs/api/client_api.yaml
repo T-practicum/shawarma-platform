@@ -177,6 +177,35 @@ paths:
   # ================================================================
   # КАТАЛОГ (чтение данных Бизнес-контура)
   # ================================================================
+  /auth/me:
+    get:
+      operationId: getCurrentCustomer
+      summary: Получить идентификатор владельца клиентского access JWT
+      responses:
+        '200':
+          description: Идентификатор клиента из проверенного JWT.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_id]
+                properties:
+                  user_id:
+                    type: integer
+                    format: int64
+        '401':
+          description: Недействительный или отсутствующий JWT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль ROLE_CUSTOMER.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /media/{id}:
     get:
       tags: [Catalog]
@@ -731,9 +760,16 @@ paths:
 
         Если ответ потерян, клиент восстанавливает экран через `GET /orders/latest`
         и `GET /orders/active`, затем читает найденный заказ по `order_id`.
-        Повторный `POST /orders` не является способом получить результат предыдущего
-        запроса: операция не обещает повторную выдачу того же заказа.
+        С `Idempotency-Key` повтор той же нормализованной команды для этого клиента
+        возвращает тот же заказ с актуальным статусом. Без ключа эту гарантию операция не предоставляет.
       operationId: createOrder
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -742,17 +778,11 @@ paths:
               $ref: '#/components/schemas/CreateOrderRequest'
       responses:
         '201':
-          description: Заказ создан в `ACCEPTED`, корзина очищена. Итоговая сумма указана в `total_amount`.
+          description: Новый заказ создан в ACCEPTED. Повтор с тем же ключом возвращает актуальную карточку ранее созданного заказа.
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/Order'
-                  - type: object
-                    properties:
-                      status:
-                        type: string
-                        enum: [ACCEPTED]
+                $ref: '#/components/schemas/Order'
         '400':
           description: Некорректные данные запроса или пустая корзина.
           content:
@@ -773,6 +803,7 @@ paths:
             При `subtotal` позиции или сумме до скидки больше `99999999.99`
             поле `message` содержит превышенную сумму и лимит.
             Неприменимый промокод возвращает `PROMO_CODE_NOT_APPLICABLE`.
+            Повтор ключа с другой командой возвращает `ORDER_IDEMPOTENCY_CONFLICT`.
             Заказ не создан, корзина сохранена.
           content:
             application/json:

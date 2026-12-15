@@ -4,7 +4,9 @@ import { api, ApiError, createOrderCaptured, errorMessage } from '../../shared/a
 import { cartKey, ordersKey, queryClient } from '../../shared/api/cache'
 import type { Cart, Order, PromoPreviewResponse } from '../../shared/api/schemas'
 import { environment } from '../../shared/lib/storage'
-import { useSessionStore } from '../auth/session'
+import { useSessionStore, type SessionContext } from '../auth/session'
+import type { Provider } from '../miniapp/launch'
+import { subscribe } from '../miniapp/gateway'
 import { withCustomerLock } from './coordinator'
 import { cartFingerprint, closeMarker, hasPendingAttempt, inspectPendingAttempt, readMarker, readReceipt, sameAttempt, saveMarker, saveReceipt, updateMarker, type CheckoutMarker } from './marker'
 
@@ -37,7 +39,59 @@ export const useCheckoutStore = defineStore('checkout', () => {
     window.addEventListener('customer-session-change', restoreMarker)
   }
   restoreMarker()
-  async function submit(displayedCart: Cart, promo?: AppliedPromo): Promise<Order | null> {
+  const notificationFailed = ref<number | null>(null)
+  const subscriptions = new Map<number, Promise<void>>()
+  function waitForSubscription(orderId: number) {
+    return subscriptions.get(orderId)
+  }
+  async function send(context: SessionContext, attempt: CheckoutMarker, retrying = false): Promise<Order | null> {
+    if (!attempt.body || !session.matches(context)) return null
+    state.value = 'submitting'
+    try {
+      const order = await createOrderCaptured(context, attempt.body, attempt.attemptId)
+      saveReceipt(attempt, order.order_id)
+      closeMarker(attempt)
+      markerTick.value += 1
+      if (!session.matches(context)) return null
+      state.value = 'confirmed'
+      queryClient.setQueryData([...ordersKey(context.userId, context.generation), order.order_id], order)
+      queryClient.setQueryData(cartKey(context.userId, context.generation), { cart_id: null, place_id: null, items: [], total_amount: 0, updated_at: null } satisfies Cart)
+      void queryClient.invalidateQueries({ queryKey: ordersKey(context.userId, context.generation) })
+      notificationFailed.value = null
+      if (attempt.notify) {
+        const request = subscribe(order.order_id, attempt.notify)
+          .then(() => {})
+          .catch(() => { if (session.matches(context)) notificationFailed.value = order.order_id })
+          .finally(() => subscriptions.delete(order.order_id))
+        subscriptions.set(order.order_id, request)
+      }
+      return session.matches(context) ? order : null
+    } catch (cause) {
+      const refused = cause instanceof ApiError && !cause.outcomeUnknown &&
+        (!retrying || (cause.operation === 'createOrder' && cause.kind === 'http' && cause.status !== 401 && cause.status !== 403))
+      if (refused) closeMarker(attempt)
+      else { try { updateMarker({ ...attempt, state: 'unknown' }) } catch { restoreMarker() } }
+      markerTick.value += 1
+      if (session.matches(context)) {
+        promoNeedsReview.value = refused && cause.code === 'PROMO_CODE_NOT_APPLICABLE'
+        state.value = refused ? 'refused' : 'unknown'
+        error.value = errorMessage(cause)
+      }
+      return null
+    }
+  }
+  async function retry() {
+    const context = session.capture()
+    const pending = marker.value
+    if (!context || !pending?.body || state.value !== 'unknown') return null
+    error.value = null
+    return withCustomerLock(context.userId, async () => {
+      const current = readMarker(context.userId)
+      if (!current || !sameAttempt(current, pending)) return null
+      return send(context, current, true)
+    })
+  }
+  async function submit(displayedCart: Cart, promo?: AppliedPromo, notify?: Provider): Promise<Order | null> {
     const context = session.capture()
     if (!context) { error.value = 'Войдите, чтобы оформить заказ'; return null }
     if (state.value === 'checking' || state.value === 'submitting' || hasPendingAttempt(context.userId)) { state.value = hasPendingAttempt(context.userId) ? 'unknown' : state.value; error.value = 'Проверяем результат предыдущего оформления'; return null }
@@ -70,31 +124,10 @@ export const useCheckoutStore = defineStore('checkout', () => {
             return null
           }
         }
-        attempt = { environment, userId: context.userId, attemptId: crypto.randomUUID(), startedAt: new Date().toISOString(), placeId: fresh.place_id, fingerprint: cartFingerprint(fresh), state: 'submitting', orderId: null }
+        attempt = { environment, userId: context.userId, attemptId: crypto.randomUUID(), startedAt: new Date().toISOString(), placeId: fresh.place_id, fingerprint: cartFingerprint(fresh), state: 'submitting', orderId: null, body, notify }
         saveMarker(attempt); markerTick.value += 1; state.value = 'submitting'
         postStarted = true
-        try {
-          const order = await createOrderCaptured(context, body)
-          // The lock still belongs to this account; the marker identity also protects A2.
-          saveReceipt(attempt, order.order_id)
-          closeMarker(attempt)
-          markerTick.value += 1
-          if (!session.matches(context)) return null
-          state.value = 'confirmed'; queryClient.setQueryData([...ordersKey(context.userId, context.generation), order.order_id], order)
-          queryClient.setQueryData(cartKey(context.userId, context.generation), { cart_id: null, place_id: null, items: [], total_amount: 0, updated_at: null } satisfies Cart)
-          void queryClient.invalidateQueries({ queryKey: ordersKey(context.userId, context.generation) })
-          return order
-        } catch (cause) {
-          if (cause instanceof ApiError && !cause.outcomeUnknown) closeMarker(attempt)
-          else { try { updateMarker({ ...attempt, state: 'unknown' }) } catch { /* The durable submitting marker already preserves recovery. */ } }
-          markerTick.value += 1
-          if (session.matches(context)) {
-            promoNeedsReview.value = cause instanceof ApiError && !cause.outcomeUnknown && cause.code === 'PROMO_CODE_NOT_APPLICABLE'
-            state.value = cause instanceof ApiError && !cause.outcomeUnknown ? 'refused' : 'unknown'
-            error.value = errorMessage(cause)
-          }
-          return null
-        }
+        return send(context, attempt)
       })
     } catch (cause) {
       if (attempt && !postStarted) closeMarker(attempt)
@@ -133,5 +166,5 @@ export const useCheckoutStore = defineStore('checkout', () => {
     } catch (cause) { if (session.matches(context)) error.value = errorMessage(cause); return [] }
     finally { checkingOrders.value = false }
   }
-  return { state, error, marker, pendingAttempt, latestCart, checkingOrders, promoNeedsReview, submit, recover, restoreMarker }
+  return { state, error, marker, pendingAttempt, latestCart, checkingOrders, promoNeedsReview, notificationFailed, waitForSubscription, submit, retry, recover, restoreMarker }
 })

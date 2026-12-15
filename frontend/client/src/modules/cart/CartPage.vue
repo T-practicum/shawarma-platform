@@ -16,10 +16,13 @@ import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import QuantityControl from '@/shared/ui/QuantityControl.vue'
 import AppDialog from '@/shared/ui/AppDialog.vue'
+import Notifications from '../miniapp/Notifications.vue'
+import { provider, type Provider } from '../miniapp/launch'
 
 const session = useSessionStore()
 const commands = useCartCommands()
 const checkout = useCheckoutStore()
+const notify = ref<Provider>()
 const router = useRouter()
 const clearDialog = ref(false)
 const localError = ref('')
@@ -148,7 +151,7 @@ async function submit() {
   if (!cart.data.value || !canOrder.value) return
   localError.value = ''
   try {
-    const order = await checkout.submit(cart.data.value, appliedPromo.value)
+    const order = await checkout.submit(cart.data.value, appliedPromo.value, notify.value)
     if (checkout.promoNeedsReview) {
       resetPromoPreview()
       promoError.value = checkout.error ?? ''
@@ -158,6 +161,15 @@ async function submit() {
     }
     if (order) clearPromoDraft()
     if (order && session.isAuthenticated) await router.push(`/orders/${order.order_id}`)
+  } catch (error) { localError.value = errorMessage(error) }
+}
+async function retryOrder() {
+  try {
+    const order = await checkout.retry()
+    if (order) {
+      clearPromoDraft()
+      await router.push(`/orders/${order.order_id}`)
+    }
   } catch (error) { localError.value = errorMessage(error) }
 }
 async function recover() {
@@ -172,6 +184,7 @@ async function recover() {
     <div class="page-heading"><div class="page-heading__copy"><h1>Ваш заказ</h1></div></div>
     <section v-if="checkout.pendingAttempt" class="checkout-recovery surface" aria-live="polite">
       <span class="checkout-recovery__icon"><ReceiptText :size="28" aria-hidden="true" /></span>
+      <button v-if="checkout.marker?.body" class="button button--primary" :disabled="busy || checkout.checkingOrders" @click="retryOrder">Повторить оформление</button>
       <div><h2>Проверяем, оформился ли заказ</h2><p class="muted">Результат пока не подтверждён. Проверьте доступные заказы. Изменение корзины и новое оформление будут доступны, когда исход установлен.</p></div>
       <div class="recovery-actions"><button type="button" class="button button--primary" :disabled="checkout.checkingOrders" @click="recover"><LoaderCircle v-if="checkout.checkingOrders" class="spin" :size="20" aria-hidden="true" />Проверить</button><RouterLink to="/orders" class="button button--secondary">Открыть заказы</RouterLink></div>
       <ul v-if="recoveredOrders.length" class="recovery-orders"><li v-for="order in recoveredOrders" :key="order.order_id"><RouterLink :to="`/orders/${order.order_id}`" class="text-link">Заказ №{{ order.order_id }}</RouterLink><StatusBadge :status="order.status" /></li></ul>
@@ -216,6 +229,7 @@ async function recover() {
       </div>
       <aside class="cart-summary surface" aria-label="Итог заказа">
         <h2>Итог заказа</h2>
+        <Notifications v-if="provider" v-model="notify" :disabled="busy" />
         <form class="promo-form form-field" @submit.prevent="applyPromo">
           <label for="cart-promo">Промокод</label>
           <div class="promo-form__controls">

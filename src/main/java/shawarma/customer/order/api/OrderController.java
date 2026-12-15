@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,20 +45,38 @@ public class OrderController {
 
     @PostMapping
     public ResponseEntity<CustomerOrderResponse> createOrder(
-            @AuthenticationPrincipal CustomerPrincipal customer, @RequestBody CreateOrderRequest request) {
+            @AuthenticationPrincipal CustomerPrincipal customer,
+            @RequestBody CreateOrderRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String key) {
 
         if (request.orderType() != null && request.orderType() != OrderType.PICKUP) {
 
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Поддерживается только самовывоз");
         }
 
-        Long orderId = creationService.createOrder(customer.userId(), customer.name(), request.promoCode());
+        Long orderId =
+                creationService.createOrder(customer.userId(), customer.name(), request.promoCode(), parseKey(key));
 
         var order = queryService
                 .getOrderById(orderId, customer.userId())
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Созданный заказ не найден"));
 
         return ResponseEntity.status(HttpStatus.CREATED).body(CustomerOrderResponse.from(order));
+    }
+
+    private static UUID parseKey(String key) {
+        if (key == null) {
+            return null;
+        }
+        try {
+            UUID id = UUID.fromString(key);
+            if (id.toString().equalsIgnoreCase(key)) {
+                return id;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // UUID должен соответствовать формату заголовка.
+        }
+        throw new ApiException(ErrorCode.VALIDATION_ERROR, "Idempotency-Key должен быть UUID");
     }
 
     // Задача 5: все активные заказы

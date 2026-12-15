@@ -216,6 +216,49 @@ class OrderCreationConcurrencyIntegrationTest {
     }
 
     @Test
+    void concurrentRetriesReturnTheSameOrderAndRedeemPromoOnce() throws Exception {
+        long placeId = placeId();
+        prepareOpenPlace(placeId);
+        Customer customer = createCustomer();
+        addItemToCart(customer, dishId(placeId));
+        String code = "IDEMPOTENT-ORDER";
+        jdbc.sql("""
+                INSERT INTO promo_codes (code, user_id, discount_type, discount_value, max_uses, created_at)
+                VALUES (:code, :userId, 'PERCENT', 10, 1, CURRENT_TIMESTAMP)
+                """).param("code", code).param("userId", customer.id()).update();
+
+        String key = UUID.randomUUID().toString();
+        String body = json.writeValueAsString(Map.of("promo_code", code));
+        var start = new CountDownLatch(1);
+        Callable<Long> checkout = () -> {
+            assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+            var response = mvc.perform(post(ORDERS)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + customer.token())
+                            .header("Idempotency-Key", key)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isCreated())
+                    .andReturn()
+                    .getResponse();
+            return json.readTree(response.getContentAsString()).get("order_id").asLong();
+        };
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(checkout);
+            var second = executor.submit(checkout);
+            start.countDown();
+            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(second.get(30, TimeUnit.SECONDS));
+        }
+
+        assertThat(countOrders(customer.id())).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT used_count FROM promo_codes WHERE code = :code")
+                        .param("code", code)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
+    }
+
+    @Test
     void concurrentOrderAndStopList() throws Exception {
 
         long placeId = placeId();

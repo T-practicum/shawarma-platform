@@ -31,7 +31,7 @@ groups:
           description: "БД или экспортер {{ $labels.instance }} не отвечают больше 1 минуты."
 
       - alert: TargetScrapeDown
-        expr: up{job!~"app|postgres"} == 0
+        expr: up{job!~"app|postgres|bots-gateway"} == 0
         for: 2m
         labels:
           severity: warning

@@ -100,8 +100,10 @@ onBeforeUnmount(() => {
       </li>
     </ul>
     <div class="order-total">
-      <span class="payment-label">Оплата на кассе</span
-      ><strong class="numeric">{{ formatMoney(order.total_amount) }}</strong>
+      <span class="payment-label">{{
+        order.total_amount === 0 ? 'Выдача без оплаты' : 'Оплата на кассе'
+      }}</span>
+      <strong class="numeric">{{ formatMoney(order.total_amount) }}</strong>
     </div>
     <template v-if="isActiveOrder(order)"
       ><button

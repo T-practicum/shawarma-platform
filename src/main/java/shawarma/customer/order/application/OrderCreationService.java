@@ -1,14 +1,19 @@
 package shawarma.customer.order.application;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -24,6 +29,7 @@ import shawarma.customer.catalog.application.CartCatalogService;
 import shawarma.customer.order.persistence.OrderCreationPlaceRepository;
 import shawarma.customer.order.persistence.OrderCreationPlaceRepository.PlaceRow;
 import shawarma.customer.order.persistence.OrderCreationRepository;
+import shawarma.customer.order.persistence.OrderCreationRequestRepository;
 import shawarma.customer.promo.domain.PromoOffer;
 import shawarma.customer.promo.persistence.CheckoutPromoRepository;
 import shawarma.shared.order.ModifierSnapshot;
@@ -41,6 +47,7 @@ public class OrderCreationService {
     private static final BigDecimal NO_DISCOUNT = new BigDecimal("0.00");
 
     private final OrderCreationRepository orderRepository;
+    private final OrderCreationRequestRepository requests;
     private final CartRepository cartRepository;
     private final CartCatalogService cartCatalogService;
     private final CustomerAccessService customerAccessService;
@@ -52,9 +59,9 @@ public class OrderCreationService {
     private final PriceCalculator priceCalculator = new PriceCalculator();
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Long createOrder(Long userId, String customerName, PromoCode promoCode) {
+    public Long createOrder(Long userId, String customerName, PromoCode promoCode, UUID key) {
         try {
-            return createOrderInternal(userId, customerName, promoCode);
+            return createOrderInternal(userId, customerName, promoCode, key);
         } catch (ApiException exception) {
             metrics.recordOrderRejected(exception.getCode());
             throw exception;
@@ -70,14 +77,29 @@ public class OrderCreationService {
         return applyPromo(cart, userId, promo, now);
     }
 
-    private Long createOrderInternal(Long userId, String customerName, PromoCode promoCode) {
+    private Long createOrderInternal(Long userId, String customerName, PromoCode promoCode, UUID key) {
 
-        if (userId == null || customerName == null || customerName.isBlank() || customerName.length() > 100) {
+        if (userId == null
+                || customerName == null
+                || customerName.isBlank()
+                || customerName.codePointCount(0, customerName.length()) > 100) {
 
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Некорректные данные клиента");
         }
 
         customerAccessService.lockCustomer(userId);
+
+        String requestHash = key == null ? null : requestHash(promoCode);
+        if (key != null) {
+            var previous = requests.find(userId, key).orElse(null);
+            if (previous != null) {
+                if (!previous.requestHash().equals(requestHash)) {
+                    throw new ApiException(
+                            ErrorCode.ORDER_IDEMPOTENCY_CONFLICT, "Ключ уже использован для другого запроса");
+                }
+                return previous.orderId();
+            }
+        }
 
         var cart = priceCart(userId, true);
         PromoOffer promo = null;
@@ -105,9 +127,22 @@ public class OrderCreationService {
                 now,
                 cart.items());
 
+        if (key != null) {
+            requests.insert(userId, key, requestHash, orderId);
+        }
         cartRepository.deleteCart(userId);
         metrics.recordOrderCreated(cart.placeId(), price.totalAmount());
         return orderId;
+    }
+
+    private static String requestHash(PromoCode promoCode) {
+        String command = "PICKUP:" + (promoCode == null ? "" : promoCode.value());
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(command.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 недоступен", exception);
+        }
     }
 
     private PricedCart priceCart(long userId, boolean lock) {

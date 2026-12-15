@@ -148,6 +148,11 @@ public class BusinessMetrics {
         recordLogin("customer", success);
     }
 
+    /** Фиксирует успешный вход клиента после коммита сессии. */
+    public void recordCustomerLoginAfterCommit() {
+        runAfterCommit(() -> recordCustomerLogin(true));
+    }
+
     /** Фиксирует попытку входа сотрудника. */
     public void recordEmployeeLogin(boolean success) {
         recordLogin("employee", success);

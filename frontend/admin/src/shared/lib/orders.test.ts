@@ -65,6 +65,12 @@ describe('runtime order validation', () => {
     expect(kitchenOrderSchema.safeParse(orderFixture()).success).toBe(true)
   })
 
+  it('keeps orders covered by a full discount in the active queue', () => {
+    const freeOrder = orderFixture({ order_id: 106, total_amount: 0 })
+    expect(queueSchema.parse([orderFixture(), freeOrder])[1]?.total_amount).toBe(0)
+    expect(kitchenOrderSchema.safeParse(orderFixture({ total_amount: -1 })).success).toBe(false)
+  })
+
   it('rejects unknown statuses, unsafe ids, duplicate orders and incomplete stage data', () => {
     expect(kitchenOrderSchema.safeParse({ ...orderFixture(), status: 'SURPRISE' }).success).toBe(
       false,

@@ -62,7 +62,7 @@ JWT подписываются HS256. Для `JWT_SECRET` требуется Bas
 
 ```json
 {"sub":"dev_vuz_cook","employee_id":1,"role":"COOK","place_id":1,"full_name":"Повар"}
-{"sub":"+79991234567","user_id":7,"role":"ROLE_CUSTOMER","name":"Клиент"}
+{"sub":"7","user_id":7,"role":"ROLE_CUSTOMER","name":"Клиент"}
 ```
 
 ### Проверка доступа

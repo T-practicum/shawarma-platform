@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -57,6 +58,9 @@ class OrderCreationIntegrationTest {
 
     @Autowired
     private CartRepository cartRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     private record Customer(long id, String token) {}
 
@@ -229,6 +233,48 @@ class OrderCreationIntegrationTest {
                 ORDER BY id DESC
                 LIMIT 1
                 """).param("userId", customer.id()).query(Long.class).single();
+    }
+
+    @Test
+    void idempotencyKeyReplaysTheCurrentOrderAfterTheCartIsCleared() throws Exception {
+        prepareOpenPlace();
+        Customer customer = createCustomer();
+        addItemToCart(customer, dishId(), 1);
+        String key = "a7864407-a59e-475d-a656-734e77d7e271";
+
+        mvc.perform(bearer(
+                        post(ORDERS)
+                                .header("Idempotency-Key", key)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"order_type\":\"PICKUP\"}"),
+                        customer))
+                .andExpect(status().isCreated());
+        long id = latestOrderId(customer);
+        jdbc.sql("UPDATE orders SET status = 'COOKING' WHERE id = :id")
+                .param("id", id)
+                .update();
+        entityManager.clear();
+
+        mvc.perform(bearer(
+                        post(ORDERS)
+                                .header("Idempotency-Key", key)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}"),
+                        customer))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.order_id").value(id))
+                .andExpect(jsonPath("$.status").value("COOKING"));
+        mvc.perform(bearer(
+                        post(ORDERS)
+                                .header("Idempotency-Key", key)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"promo_code\":\"OTHER\"}"),
+                        customer))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_IDEMPOTENCY_CONFLICT"));
+
+        assertThat(countOrders(customer)).isEqualTo(1);
+        assertThat(countCartItems(customer)).isZero();
     }
 
     // ТЕСТ 1. Успешное оформление заказа

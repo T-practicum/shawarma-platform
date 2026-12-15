@@ -68,6 +68,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-true}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      INTEGRATION_IDENTITY_ISSUER: ${INTEGRATION_IDENTITY_ISSUER:-}
+      INTEGRATION_IDENTITY_TOKEN: ${INTEGRATION_IDENTITY_TOKEN:-}
+      INTEGRATION_ORDER_EVENTS_TOKEN: ${INTEGRATION_ORDER_EVENTS_TOKEN:-}
       MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-}
       MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-shawarma-photos}
       MEDIA_S3_REGION: ${MEDIA_S3_REGION:-us-east-1}
@@ -85,12 +88,65 @@ services:
       start_period: 30s
       test: ["CMD", "curl", "--fail", "--max-time", "3", "http://127.0.0.1:8080/actuator/health/readiness"]
 
+  bots-db-init:
+    image: postgres:17-alpine
+    profiles: ["${BOTS_COMPOSE_PROFILE:-bots}"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${DB_USER:-shawarma}
+      PGDATABASE: ${DB_NAME:-shawarma}
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:-}
+    volumes:
+      - ./services/bots-gateway/provision.sql:/provision.sql:ro
+    entrypoint: ["/bin/sh", "-ec", "test -n \"$$GATEWAY_DB_PASSWORD\" && psql -X -f /provision.sql"]
+
+  bots-gateway:
+    profiles: ["${BOTS_COMPOSE_PROFILE:-bots}"]
+    build:
+      context: .
+      dockerfile: services/bots-gateway/Dockerfile
+      args:
+        MAX_ENABLED: ${MAX_ENABLED:-false}
+    restart: unless-stopped
+    depends_on:
+      bots-db-init:
+        condition: service_completed_successfully
+      app:
+        condition: service_healthy
+    environment:
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:-}
+      PLATFORM_IDENTITY_TOKEN: ${INTEGRATION_IDENTITY_TOKEN:-}
+      PLATFORM_EVENTS_TOKEN: ${INTEGRATION_ORDER_EVENTS_TOKEN:-}
+      TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-true}
+      TELEGRAM_BOT_NAME: ${TELEGRAM_BOT_NAME:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      MAX_ENABLED: ${MAX_ENABLED:-false}
+      MAX_BOT_NAME: ${MAX_BOT_NAME:-}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
+      MAX_WEBHOOK_SECRET: ${MAX_WEBHOOK_SECRET:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+      SUPPORT_URL: ${SUPPORT_URL:-}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--max-time", "3", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+      start_period: 30s
+
   admin:
     build: ./frontend/admin
     restart: unless-stopped
 
   client:
-    build: ./frontend/client
+    build:
+      context: ./frontend/client
+      args:
+        VITE_MAX_BOT_NAME: ${MAX_BOT_NAME:-}
     restart: unless-stopped
     environment:
       API_UPSTREAM: app:8080
@@ -104,6 +160,7 @@ services:
     ports: ["80:80", "443:443"]
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN}
+      INTEGRATION_GATEWAY_UPSTREAM: ${INTEGRATION_GATEWAY_UPSTREAM:-disabled}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
       GRAFANA_DOMAIN: ${GRAFANA_DOMAIN:-grafana-shawarma.mooo.com}
 
@@ -113,6 +170,7 @@ services:
     ports: ["127.0.0.1:8088:8088", "127.0.0.1:8089:8089"]
     environment:
       SITE_DOMAIN: 127.0.0.1
+      INTEGRATION_GATEWAY_UPSTREAM: ${INTEGRATION_GATEWAY_UPSTREAM:-disabled}
       ACME_EMAIL: local@example.invalid
       SITE_SCHEME: http
       SITE_PORT: "8088"
@@ -173,7 +231,10 @@ services:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
 
   prometheus:
-    build: ./infra/prometheus
+    build:
+      context: ./infra/prometheus
+      args:
+        BOTS_COMPOSE_PROFILE: ${BOTS_COMPOSE_PROFILE:-bots}
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml

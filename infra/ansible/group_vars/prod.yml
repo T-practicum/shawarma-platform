@@ -22,6 +22,17 @@ media_s3_port: 8333
 media_s3_bucket: shawarma-photos
 media_s3_region: us-east-1
 
+# --- Gateway для Telegram и MAX ---
+integration_identity_issuer: ""
+bots_compose_profile: "bots"
+integration_gateway_upstream: "disabled"
+public_app_url: ""
+support_url: ""
+telegram_enabled: "true"
+telegram_bot_name: ""
+max_enabled: "false"
+max_bot_name: ""
+
 # --- Домены и Grafana ---
 site_domain: "shawarma.mooo.com"
 grafana_domain: "grafana-shawarma.mooo.com"

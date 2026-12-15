@@ -110,7 +110,7 @@ components:
         - CREATED — сформирован клиентом, ожидает оплаты (в MVP не используется, резерв под интеграцию шлюза);
         - ACCEPTED — начальный статус в текущем MVP: заказ создан в общей БД и виден в очереди кухни, оплата на кассе при получении;
         - COOKING — готовится поваром;
-        - READY — готов, клиент уведомлён;
+        - READY — готов к выдаче;
         - COMPLETED — выдан клиенту (финальный успешный);
         - CANCELLED — отменён (финальный неуспешный).
     CancellationReason:
@@ -214,6 +214,11 @@ components:
         | CART_QUANTITY_LIMIT_EXCEEDED | 409 | Количество после объединения позиций корзины больше 2147483647. |
         | PLACE_NOT_ACCEPTING_ORDERS | 409 | Оформление заказа при неподходящем статусе точки или вне интервала приёма. |
         | ORDER_AMOUNT_LIMIT_EXCEEDED | 409 | Сумма корзины после добавления или изменения количества либо сумма позиции или заказа до скидки при оформлении превышает 99999999.99. |
+        | EXTERNAL_IDENTITY_NOT_LINKED | 404 | Внешняя идентичность не привязана. |
+        | EXTERNAL_IDENTITY_CONFLICT | 409 | Внешняя идентичность уже занята. |
+        | ORDER_EVENT_CURSOR_AHEAD | 409 | Курсор потребителя опережает текущий журнал событий. |
+        | ORDER_EVENT_CURSOR_STALE | 409 | Событие на позиции курсора отсутствует или изменилось. |
+        | ORDER_IDEMPOTENCY_CONFLICT | 409 | Ключ оформления уже использован для другой команды. |
         | ORDER_STATUS_TRANSITION_NOT_ALLOWED | 409 | Пропуск этапа, обратный переход, повтор статуса или переход из финального статуса заказа. |
         | ORDER_NOT_REVIEWABLE | 409 | Клиент пытается оценить заказ в статусе, отличном от COMPLETED. |
         | ORDER_ALREADY_REVIEWED | 409 | На заказ уже сохранён отзыв с другой оценкой или комментарием. |
@@ -237,6 +242,11 @@ components:
         - AUTHENTICATION_FAILED
         - ACCESS_DENIED
         - RESOURCE_NOT_FOUND
+        - EXTERNAL_IDENTITY_NOT_LINKED
+        - EXTERNAL_IDENTITY_CONFLICT
+        - ORDER_IDEMPOTENCY_CONFLICT
+        - ORDER_EVENT_CURSOR_AHEAD
+        - ORDER_EVENT_CURSOR_STALE
         - PHONE_ALREADY_REGISTERED
         - EMPLOYEE_USERNAME_ALREADY_REGISTERED
         - EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED
