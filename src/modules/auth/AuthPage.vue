@@ -6,7 +6,7 @@ import { api, ApiError, errorMessage } from '@/shared/api/client'
 import { routeId, safeReturnPath } from '@/shared/lib/navigation'
 import { useSessionStore } from '@/modules/auth/session'
 import { useDraftStore } from '@/modules/catalog/draft'
-import { provider, channelName } from '@/modules/miniapp/launch'
+import { provider, channelName, maxBotUrl, openMessenger } from '@/modules/miniapp/launch'
 import { exchange, GatewayError, launchError, linkMiniapp, registerMiniapp, ticket } from '@/modules/miniapp/gateway'
 import type { TokenResponse } from '@/shared/api/schemas'
 const route = useRoute()
@@ -188,7 +188,13 @@ async function submit() {
         <div v-if="route.query.registered === '1' && !error" class="notice notice--success" role="status">Аккаунт создан. Войдите, чтобы продолжить.</div>
         <div v-if="error" class="notice" :class="accountCreatedNotice ? 'notice--success' : 'notice--error'" role="alert"><div class="notice__copy"><p>{{ error }}</p><RouterLink v-if="suggestLogin" :to="{ path: '/login', query: switchQuery }" class="text-link">Войти с этим телефоном</RouterLink></div></div>
         <div v-if="messenger" class="auth-form">
-          <p v-if="launchError" class="notice notice--warning" role="status">{{ launchError }}</p>
+          <div v-if="launchError" class="notice notice--warning">
+            <div class="notice__copy">
+              <p role="status">{{ launchError }}</p>
+              <a v-if="provider === 'MAX' && maxBotUrl" :href="maxBotUrl" class="text-link"
+                target="_blank" rel="noopener noreferrer" @click="openMessenger($event, maxBotUrl)">Открыть чат в MAX</a>
+            </div>
+          </div>
           <p v-if="verified">Привязать {{ messenger }} к аккаунту с телефоном {{ phone }}?</p>
           <button v-if="!existing || verified" class="button button--primary button--full" type="button" :disabled="busy" @click="continueMiniapp">
             {{ verified ? 'Подтвердить привязку' : ticket ? `Продолжить с ${messenger}` : 'Повторить вход' }}

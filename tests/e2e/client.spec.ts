@@ -58,11 +58,22 @@ test('Telegram opens a private order through ticket registration without restori
 })
 
 test('Telegram links an existing customer explicitly and resumes one add before subscribing', async ({ page }) => {
+  await checkoutWithMessenger(page, 'TELEGRAM')
+})
+
+test('MAX links an existing customer and keeps the order when the subscription fails', async ({ page }) => {
+  await checkoutWithMessenger(page, 'MAX')
+})
+
+async function checkoutWithMessenger(page: Page, provider: 'TELEGRAM' | 'MAX') {
   const backend = new FixtureBackend()
   await installBackend(page, backend)
-  await page.addInitScript(() => {
-    Object.assign(window, { Telegram: { WebApp: { initData: 'signed-launch', initDataUnsafe: { start_param: 'place_1' } } } })
-  })
+  const name = provider === 'MAX' ? 'MAX' : 'Telegram'
+  await page.addInitScript(provider => {
+    const WebApp = { initData: 'signed-launch', initDataUnsafe: { start_param: 'place_1' } }
+    Object.assign(window, provider === 'MAX' ? { WebApp } : { Telegram: { WebApp } })
+  }, provider)
+  let attempts = 0
   let links = 0
   let adds = 0
   let subscribed = false
@@ -78,38 +89,45 @@ test('Telegram links an existing customer explicitly and resumes one add before 
       links++
       return route.fulfill({ status: 204 })
     }
-    if (request.url().endsWith('/bot-channels')) return route.fulfill({ json: { channels: [{ provider: 'TELEGRAM', linked: true, enabled: true, can_notify: true }] } })
+    if (request.url().endsWith('/bot-channels')) return route.fulfill({ json: { channels: [{ provider, linked: true, enabled: true, can_notify: true }] } })
     if (request.url().endsWith('/subscription')) {
       if (request.method() === 'PUT') {
-        expect(request.postDataJSON()).toEqual({ enabled: true, provider: 'TELEGRAM' })
+        expect(request.postDataJSON()).toEqual({ enabled: true, provider })
+        attempts++
+        if (provider === 'MAX' && attempts === 1) return route.fulfill({ status: 503, json: { code: 'INTEGRATION_UNAVAILABLE' } })
         subscribed = true
       }
-      return route.fulfill({ json: { enabled: subscribed, provider: subscribed ? 'TELEGRAM' : null } })
+      return route.fulfill({ json: { enabled: subscribed, provider: subscribed ? provider : null } })
     }
     return route.fulfill({ status: 404 })
   })
-  await page.goto('/#tgWebAppData=example')
+  await page.goto(provider === 'MAX' ? '/#WebAppData=example' : '/#tgWebAppData=example')
   await page.locator('a[href^="/places/1/items/12"]').first().click()
   await page.getByLabel('Халапеньо').check()
   await page.getByRole('button', { name: /Добавить ·/ }).click()
   await page.getByRole('button', { name: 'Войти в аккаунт Шаурмы' }).click()
   await login(page)
-  await expect(page.getByText(/Привязать Telegram к аккаунту/)).toBeVisible()
+  await expect(page.getByText(`Привязать ${name} к аккаунту`, { exact: false })).toBeVisible()
   expect(links).toBe(0)
   await page.getByRole('button', { name: 'Подтвердить привязку' }).click()
   await page.getByRole('link', { name: 'Проверить заказ' }).click()
   expect(links).toBe(1)
   expect(adds).toBe(1)
-  await page.getByRole('button', { name: 'Telegram' }).click()
+  await page.getByRole('button', { name, exact: true }).click()
   const orderRequest = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/v1/orders'))
   await page.getByRole('button', { name: /Заказать ·/ }).click()
   const request = await orderRequest
   expect(request.headers()['idempotency-key']).toBeTruthy()
   expect(request.postDataJSON()).toEqual({})
   await expect(page).toHaveURL(/\/orders\/\d+$/)
+  if (provider === 'MAX') {
+    await expect(page.getByText(/Заказ оформлен. Уведомления не подключились/)).toBeVisible()
+    await page.getByRole('button', { name, exact: true }).click()
+  }
   await expect(page.getByRole('button', { name: 'Отключить' })).toBeVisible()
   expect(subscribed).toBe(true)
-})
+  expect(backend.state.orders[7]).toHaveLength(1)
+}
 
 test('MAX restores a committed registration after a lost response', async ({ page }) => {
   const backend = new FixtureBackend()
@@ -133,6 +151,129 @@ test('MAX restores a committed registration after a lost response', async ({ pag
   await page.getByRole('button', { name: 'Продолжить с MAX' }).click()
   await expect(page.getByRole('heading', { name: 'Заказ №105' })).toBeVisible()
 })
+
+test('MAX opens the bot and rechecks permission without replacing the current subscription', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = [{ ...completedOrder(105), status: 'COOKING', completed_at: null }]
+  await installBackend(page, backend)
+  const data = 'query_id=test&user=%7B%22id%22%3A42%7D&start_param=order_105&hash=a%2Bb'
+  await page.route('https://st.max.ru/js/max-web-app.js', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `window.WebApp = { initData: ${JSON.stringify(data)}, openMaxLink(url) { window.openedBot = url } }`,
+  }))
+  let ready = false
+  let selected = 'TELEGRAM'
+  let writes = 0
+  await page.route('**/integrations/v1/**', route => {
+    const req = route.request()
+    if (req.url().endsWith('/session')) {
+      expect(req.postDataJSON()).toEqual({ provider: 'MAX', init_data: data })
+      return route.fulfill({ json: { state: 'AUTHENTICATED', session: { access_token: tokenFor(backend.state.accounts[0]!), token_type: 'Bearer', expires_in: 900 } } })
+    }
+    if (req.url().endsWith('/bot-channels')) return route.fulfill({ json: { channels: [
+      { provider: 'MAX', enabled: true, linked: true, can_notify: ready },
+      { provider: 'TELEGRAM', enabled: true, linked: true, can_notify: true },
+    ] } })
+    if (req.url().endsWith('/orders/105/subscription')) {
+      if (req.method() === 'PUT') {
+        expect(req.postDataJSON()).toEqual({ enabled: true, provider: 'MAX' })
+        writes++
+        selected = 'MAX'
+      }
+      return route.fulfill({ json: { enabled: true, provider: selected } })
+    }
+    return route.fulfill({ status: 404 })
+  })
+  await page.goto('/#WebAppData=' + encodeURIComponent(data))
+  await expect(page).toHaveURL('/orders/105')
+  await page.getByRole('button', { name: 'MAX', exact: true }).click()
+  const chat = page.getByRole('link', { name: 'Открыть чат в MAX' })
+  await expect(chat).toHaveAttribute('href', 'https://max.ru/shawarma_test_bot')
+  await chat.click()
+  expect(await page.evaluate(() => Reflect.get(window, 'openedBot'))).toBe('https://max.ru/shawarma_test_bot')
+  ready = true
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByText(/Чат доступен/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Telegram/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(writes).toBe(0)
+  await page.getByRole('button', { name: 'MAX', exact: true }).click()
+  await expect(page.getByRole('button', { name: /MAX/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(writes).toBe(1)
+})
+
+test('MAX forwards raw WebAppData without Bridge and offers a fresh launch for an expired signature', async ({ page }) => {
+  const data = 'user=%7B%22first_name%22%3A%22A%2BB%22%7D&start_param=orders&hash=expired'
+  await page.route('https://st.max.ru/js/max-web-app.js', route => route.abort())
+  await page.route('**/integrations/v1/auth/miniapp/session', route => {
+    expect(route.request().postDataJSON()).toEqual({ provider: 'MAX', init_data: data })
+    return route.fulfill({ status: 401, json: { code: 'AUTHENTICATION_FAILED' } })
+  })
+  await page.goto('/#WebAppData=' + encodeURIComponent(data))
+  await expect(page.getByText(/Запуск устарел/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть чат в MAX' })).toHaveAttribute('href', 'https://max.ru/shawarma_test_bot')
+  expect(page.url()).not.toContain('WebAppData')
+})
+
+for (const origin of ['MAX', 'TELEGRAM'] as const) {
+  const target = origin === 'MAX' ? 'TELEGRAM' : 'MAX'
+  const name = target === 'MAX' ? 'MAX' : 'Telegram'
+  test(`${origin} pairs with ${target} only after both windows show the same code`, async ({ page, context }) => {
+    const backend = new FixtureBackend()
+    const other = await context.newPage()
+    const id = '49ecba99-004b-49ac-9ec7-bfca1f96dbbd'
+    const token = 'A'.repeat(43)
+    const link = `https://${target === 'MAX' ? 'max.ru' : 't.me'}/test_bot?startapp=link_${token}`
+    let claimed = false
+    let confirmed = false
+    for (const [tab, messenger] of [[page, origin], [other, target]] as const) {
+      await installBackend(tab, backend)
+      await tab.addInitScript(({ messenger, payload }) => {
+        const WebApp = { initData: 'signed-' + messenger, initDataUnsafe: { start_param: payload } }
+        Object.assign(window, messenger === 'MAX' ? { WebApp } : { Telegram: { WebApp } })
+      }, { messenger, payload: tab === page ? 'orders' : 'link_' + token })
+      await tab.route('**/integrations/v1/**', route => {
+        const req = route.request()
+        const url = req.url()
+        if (url.endsWith('/session')) {
+          if (tab === other && !confirmed) return route.fulfill({ json: { state: 'ACCOUNT_REQUIRED', miniapp_ticket: 'ticket', expires_in: 300 } })
+          return route.fulfill({ json: { state: 'AUTHENTICATED', session: { access_token: tokenFor(backend.state.accounts[0]!), token_type: 'Bearer', expires_in: 900 } } })
+        }
+        if (url.endsWith('/bot-channels')) return route.fulfill({ json: { channels: [{ provider: target, enabled: true, linked: confirmed, can_notify: false }] } })
+        if (url.endsWith('/pairings')) {
+          expect(req.postDataJSON()).toEqual({ provider: target })
+          return route.fulfill({ status: 201, json: { pairing_id: id, launch_url: link } })
+        }
+        if (url.endsWith('/pairings/claim')) {
+          expect(req.postDataJSON()).toEqual({ pairing_code: token, init_data: 'signed-' + target })
+          claimed = true
+          return route.fulfill({ json: { state: 'CLAIMED', comparison_code: '123456' } })
+        }
+        if (url.endsWith('/' + id)) return route.fulfill({ json: claimed ? { state: 'CLAIMED', comparison_code: '123456' } : { state: 'PENDING' } })
+        if (url.endsWith('/' + id + '/confirm')) {
+          expect(req.postDataJSON()).toEqual({ comparison_code: '123456' })
+          confirmed = true
+          return route.fulfill({ json: { state: 'CONFIRMED' } })
+        }
+        return route.fulfill({ status: 404 })
+      })
+    }
+    await page.goto('/')
+    await page.getByRole('link', { name: 'Подключить мессенджер' }).click()
+    await page.getByRole('button', { name: 'Создать ссылку для ' + name }).click()
+    await expect(page.getByRole('link', { name: 'Открыть ' + name })).toHaveAttribute('href', link)
+    await other.goto('/')
+    await other.getByRole('button', { name: 'Подключить ' + name }).click()
+    await expect(other.getByText('123456')).toBeVisible()
+    await expect(page.getByText('123456')).toBeVisible({ timeout: 10000 })
+    expect(confirmed).toBe(false)
+    await page.getByRole('button', { name: 'Коды совпадают, привязать' }).click()
+    await expect(page).toHaveURL('/orders')
+    await expect(page.getByRole('link', { name: 'Подключить мессенджер' })).toHaveCount(0)
+    await other.getByRole('button', { name: 'Я подтвердил код в другом окне' }).click()
+    await expect(other).toHaveURL('/orders')
+    expect(confirmed).toBe(true)
+  })
+}
 
 test('catalog loads published photos and preserves frames for missing place and dish photos', async ({ page }) => {
   const backend = new FixtureBackend()

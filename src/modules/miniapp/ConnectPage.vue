@@ -2,9 +2,10 @@
 import { onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { z } from 'zod'
-import { authorized, exchange, gateway, initData, listChannels, pairingCode } from './gateway'
-import { channelName, provider, type Provider } from './launch'
+import { authorized, clearPairingCode, exchange, gateway, GatewayError, initData, launchError, listChannels, pairingCode } from './gateway'
+import { channelName, openMessenger, provider, type Provider } from './launch'
 import { useSessionStore } from '../auth/session'
+import { queryClient } from '@/shared/api/cache'
 import { environment, readStorage, writeStorage } from '@/shared/lib/storage'
 
 const session = useSessionStore()
@@ -35,8 +36,18 @@ async function perform(action: () => Promise<void>) {
   busy.value = true
   message.value = ''
   try { await action() }
-  catch { message.value = 'Не удалось подтвердить привязку. Проверьте аккаунт и срок действия ссылки.' }
+  catch (error) {
+    message.value = error instanceof GatewayError && error.code === 'AUTHENTICATION_FAILED'
+      ? 'Ссылка или данные запуска устарели. Создайте новую ссылку в исходном окне.'
+      : 'Не удалось подтвердить привязку. Проверьте аккаунт и срок действия ссылки.'
+  }
   finally { busy.value = false }
+}
+
+async function connected() {
+  resetPairing()
+  await queryClient.invalidateQueries({ queryKey: ['private', owner?.userId, owner?.generation, 'bot-channels'] })
+  await router.replace('/orders')
 }
 
 async function check() {
@@ -50,9 +61,11 @@ async function check() {
     if (result.state === 'EXPIRED') {
       resetPairing()
       message.value = 'Срок ссылки истёк. Создайте новую.'
-    } else if (result.state === 'CONFIRMED') {
+    } else if (result.state === 'CONFLICT') {
       resetPairing()
-      await router.replace('/orders')
+      message.value = 'Этот профиль уже подключён к другому аккаунту.'
+    } else if (result.state === 'CONFIRMED') {
+      await connected()
     } else if (result.comparison_code) code.value = result.comparison_code
     else if (!closed) timer = setTimeout(check, 2500)
   } catch { if (id.value === current) message.value = 'Не удалось проверить заявку. Попробуйте ещё раз.' }
@@ -60,6 +73,8 @@ async function check() {
 
 async function create() {
   const result = await authorized(path, z.object({ pairing_id: z.uuid(), launch_url: z.url().startsWith('https://') }), { provider: target.value })
+  const host = target.value === 'MAX' ? 'max.ru' : 't.me'
+  if (new URL(result.launch_url).origin !== `https://${host}`) throw new Error('Неверная ссылка на бота')
   id.value = result.pairing_id
   writeStorage('session', storageKey, id.value)
   link.value = result.launch_url
@@ -73,13 +88,12 @@ async function claim() {
 
 async function confirm() {
   await authorized(`${path}/${id.value}/confirm`, z.object({ state: z.literal('CONFIRMED') }), { comparison_code: code.value })
-  resetPairing()
-  await router.replace('/orders')
+  await connected()
 }
 
 async function finish() {
   await exchange()
-  if (!session.isAuthenticated) message.value = 'Сначала подтвердите код в исходном окне.'
+  if (!session.isAuthenticated) message.value = launchError.value || 'Сначала подтвердите код в исходном окне.'
   else await router.replace('/orders')
 }
 
@@ -103,7 +117,11 @@ watch(() => session.generation, () => {
     void router.replace('/')
   }
 })
-onUnmounted(() => { closed = true; clearTimeout(timer) })
+onUnmounted(() => {
+  closed = true
+  clearTimeout(timer)
+  clearPairingCode()
+})
 </script>
 
 <template>
@@ -123,7 +141,8 @@ onUnmounted(() => { closed = true; clearTimeout(timer) })
         <button v-if="code" class="button button--primary" :disabled="busy" @click="perform(confirm)">Коды совпадают, привязать</button>
         <template v-else-if="id">
           <p>Откройте ссылку в другом мессенджере и вернитесь сюда, чтобы сверить код.</p>
-          <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer" class="button button--primary">Открыть {{ channelName[target] }}</a>
+          <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer" class="button button--primary"
+            @click="openMessenger($event, link)">Открыть {{ channelName[target] }}</a>
           <button type="button" class="text-link" :disabled="busy" @click="perform(check)">Проверить заявку</button>
           <button type="button" class="text-link" :disabled="busy" @click="resetPairing">Начать заново</button>
         </template>
