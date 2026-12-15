@@ -145,6 +145,7 @@ async function login(page: Page, username = 'manager') {
   await page.getByLabel('Логин', { exact: true }).fill(username)
   await page.getByLabel('Пароль', { exact: true }).fill('demo1234')
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^Кухня/ })).toBeVisible()
 }
 
 test('manager creates a new dish and adds addon and exclusion modifiers', async ({ page }) => {
@@ -209,5 +210,6 @@ test('cook cannot see menu navigation or open /menu', async ({ page }) => {
 
   await expect(page.getByRole('link', { name: 'Меню', exact: true })).toHaveCount(0)
   await page.goto('/menu/new')
-  await expect(page).toHaveURL(/\/kitchen/)
+  await expect(page).toHaveURL('/kitchen')
+  await expect(page.getByRole('heading', { name: /^Кухня/ })).toBeVisible()
 })
