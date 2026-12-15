@@ -48,6 +48,10 @@ export function setLaunch(data: string, payload: string) {
   pairingCode = /^link_[-\w]{43}$/.test(payload) ? payload.slice(5) : ''
 }
 
+export function clearPairingCode() {
+  pairingCode = ''
+}
+
 export async function exchange() {
   const session = useSessionStore()
   const generation = session.generation
@@ -63,6 +67,7 @@ export async function exchange() {
     if (result.state === 'AUTHENTICATED') session.login(result.session, false)
     else ticket.value = result.miniapp_ticket
   } catch (error) {
+    if (generation !== session.generation) return
     launchError.value = error instanceof GatewayError && error.code === 'AUTHENTICATION_FAILED'
       ? 'Запуск устарел. Откройте приложение заново из бота.'
       : 'Не удалось войти через мессенджер. Повторите попытку.'
