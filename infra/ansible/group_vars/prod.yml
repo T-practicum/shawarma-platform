@@ -23,15 +23,15 @@ media_s3_bucket: shawarma-photos
 media_s3_region: us-east-1
 
 # --- Gateway для Telegram и MAX ---
-integration_identity_issuer: ""
-bots_compose_profile: "bots"
-integration_gateway_upstream: "disabled"
-public_app_url: ""
-support_url: ""
-telegram_enabled: "true"
+integration_identity_issuer: "bots-gateway"
+bots_compose_profile: "server"
+integration_gateway_upstream: "bots-gateway:8080"
+public_app_url: "https://{{ lookup('env', 'TF_VAR_site_domain') | default(site_domain, true) }}"
+support_url: "{{ public_app_url }}"
+telegram_enabled: "false"
 telegram_bot_name: ""
-max_enabled: "false"
-max_bot_name: ""
+max_enabled: "true"
+max_bot_name: "id0245968991_2_bot"
 
 # --- Домены и Grafana ---
 site_domain: "shawarma.mooo.com"
