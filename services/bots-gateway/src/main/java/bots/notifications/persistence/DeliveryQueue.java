@@ -142,6 +142,14 @@ public class DeliveryQueue {
                 .single();
     }
 
+    public double queueAge(Channel.Provider provider) {
+        return db.sql("""
+                SELECT coalesce(extract(epoch from now()-min(d.created_at)),0)
+                FROM deliveries d LEFT JOIN subscriptions s ON s.order_id=d.order_id
+                WHERE d.state='PENDING' AND starts_with(coalesce(d.welcome_subject,s.subject),?)
+                """).param(provider.prefix()).query(Double.class).single();
+    }
+
     public long pending() {
         return db.sql("SELECT count(*) FROM deliveries WHERE state='PENDING'")
                 .query(Long.class)

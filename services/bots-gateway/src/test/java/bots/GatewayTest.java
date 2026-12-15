@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import bots.channels.Channel;
+import bots.channels.ChannelRegistry;
+import bots.channels.ChannelRouteService;
 import bots.channels.telegram.TelegramChannel;
 import bots.channels.telegram.TelegramPolling;
 import bots.identity.OneTimeCodes;
@@ -18,6 +20,7 @@ import bots.notifications.OrderFeedWorker;
 import bots.notifications.persistence.DeliveryQueue;
 import bots.web.Failure;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLEncoder;
@@ -645,6 +648,45 @@ class GatewayTest {
                         .contentType("application/json")
                         .content("{\"miniapp_ticket\":\"" + ticket + "\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void disablingMaxLeavesPendingJobsUntouchedWhileTelegramDelivers(
+            @Autowired ChannelRouteService routes, @Autowired TelegramChannel telegram) throws Exception {
+        maxWebhook("bot_started", 1000);
+        updates.receive(new Channel.Update("telegram:1", "telegram:42", "42", 123, true, Channel.Reply.START));
+        db.sql("UPDATE deliveries SET created_at=now()-interval '3 minutes' WHERE welcome_subject='max:42'")
+                .update();
+        var metrics = new SimpleMeterRegistry();
+        try {
+            var onlyTelegram =
+                    new DeliveryWorker(queue, routes, new ChannelRegistry(java.util.List.of(telegram)), metrics, false);
+            onlyTelegram.deliverMax();
+            onlyTelegram.deliverTelegram();
+            assertThat(messages).hasSize(1);
+            assertThat(queue.pending()).isOne();
+            assertThat(queue.queueAge(Channel.Provider.MAX)).isGreaterThanOrEqualTo(180);
+            assertThat(queue.queueAge(Channel.Provider.TELEGRAM)).isZero();
+            assertThat(db.sql("SELECT attempts FROM deliveries WHERE state='PENDING'")
+                            .query(Integer.class)
+                            .single())
+                    .isZero();
+            assertThat(metrics.get("bots.delivery")
+                            .tags("provider", "TELEGRAM", "result", "SENT")
+                            .counter()
+                            .count())
+                    .isOne();
+            assertThat(metrics.find("bots.provider.queue.age.seconds")
+                            .tag("provider", "MAX")
+                            .gauge())
+                    .isNull();
+        } finally {
+            metrics.close();
+        }
+        worker.deliverMax();
+        assertThat(messages).hasSize(2);
+        assertThat(messages.getLast()).contains("open_app");
+        assertThat(queue.pending()).isZero();
     }
 
     @Test

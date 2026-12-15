@@ -109,6 +109,8 @@ services:
     build:
       context: .
       dockerfile: services/bots-gateway/Dockerfile
+      args:
+        MAX_ENABLED: ${MAX_ENABLED:-false}
     restart: unless-stopped
     depends_on:
       bots-db-init:
@@ -141,7 +143,10 @@ services:
     restart: unless-stopped
 
   client:
-    build: ./frontend/client
+    build:
+      context: ./frontend/client
+      args:
+        VITE_MAX_BOT_NAME: ${MAX_BOT_NAME:-}
     restart: unless-stopped
     environment:
       API_UPSTREAM: app:8080
@@ -226,7 +231,10 @@ services:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
 
   prometheus:
-    build: ./infra/prometheus
+    build:
+      context: ./infra/prometheus
+      args:
+        BOTS_COMPOSE_PROFILE: ${BOTS_COMPOSE_PROFILE:-bots}
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml

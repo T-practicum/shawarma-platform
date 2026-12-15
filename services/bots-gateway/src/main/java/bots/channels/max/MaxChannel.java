@@ -5,7 +5,9 @@ import bots.channels.LaunchData;
 import bots.web.Failure;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Instant;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -23,6 +25,7 @@ class MaxChannel implements Channel {
     private final String name;
     private final MaxMessages messages;
     private final Counter authErrors;
+    private final AtomicLong lastAuthError;
     private final ObjectMapper json;
     private final RestClient http;
 
@@ -45,6 +48,7 @@ class MaxChannel implements Channel {
         this.name = name;
         this.messages = new MaxMessages(name, support);
         this.authErrors = metrics.counter("bots.max.auth.errors");
+        this.lastAuthError = metrics.gauge("bots.max.last.auth.error.timestamp.seconds", new AtomicLong());
         this.json = json;
         http = builder.clone()
                 .baseUrl(url)
@@ -118,7 +122,10 @@ class MaxChannel implements Channel {
         } catch (RestClientResponseException exception) {
             int status = exception.getStatusCode().value();
             if (status == 429) return Result.rateLimited(exception, 0);
-            if (status == 401) authErrors.increment();
+            if (status == 401) {
+                lastAuthError.set(Instant.now().getEpochSecond());
+                authErrors.increment();
+            }
             if (status == 403 && chatDenied(exception)) return new Result(DeliveryState.BLOCKED, 0);
             return status >= 500 ? Result.retry(0) : new Result(DeliveryState.FAILED, 0);
         }

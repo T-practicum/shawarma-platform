@@ -37,6 +37,8 @@ jobs:
         run: |
           docker compose -f compose.server.yaml --profile server config --quiet
           docker compose -f compose.server.yaml --profile local config --quiet
+          docker compose -f compose.server.yaml --profile '*' config --format json | python3 infra/ci/check_gateway.py
+          python3 -m unittest discover -s infra/local -p test_bots.py
 
       # --- Прокси (Caddy) -----------------------------------------------------
       - name: Build Caddy image
@@ -44,6 +46,9 @@ jobs:
 
       - name: Validate Caddyfile (prod & local)
         run: |
+          docker run --rm --network none \
+            -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN -e INTEGRATION_GATEWAY_UPSTREAM=bots-gateway:8080 \
+            shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           docker run --rm --network none \
             -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN \
             shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -55,7 +60,11 @@ jobs:
 
       # --- Мониторинг (Prometheus, Alertmanager, Grafana) ---------------------
       - name: Build and validate Prometheus config & alert rules
-        run: docker build -t shawarma-prometheus:ci infra/prometheus
+        run: |
+          docker build -t shawarma-prometheus:ci infra/prometheus
+          docker build --build-arg BOTS_COMPOSE_PROFILE=server -t shawarma-prometheus:bots infra/prometheus
+          docker run --rm --network none --entrypoint /bin/promtool \
+            -v "$PWD/infra/prometheus/tests:/tests:ro" shawarma-prometheus:bots test rules /tests/bots.yml
 
       - name: Build and validate Alertmanager config generation
         run: |
@@ -101,6 +110,12 @@ jobs:
       - name: Run Java tests, Liquibase migrations and static analysis
         run: ./gradlew --no-daemon --continue check
 
+      - name: Build gateway with MAX trust and verify its runtime image
+        run: |
+          docker build --build-arg MAX_ENABLED=true -t shawarma-gateway:ci -f services/bots-gateway/Dockerfile .
+          docker run --rm --network none --entrypoint keytool shawarma-gateway:ci \
+            -list -cacerts -storepass changeit -alias max-russian-trusted-root
+
       # =========== Этап 2: runtime-образ и отказоустойчивость ===========
       # Проверяем собранный Docker-образ приложения, схему БД, health и восстановление после сбоя БД.
       - name: Verify runtime image, schema & DB recovery
@@ -117,6 +132,7 @@ jobs:
             build/reports/tests/test/
             build/reports/pmd/
             build/reports/spotbugs/
+            services/bots-gateway/build/test-results/test/
             build/ci/
           if-no-files-found: warn
           retention-days: 7

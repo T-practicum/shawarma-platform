@@ -1,0 +1,45 @@
+groups:
+  - name: bots
+    rules:
+      - alert: BotsGatewayDown
+        expr: up{job="bots-gateway"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Bots Gateway недоступен для Prometheus более двух минут"
+      - alert: MaxBotUnauthorized
+        # Первый HTTP 401 мог произойти до первого опроса счётчика.
+        expr: bots_max_last_auth_error_timestamp_seconds > 0 and (time() - bots_max_last_auth_error_timestamp_seconds < 300)
+        labels:
+          severity: critical
+        annotations:
+          summary: "MAX вернул HTTP 401 при отправке. Проверьте токен бота"
+      - alert: BotsFeedStale
+        expr: bots_feed_age_seconds > 60 or bots_feed_ready == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gateway не успевает обработать ленту заказов. Проверьте платформу и доступ к ней"
+      - alert: BotsQueueStalled
+        expr: bots_provider_queue_age_seconds > 120 and on (job, instance) bots_delivery_paused == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Задержка доставки {{ $labels.provider }} превышает две минуты"
+      - alert: BotsDeliveryFailures
+        expr: |
+          (
+            sum by (job, instance, provider) (increase(bots_delivery_total{result="FAILED"}[10m]))
+            / sum by (job, instance, provider) (increase(bots_delivery_total{result=~"SENT|FAILED"}[10m]))
+          ) > 0.1
+          and sum by (job, instance, provider) (increase(bots_delivery_total{result=~"SENT|FAILED"}[10m])) >= 20
+          and on (job, instance) bots_delivery_paused == 0
+          and on (job, instance, provider) bots_provider_queue_age_seconds >= 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Более 10% отправок {{ $labels.provider }} завершаются ошибкой"

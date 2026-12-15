@@ -11,7 +11,7 @@ public record ChannelRegistry(List<Channel> enabled) {
         enabled = List.copyOf(enabled);
     }
 
-    boolean isEnabled(Channel.Provider provider) {
+    public boolean isEnabled(Channel.Provider provider) {
         return enabled.stream().anyMatch(channel -> channel.provider() == provider);
     }
 

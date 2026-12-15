@@ -160,6 +160,41 @@ class MaxPollingTest(unittest.TestCase):
 
 
 class LocalProxyTest(unittest.TestCase):
+    def test_server_proxy_exposes_only_enabled_webhook_and_keeps_metrics_private(self):
+        config = (bots.ROOT / "infra/proxy/Caddyfile").read_text(encoding="utf-8") + """
+:18081 {
+    respond "handled-{header.X-Max-Bot-Api-Secret}"
+}
+"""
+        probe = """
+cat > /tmp/Caddyfile
+caddy start --config /tmp/Caddyfile >&2
+base=http://127.0.0.1:8088
+reject() {
+    result=$(wget -SO /dev/null "$@" 2>&1 || true)
+    echo "$result" | grep -F 'HTTP/1.1 404'
+}
+reject "$base/actuator/prometheus"
+reject "$base/internal/v1/order-events"
+if [ "$INTEGRATION_GATEWAY_UPSTREAM" = disabled ]; then
+    reject --post-data='{}' "$base/integrations/v1/webhooks/max"
+else
+    test "$(wget -qO- --post-data='{}' --header 'X-Max-Bot-Api-Secret: mock' \
+      "$base/integrations/v1/webhooks/max")" = handled-mock
+fi
+"""
+        for upstream in ("disabled", "127.0.0.1:18081"):
+            with self.subTest(upstream=upstream):
+                result = subprocess.run(
+                    ["docker", "run", "--rm", "-i", "--network", "none",
+                     "-e", "SITE_DOMAIN=127.0.0.1", "-e", "ACME_EMAIL=ci@example.org",
+                     "-e", "SITE_SCHEME=http", "-e", "SITE_PORT=8088", "-e", "GRAFANA_SCHEME=http",
+                     "-e", "GRAFANA_DOMAIN=127.0.0.1", "-e", "GRAFANA_PORT=8089",
+                     "-e", f"INTEGRATION_GATEWAY_UPSTREAM={upstream}", "caddy:2-alpine", "sh", "-ec", probe],
+                    input=config, text=True, encoding="utf-8", capture_output=True, timeout=90,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_public_tunnel_only_allows_selected_routes(self):
         config = (bots.ROOT / "infra/local/Telegram.Caddyfile").read_text(encoding="utf-8")
         config = config.replace("host.docker.internal", "127.0.0.1") + """

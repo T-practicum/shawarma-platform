@@ -12,6 +12,7 @@ import bots.channels.Channel.Reply;
 import bots.channels.Channel.Result;
 import bots.web.Failure;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -129,9 +130,16 @@ class MaxChannelTest {
         server.expect(requestTo(ENDPOINT)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
         assertThat(channel.send("42", START).state()).isEqualTo(DeliveryState.BLOCKED);
         assertThat(channel.send("42", START).state()).isEqualTo(DeliveryState.FAILED);
+        var timestamp =
+                metrics.get("bots.max.last.auth.error.timestamp.seconds").gauge();
+        assertThat(timestamp.value()).isZero();
+        long before = Instant.now().getEpochSecond();
         assertThat(channel.send("42", START).state()).isEqualTo(DeliveryState.FAILED);
+        double lastError = timestamp.value();
+        assertThat(lastError).isBetween((double) before, (double) Instant.now().getEpochSecond());
         assertThat(channel.send("42", START)).isEqualTo(Result.retry(45));
         assertThat(channel.send("42", START)).isEqualTo(Result.retry(0));
+        assertThat(timestamp.value()).isEqualTo(lastError);
         assertThat(metrics.get("bots.max.auth.errors").counter().count()).isEqualTo(1);
         server.verify();
     }
