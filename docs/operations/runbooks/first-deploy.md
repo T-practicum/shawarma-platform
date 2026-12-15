@@ -185,9 +185,13 @@ curl --fail --show-error --max-time 10 https://shawarma.liexer.tech/actuator/hea
 
 ## Подключение gateway для Telegram и MAX
 
-По умолчанию gateway выключен, запросы на `/integrations/v1` возвращают 404.
-Пароли, токены и секреты вебхуков добавьте в Infisical (`/app`). Остальные параметры задайте
-в [group_vars/prod.yml](../../../infra/ansible/group_vars/prod.yml) в нижнем регистре.
+Серверный профиль в [group_vars/prod.yml](../../../infra/ansible/group_vars/prod.yml) включает
+только MAX (`id0245968991_2_bot`). В обычном Compose без настроек Ansible шлюз выключен.
+До мерджа в `main` проверьте в Infisical (`prod`, `/app`) наличие `GATEWAY_DB_PASSWORD`,
+`INTEGRATION_IDENTITY_TOKEN`, `INTEGRATION_ORDER_EVENTS_TOKEN`, `MAX_BOT_TOKEN` и `MAX_WEBHOOK_SECRET`.
+Если хотя бы одно значение пустое, Ansible остановится до изменения сервера.
+Для технических токенов, пароля и секрета вебхука используйте отдельные случайные значения.
+Остановите локальный polling этого бота. Все пользователи бота получат доступ к боевому сайту.
 
 Укажите `BOTS_COMPOSE_PROFILE=server`, `INTEGRATION_GATEWAY_UPSTREAM=bots-gateway:8080`,
 `GATEWAY_DB_PASSWORD`, HTTPS-адреса `PUBLIC_APP_URL` и `SUPPORT_URL`. Сервис `bots-db-init`
@@ -213,7 +217,7 @@ Gateway обращается к служебным ручкам по `http://app
    смену статуса на кухне и переход в карточку по кнопке. Повторите с отказом от уведомлений.
 4. Для MAX укажите `MAX_ENABLED=true`, `MAX_BOT_NAME` без `@`, `MAX_BOT_TOKEN`, `MAX_WEBHOOK_SECRET`.
    Для MAX без Telegram задайте `TELEGRAM_ENABLED=false`. В этом случае шаги подключения Telegram пропустите.
-   Остановите локальный polling. Для продакшена используйте отдельного бота.
+   На время тестирования на сервере оставьте этого бота только за сервером.
    Проверьте его имя через `GET /me` и текущие URL через `GET /subscriptions`. Не удаляйте чужие подписки.
    Примените Ansible и CD. При изменении флагов и имени нужна пересборка образов.
    Проверьте, что клиент после штатного импорта поддерживает аргумент сборки `VITE_MAX_BOT_NAME`.
