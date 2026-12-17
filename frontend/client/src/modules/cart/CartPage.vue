@@ -91,7 +91,11 @@ watch(() => [session.user?.user_id, cart.data.value?.cart_id] as const, ([userId
   const saved = readPromoDraft(userId, cartId)
   if (saved) promoCode.value = saved
 }, { immediate: true })
-watch(() => cart.data.value && cartFingerprint(cart.data.value), () => {
+const fingerprint = computed(() => cart.data.value && cartFingerprint(cart.data.value))
+watch([fingerprint, () => checkout.state], ([current]) => {
+  if (current) checkout.clearStaleCartLimit(current)
+}, { immediate: true })
+watch(fingerprint, () => {
   const needsPreview = appliedPromo.value || promoPending.value
   resetPromoPreview()
   if (needsPreview && cart.data.value?.items.length) promoStatus.value = 'Корзина обновилась. Примените промокод ещё раз'
@@ -261,7 +265,8 @@ async function recover() {
               <Info :size="20" aria-hidden="true" />
             </button>
             <p v-show="limitsHint" id="cart-limits" role="tooltip" class="cart-limits__hint small">
-              В активных заказах за 24&nbsp;часа — до 30&nbsp;товаров. Лимит до скидок — 4&nbsp;000&nbsp;₽, после первой выдачи — 35&nbsp;000&nbsp;₽.
+              В активных заказах за последние 24&nbsp;часа — до 30&nbsp;товаров. Суммы считаем до скидок.
+              До первой выдачи доступен 1&nbsp;заказ до 4&nbsp;000&nbsp;₽, затем — до 2&nbsp;заказов на общую сумму до 35&nbsp;000&nbsp;₽.
             </p>
           </div>
         </div>
