@@ -492,6 +492,70 @@ test('menu shows an add refusal beside the dish and keeps keyboard focus', async
   expect(backend.state.carts[7]).toBeUndefined()
 })
 
+test('only a missed pickup explains the no-show restriction', async ({ page }) => {
+  const backend = new FixtureBackend()
+  backend.state.orders[7] = [
+    { ...completedOrder(105), status: 'CANCELLED', completed_at: null, ready_at: '2026-11-18T12:10:00Z', cancelled_at: '2026-11-18T12:45:00Z', cancellation_reason: 'CLIENT_NO_SHOW' },
+    { ...completedOrder(106), status: 'CANCELLED', completed_at: null, cancelled_at: '2026-11-18T12:05:00Z', cancellation_reason: 'OUT_OF_STOCK' },
+  ]
+  await installBackend(page, backend)
+  await page.goto('/orders/105')
+  await login(page)
+  const hint = page.getByText(/После двух неявок за 30 дней.*72 часа/)
+  await expect(hint).toBeVisible()
+  await page.goto('/orders/106')
+  await expect(page.getByText('Нужные ингредиенты закончились')).toBeVisible()
+  await expect(hint).toHaveCount(0)
+})
+
+test('cart limits are available on hover and keyboard focus without moving checkout', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await addClassic(page)
+  const info = page.getByRole('button', { name: 'Лимиты заказа' })
+  const hint = page.getByRole('tooltip')
+  const promo = page.getByLabel('Промокод', { exact: true })
+  const promoPosition = () => promo.evaluate(input => input.getBoundingClientRect().top + window.scrollY)
+  const initialPosition = await promoPosition()
+  await expect(hint).toBeHidden()
+  await info.hover()
+  await expect(hint).toBeVisible()
+  await expect(hint).toHaveText(/30\s+товаров.*до скидок.*4\s+000\s+₽.*35\s+000\s+₽/)
+  expect(await promoPosition()).toBe(initialPosition)
+  await hint.hover()
+  await expect(hint).toBeVisible()
+  await page.getByRole('heading', { name: 'Итог заказа' }).hover()
+  await expect(hint).toBeHidden()
+  await promo.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(info).toBeFocused()
+  await expect(hint).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(hint).toBeHidden()
+  await expect(info).toBeFocused()
+})
+
+test.describe('touch cart limits', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 760 } })
+  test('tap toggles the hint and tapping elsewhere closes it', async ({ page }) => {
+    const backend = new FixtureBackend()
+    await installBackend(page, backend)
+    await addClassic(page)
+    const info = page.getByRole('button', { name: 'Лимиты заказа' })
+    const hint = page.getByRole('tooltip')
+    await info.tap()
+    await expect(hint).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await info.tap()
+    await expect(hint).toBeHidden()
+    await info.tap()
+    await expect(hint).toBeVisible()
+    await page.getByRole('heading', { name: 'Итог заказа' }).tap()
+    await expect(hint).toBeHidden()
+    await expect(page.getByRole('button', { name: /Заказать ·/ })).toBeEnabled()
+  })
+})
+
 test('promo validation leaves the cart intact and a full discount reaches checkout', async ({ page }) => {
   const backend = new FixtureBackend()
   backend.promoDiscounts.set('FREE100', 100)
@@ -530,6 +594,51 @@ test('promo validation leaves the cart intact and a full discount reaches checko
   await page.reload()
   await expect(page.getByText('Самовывоз. Без оплаты.')).toBeVisible()
   expect(backend.state.orders[7]?.[0]).toMatchObject({ subtotal_amount: 540, discount_amount: 540, total_amount: 0 })
+  expect(backend.createCount).toBe(1)
+})
+
+test('order limit keeps cart editable and allows a new attempt', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await addClassic(page)
+  const orderButton = page.getByRole('button', { name: /Заказать ·/ })
+  const message = 'Следующий заказ можно оформить через 1 сек.'
+  await page.route('**/api/v1/orders', route => route.fulfill({
+    status: 409, json: { status: 409, code: 'ORDER_COOLDOWN_ACTIVE', message },
+  }), { times: 1 })
+  await orderButton.click()
+  await expect(page.getByText(message, { exact: true })).toBeVisible()
+  await expect(page.getByText('Проверяем, оформился ли заказ')).toHaveCount(0)
+  await expect(orderButton).toBeEnabled()
+  expect(backend.state.carts[7]?.items).toHaveLength(1)
+  await orderButton.click()
+  await expect(page).toHaveURL('/orders/105')
+  expect(backend.createCount).toBe(1)
+})
+
+test('order limit allows reducing a 4320 ₽ cart after a refusal and reload', async ({ page }) => {
+  const backend = new FixtureBackend()
+  await installBackend(page, backend)
+  await addClassic(page)
+  backend.state.carts[7]!.items[0]!.quantity = 16
+  await page.reload()
+  const orderButton = page.getByRole('button', { name: /Заказать ·/ })
+  await expect(orderButton).toHaveText(/4\s*320\s*₽/)
+  const message = 'Лимит на все активные заказы до скидок — 4000.00 ₽. В этом заказе доступно 4000.00 ₽.'
+  await page.route('**/api/v1/orders', route => route.fulfill({
+    status: 409, json: { status: 409, code: 'ORDER_VALUE_LIMIT_EXCEEDED', message },
+  }), { times: 1 })
+  await orderButton.click()
+  await expect(page.getByText(message, { exact: true })).toBeVisible()
+  const decrease = page.getByRole('button', { name: /Уменьшить количество/ })
+  await decrease.click()
+  await expect(orderButton).toHaveText(/4\s*050\s*₽/)
+  await page.reload()
+  await decrease.click()
+  await expect(orderButton).toHaveText(/3\s*780\s*₽/)
+  await orderButton.click()
+  await expect(page).toHaveURL('/orders/105')
+  expect(backend.state.orders[7]?.[0]?.subtotal_amount).toBe(3780)
   expect(backend.createCount).toBe(1)
 })
 

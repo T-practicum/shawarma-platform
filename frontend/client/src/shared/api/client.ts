@@ -2,7 +2,7 @@ import createClient from 'openapi-fetch'
 import { z } from 'zod'
 import type { paths } from './generated/client'
 import { useSessionStore, type SessionContext } from '../../modules/auth/session'
-import { ApiError, documentedRefusal } from './errors'
+import { ApiError, documentedRefusal, orderLimitMessage } from './errors'
 import { recordDiagnostic } from './diagnostics'
 import { cartSchema, completedOrdersSchema, errorResponseSchema, menuItemSchema, orderReviewSchema, orderSchema, placeReviewsSchema, placeSchema, promoPreviewResponseSchema, registerResponseSchema, tokenResponseSchema, type AddCartItemRequest, type CreateOrderRequest, type LoginRequest, type OrderReviewRequest, type PromoPreviewRequest, type RegisterRequest } from './schemas'
 export { ApiError, errorMessage } from './errors'
@@ -106,7 +106,8 @@ async function request<T>(execute: (context: Context) => Promise<Result>, schema
       }
 
       if (response.status === 401 && captured && session.matches(captured)) session.logout('unauthorized')
-      throw new ApiError('Сервер отклонил запрос', { status: response.status, code, kind: parsed.success ? 'http' : 'invalid-response', dispatched, outcomeUnknown: options.mutation === true && !refused, operation: options.operation })
+      const limitMessage = refused ? orderLimitMessage(options.operation, response.status, code, parsed.data.message) : undefined
+      throw new ApiError(limitMessage ?? 'Сервер отклонил запрос', { status: response.status, code, kind: parsed.success ? 'http' : 'invalid-response', dispatched, outcomeUnknown: options.mutation === true && !refused, operation: options.operation })
     }
     if (!options.expected.includes(response.status)) throw new ApiError('Неожиданный статус ответа', { status: response.status, kind: 'invalid-response', dispatched, outcomeUnknown: options.mutation === true })
     if (!schema) throw new ApiError('Ожидался ответ без тела', { status: response.status, kind: 'invalid-response', dispatched, outcomeUnknown: options.mutation === true })
