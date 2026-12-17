@@ -13,8 +13,8 @@ export class ApiError extends Error {
   }
 }
 const limitMessages = new Map([
-  ['ORDER_TEMPORARILY_RESTRICTED', 'Оформление временно ограничено из-за неполученных заказов'],
-  ['ACTIVE_ORDER_LIMIT_EXCEEDED', 'Достигнут лимит активных заказов. Проверьте раздел «Ваши заказы»'],
+  ['ORDER_TEMPORARILY_RESTRICTED', 'Оформление временно ограничено из-за двух неявок'],
+  ['ACTIVE_ORDER_LIMIT_EXCEEDED', 'Достигнут лимит активных заказов за последние 24 часа. Проверьте раздел «Ваши заказы»'],
   ['ORDER_COOLDOWN_ACTIVE', 'Между заказами должна пройти минута'],
   ['ORDER_QUANTITY_LIMIT_EXCEEDED', 'Уменьшите количество товаров в корзине'],
   ['ORDER_VALUE_LIMIT_EXCEEDED', 'Уменьшите сумму корзины до скидок'],

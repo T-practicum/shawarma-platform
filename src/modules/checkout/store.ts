@@ -17,6 +17,7 @@ export const useCheckoutStore = defineStore('checkout', () => {
   const session = useSessionStore()
   const state = ref<CheckoutState>('idle'), error = ref<string | null>(null), latestCart = ref<Cart | null>(null), checkingOrders = ref(false)
   const promoNeedsReview = ref(false)
+  let cartLimitFingerprint: string | null = null
   const markerTick = ref(0)
   const marker = computed(() => {
     void markerTick.value
@@ -27,7 +28,14 @@ export const useCheckoutStore = defineStore('checkout', () => {
     void markerTick.value
     return session.user ? inspectPendingAttempt(session.user.user_id).pending : false
   })
+  function clearStaleCartLimit(fingerprint: string) {
+    if (state.value !== 'refused' || cartLimitFingerprint === null || cartLimitFingerprint === fingerprint) return
+    cartLimitFingerprint = null
+    error.value = null
+    state.value = 'idle'
+  }
   function restoreMarker() {
+    cartLimitFingerprint = null
     markerTick.value += 1; latestCart.value = null; error.value = null
     promoNeedsReview.value = false
     const inspected = session.user ? inspectPendingAttempt(session.user.user_id) : { pending: false, error: null }
@@ -73,6 +81,8 @@ export const useCheckoutStore = defineStore('checkout', () => {
       else { try { updateMarker({ ...attempt, state: 'unknown' }) } catch { restoreMarker() } }
       markerTick.value += 1
       if (session.matches(context)) {
+        cartLimitFingerprint = refused && (cause.code === 'ORDER_VALUE_LIMIT_EXCEEDED' || cause.code === 'ORDER_QUANTITY_LIMIT_EXCEEDED')
+          ? attempt.fingerprint : null
         promoNeedsReview.value = refused && cause.code === 'PROMO_CODE_NOT_APPLICABLE'
         state.value = refused ? 'refused' : 'unknown'
         error.value = errorMessage(cause)
@@ -95,6 +105,7 @@ export const useCheckoutStore = defineStore('checkout', () => {
     const context = session.capture()
     if (!context) { error.value = 'Войдите, чтобы оформить заказ'; return null }
     if (state.value === 'checking' || state.value === 'submitting' || hasPendingAttempt(context.userId)) { state.value = hasPendingAttempt(context.userId) ? 'unknown' : state.value; error.value = 'Проверяем результат предыдущего оформления'; return null }
+    cartLimitFingerprint = null
     error.value = null; promoNeedsReview.value = false; state.value = 'checking'
     let attempt: CheckoutMarker | null = null
     let postStarted = false
@@ -144,6 +155,7 @@ export const useCheckoutStore = defineStore('checkout', () => {
   async function recover(): Promise<Order[]> {
     const context = session.capture()
     if (!context || checkingOrders.value) return []
+    cartLimitFingerprint = null
     checkingOrders.value = true; error.value = null
     try {
       const [active, latest] = await Promise.all([api.getActiveOrders(), api.getLatestOrder()])
@@ -166,5 +178,5 @@ export const useCheckoutStore = defineStore('checkout', () => {
     } catch (cause) { if (session.matches(context)) error.value = errorMessage(cause); return [] }
     finally { checkingOrders.value = false }
   }
-  return { state, error, marker, pendingAttempt, latestCart, checkingOrders, promoNeedsReview, notificationFailed, waitForSubscription, submit, retry, recover, restoreMarker }
+  return { state, error, marker, pendingAttempt, latestCart, checkingOrders, promoNeedsReview, notificationFailed, waitForSubscription, submit, retry, recover, restoreMarker, clearStaleCartLimit }
 })

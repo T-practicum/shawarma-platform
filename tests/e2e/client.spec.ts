@@ -503,6 +503,7 @@ test('only a missed pickup explains the no-show restriction', async ({ page }) =
   await login(page)
   const hint = page.getByText(/После двух неявок за 30 дней.*72 часа/)
   await expect(hint).toBeVisible()
+  await expect(hint).toContainText('в одной точке были готовы в один день по времени Уфы')
   await page.goto('/orders/106')
   await expect(page.getByText('Нужные ингредиенты закончились')).toBeVisible()
   await expect(hint).toHaveCount(0)
@@ -520,7 +521,7 @@ test('cart limits are available on hover and keyboard focus without moving check
   await expect(hint).toBeHidden()
   await info.hover()
   await expect(hint).toBeVisible()
-  await expect(hint).toHaveText(/30\s+товаров.*до скидок.*4\s+000\s+₽.*35\s+000\s+₽/)
+  await expect(hint).toHaveText(/24\s+часа.*30\s+товаров.*до скидок.*1\s+заказ до 4\s+000\s+₽.*до 2\s+заказов.*35\s+000\s+₽/)
   expect(await promoPosition()).toBe(initialPosition)
   await hint.hover()
   await expect(hint).toBeVisible()
@@ -616,6 +617,40 @@ test('order limit keeps cart editable and allows a new attempt', async ({ page }
   expect(backend.createCount).toBe(1)
 })
 
+for (const scenario of [
+  {
+    code: 'ORDER_VALUE_LIMIT_EXCEEDED', quantity: 16, reductions: 2, correctedTotal: /3\s*780\s*₽/,
+    message: 'Лимит на активные заказы за последние 24 часа до скидок — 4000.00 ₽. В этом заказе доступно 4000.00 ₽.',
+  },
+  {
+    code: 'ORDER_QUANTITY_LIMIT_EXCEEDED', quantity: 31, reductions: 1, correctedTotal: /8\s*100\s*₽/,
+    message: 'Лимит на активные заказы за последние 24 часа — 30 шт. В этом заказе доступно 30 шт.',
+  },
+]) {
+  test('order limit clears after editing the cart without reload for ' + scenario.code, async ({ page }) => {
+    const backend = new FixtureBackend()
+    if (scenario.quantity > 30) backend.state.orders[7] = [completedOrder(104)]
+    await installBackend(page, backend)
+    await addClassic(page)
+    backend.state.carts[7]!.items[0]!.quantity = scenario.quantity
+    await page.reload()
+    const orderButton = page.getByRole('button', { name: /Заказать ·/ })
+    await page.route('**/api/v1/orders', route => route.fulfill({
+      status: 409, json: { status: 409, code: scenario.code, message: scenario.message },
+    }), { times: 1 })
+    await orderButton.click()
+    const warning = page.getByText(scenario.message, { exact: true })
+    await expect(warning).toBeVisible()
+    const decrease = page.getByRole('button', { name: /Уменьшить количество/ })
+    for (let i = 0; i < scenario.reductions; i++) await decrease.click()
+    await expect(orderButton).toHaveText(scenario.correctedTotal)
+    await expect(warning).toHaveCount(0)
+    await orderButton.click()
+    await expect(page).toHaveURL('/orders/105')
+    expect(backend.createCount).toBe(1)
+  })
+}
+
 test('order limit allows reducing a 4320 ₽ cart after a refusal and reload', async ({ page }) => {
   const backend = new FixtureBackend()
   await installBackend(page, backend)
@@ -624,7 +659,7 @@ test('order limit allows reducing a 4320 ₽ cart after a refusal and reload', a
   await page.reload()
   const orderButton = page.getByRole('button', { name: /Заказать ·/ })
   await expect(orderButton).toHaveText(/4\s*320\s*₽/)
-  const message = 'Лимит на все активные заказы до скидок — 4000.00 ₽. В этом заказе доступно 4000.00 ₽.'
+  const message = 'Лимит на активные заказы за последние 24 часа до скидок — 4000.00 ₽. В этом заказе доступно 4000.00 ₽.'
   await page.route('**/api/v1/orders', route => route.fulfill({
     status: 409, json: { status: 409, code: 'ORDER_VALUE_LIMIT_EXCEEDED', message },
   }), { times: 1 })

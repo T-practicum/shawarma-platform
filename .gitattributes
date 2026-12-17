@@ -1,4 +1,5 @@
 # Keep imported reference files byte-identical to the source snapshots.
-docs/api/*.yaml -text
+docs/api/*.yaml -text whitespace=cr-at-eol
 docs/references/** -text
 docs/diagrams/*.md -text
+src/shared/api/generated/*.ts text eol=lf
