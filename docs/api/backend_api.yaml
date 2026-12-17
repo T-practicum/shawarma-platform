@@ -1991,6 +1991,10 @@ components:
           format: int64
           minimum: 1
           nullable: true
+        once_per_user:
+          type: boolean
+          default: false
+          description: Один раз на аккаунт по всем точкам независимо от общего max_uses. Отмена сохраняет использование.
     PromoCodeCreatedResponse:
       type: object
       required: [promo_code_id, code]
@@ -2015,7 +2019,7 @@ components:
     PlacePromoCodeResponse:
       type: object
       required: [promo_code_id, code, discount_type, discount_value, user_id, starts_at, expires_at,
-                 max_uses, used_count, created_at, disabled_at]
+                 max_uses, once_per_user, used_count, created_at, disabled_at]
       properties:
         promo_code_id:
           type: integer
@@ -2053,6 +2057,9 @@ components:
           minimum: 1
           nullable: true
           description: Лимит использований. `null` означает отсутствие лимита.
+        once_per_user:
+          type: boolean
+          description: Действует ограничение одним применением на аккаунт, включая отменённые заказы.
         used_count:
           type: integer
           format: int64

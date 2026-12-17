@@ -3,20 +3,66 @@ package shawarma.customer.order.persistence;
 import java.math.BigDecimal;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import shawarma.customer.order.domain.OrderLimits;
 import shawarma.shared.order.OrderItemSnapshot;
+import shawarma.shared.order.OrderStatus;
 import tools.jackson.databind.ObjectMapper;
 
 @Repository
 @RequiredArgsConstructor
 public class OrderCreationRepository {
 
+    private static final List<String> ACTIVE_STATUSES =
+            OrderStatus.ACTIVE.stream().map(OrderStatus::name).toList();
+
     private final JdbcClient jdbc;
     private final ObjectMapper json;
+
+    public OrderLimits loadLimits(long userId) {
+        // Суммируем заказы и позиции отдельно, чтобы не умножать сумму заказа на число строк.
+        return jdbc.sql("""
+                WITH active AS (
+                    SELECT id, total_amount + discount_amount AS subtotal
+                    FROM orders
+                    WHERE user_id = :userId AND status IN (:activeStatuses)
+                ), no_shows AS (
+                    SELECT cancelled_at
+                    FROM orders
+                    WHERE user_id = :userId AND status = 'CANCELLED' AND cancellation_reason = 'CLIENT_NO_SHOW'
+                    ORDER BY cancelled_at DESC, id DESC
+                    LIMIT 2
+                )
+                SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = :userId AND status = 'COMPLETED') AS has_completed,
+                       (SELECT count(*) FROM active) AS active_orders,
+                       (SELECT coalesce(sum(quantity), 0) FROM order_items WHERE order_id IN (SELECT id FROM active)) AS quantity,
+                       (SELECT coalesce(sum(subtotal), 0) FROM active) AS amount,
+                       (SELECT max(created_at) FROM orders WHERE user_id = :userId) AS last_order,
+                       max(cancelled_at) AS last_no_show,
+                       CASE WHEN count(*) = 2 THEN min(cancelled_at) END AS previous_no_show
+                FROM no_shows
+                """)
+                .param("userId", userId)
+                .param("activeStatuses", ACTIVE_STATUSES)
+                .query((row, index) -> new OrderLimits(
+                        row.getBoolean("has_completed"),
+                        row.getLong("active_orders"),
+                        row.getLong("quantity"),
+                        row.getBigDecimal("amount"),
+                        instant(row.getObject("last_order", OffsetDateTime.class)),
+                        instant(row.getObject("last_no_show", OffsetDateTime.class)),
+                        instant(row.getObject("previous_no_show", OffsetDateTime.class))))
+                .single();
+    }
+
+    private static Instant instant(OffsetDateTime value) {
+        return value == null ? null : value.toInstant();
+    }
 
     public long insert(
             long userId,

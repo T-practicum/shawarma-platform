@@ -9,12 +9,14 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,6 +46,7 @@ import tools.jackson.databind.ObjectMapper;
 class OrderCreationIntegrationTest {
 
     private static final String ORDERS = "/api/v1/orders";
+    private static final String CODE_PATH = "$.code";
 
     private static final AtomicInteger PHONE_COUNTER = new AtomicInteger(3000);
 
@@ -271,7 +274,7 @@ class OrderCreationIntegrationTest {
                                 .content("{\"promo_code\":\"OTHER\"}"),
                         customer))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ORDER_IDEMPOTENCY_CONFLICT"));
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_IDEMPOTENCY_CONFLICT"));
 
         assertThat(countOrders(customer)).isEqualTo(1);
         assertThat(countCartItems(customer)).isZero();
@@ -352,7 +355,7 @@ class OrderCreationIntegrationTest {
 
         mvc.perform(bearer(post(ORDERS).contentType(MediaType.APPLICATION_JSON).content(body), customer))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(jsonPath(CODE_PATH).value("VALIDATION_ERROR"));
 
         assertThat(countOrders(customer)).isZero();
         assertThat(countCartItems(customer)).isEqualTo(1);
@@ -384,7 +387,7 @@ class OrderCreationIntegrationTest {
 
         createOrder(customer)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("CART_EMPTY"));
+                .andExpect(jsonPath(CODE_PATH).value("CART_EMPTY"));
 
         assertThat(countOrders(customer)).isZero();
     }
@@ -554,7 +557,7 @@ class OrderCreationIntegrationTest {
 
         createOrder(customer)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ORDER_AMOUNT_LIMIT_EXCEEDED"));
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_AMOUNT_LIMIT_EXCEEDED"));
 
         assertThat(countOrders(customer)).isZero();
         assertThat(countCartItems(customer)).isEqualTo(1);
@@ -591,7 +594,7 @@ class OrderCreationIntegrationTest {
 
         createOrder(customer)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ITEM_UNAVAILABLE"));
+                .andExpect(jsonPath(CODE_PATH).value("ITEM_UNAVAILABLE"));
 
         assertThat(countOrders(customer)).isZero();
         assertThat(countCartItems(customer)).isEqualTo(1);
@@ -735,7 +738,7 @@ class OrderCreationIntegrationTest {
 
         createOrder(customer)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PLACE_NOT_ACCEPTING_ORDERS"));
+                .andExpect(jsonPath(CODE_PATH).value("PLACE_NOT_ACCEPTING_ORDERS"));
 
         assertThat(countOrders(customer)).isZero();
         assertThat(countCartItems(customer)).isEqualTo(1);
@@ -752,7 +755,7 @@ class OrderCreationIntegrationTest {
 
         createOrder(customer)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PLACE_NOT_ACCEPTING_ORDERS"));
+                .andExpect(jsonPath(CODE_PATH).value("PLACE_NOT_ACCEPTING_ORDERS"));
 
         assertThat(countOrders(customer)).isZero();
         assertThat(countCartItems(customer)).isEqualTo(1);
@@ -791,9 +794,95 @@ class OrderCreationIntegrationTest {
         assertThat(amount).isEqualByComparingTo("100.10");
     }
 
+    @Test
+    void sumsActiveOrdersBeforeDiscountOnceAndCountsAllUnitsAcrossPlaces() throws Exception {
+        prepareOpenPlace();
+        Customer customer = createCustomer();
+        long dish = dishId();
+        jdbc.sql("""
+                INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at, completed_at)
+                VALUES (:user, 'Клиент', :place, 200, 'COMPLETED', '2026-11-06T10:00Z', '2026-11-06T10:30Z')
+                """).param("user", customer.id()).param("place", placeId()).update();
+        long ready =
+                jdbc.sql("""
+                WITH promo AS (
+                    INSERT INTO promo_codes (code, discount_type, discount_value, created_at)
+                    VALUES ('ACTIVE_TEST', 'FIXED', 7000, '2026-11-06T09:00Z') RETURNING id
+                )
+                INSERT INTO orders (user_id, customer_name, place_id, total_amount, discount_amount, promo_code_id,
+                                    status, created_at, ready_at)
+                SELECT :user, 'Клиент', place_id, 15000, 7000, promo.id,
+                       'READY', '2026-11-07T11:30Z', '2026-11-07T11:45Z'
+                FROM employees CROSS JOIN promo WHERE username = 'dev_hub_cook'
+                RETURNING id
+                """).param("user", customer.id()).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO order_items (order_id, dish_name, base_price, quantity, subtotal)
+                VALUES (:id, 'А', 500, 24, 12000), (:id, 'Б', 2000, 5, 10000)
+                """).param("id", ready).update();
+        addItemToCart(customer, dish, 2);
+        createOrder(customer)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_QUANTITY_LIMIT_EXCEEDED"));
+        jdbc.sql("UPDATE cart_items SET quantity = 1 WHERE cart_id = (SELECT id FROM carts WHERE user_id = :user)")
+                .param("user", customer.id())
+                .update();
+        jdbc.sql("UPDATE menu_items SET base_price = 13000.01 WHERE id = :id")
+                .param("id", dish)
+                .update();
+        createOrder(customer)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_VALUE_LIMIT_EXCEEDED"));
+        jdbc.sql("UPDATE menu_items SET base_price = 13000 WHERE id = :id")
+                .param("id", dish)
+                .update();
+        createOrder(customer).andExpect(status().isCreated());
+        addItemToCart(customer, dish, 1);
+        createOrder(customer)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ACTIVE_ORDER_LIMIT_EXCEEDED"));
+        assertThat(countCartItems(customer)).isOne();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-11-05T12:00:00Z,17:00:00", "2026-11-05T12:00:00.900Z,17:00:01"})
+    void restrictsForFullPeriodBasedOnLastTwoOwnNoShows(String lastNoShow, String displayedEnd) throws Exception {
+        prepareOpenPlace();
+        Customer customer = createCustomer();
+        Customer other = createCustomer();
+        addItemToCart(customer, dishId(), 1);
+        // Предпоследняя неявка уже за пределами 30 дней, но на момент последней попадала в окно.
+        jdbc.sql("""
+                INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at,
+                                    cancelled_at, cancellation_reason)
+                SELECT owner_id, 'Клиент', :place, 100, 'CANCELLED', t - interval '1 hour', t, reason
+                FROM (VALUES (:user, timestamptz '2026-09-01T12:00Z', 'CLIENT_NO_SHOW'),
+                             (:user, timestamptz '2026-10-07T12:00Z', 'CLIENT_NO_SHOW'),
+                             (:user, :lastNoShow, 'CLIENT_NO_SHOW'),
+                             (:user, timestamptz '2026-11-06T12:00Z', 'TECHNICAL_FAILURE'),
+                             (:other, timestamptz '2026-11-07T11:00Z', 'CLIENT_NO_SHOW')) AS incidents(owner_id, t, reason)
+                """)
+                .param("user", customer.id())
+                .param("other", other.id())
+                .param("lastNoShow", OffsetDateTime.parse(lastNoShow))
+                .param("place", placeId())
+                .update();
+        createOrder(customer)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_TEMPORARILY_RESTRICTED"))
+                .andExpect(jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("08.11.2026 " + displayedEnd)));
+        assertThat(countCartItems(customer)).isOne();
+        jdbc.sql("""
+                UPDATE orders SET cancellation_reason = 'CLIENT_CANCELLED'
+                WHERE user_id = :user AND cancelled_at = '2026-10-07T12:00Z'
+                """).param("user", customer.id()).update();
+        createOrder(customer).andExpect(status().isCreated());
+    }
+
     // ТЕСТ 18. Максимально допустимая сумма
     @Test
-    void acceptsExactMaximumOrderAmount() throws Exception {
+    void exactTechnicalMaximumStillExceedsCustomerLimit() throws Exception {
 
         prepareOpenPlace();
 
@@ -808,17 +897,8 @@ class OrderCreationIntegrationTest {
                     WHERE id = :dish
                     """).param("dish", dish).update();
 
-        createOrder(customer).andExpect(status().isCreated());
-
-        BigDecimal amount = jdbc.sql("""
-                    SELECT total_amount
-                    FROM orders
-                    WHERE id = :id
-                    """)
-                .param("id", latestOrderId(customer))
-                .query(BigDecimal.class)
-                .single();
-
-        assertThat(amount).isEqualByComparingTo("99999999.99");
+        createOrder(customer)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_VALUE_LIMIT_EXCEEDED"));
     }
 }

@@ -31,10 +31,8 @@ public class OrderQueryService {
     private final OrderReviewRepository reviewRepository;
 
     public List<CustomerOrderView> getActiveOrders(Long userId) {
-        List<OrderStatus> activeStatuses = List.of(OrderStatus.ACCEPTED, OrderStatus.COOKING, OrderStatus.READY);
-
         List<CustomerOrderEntity> orders =
-                orderRepository.findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(userId, activeStatuses);
+                orderRepository.findByUserIdAndStatusInOrderByCreatedAtDescIdDesc(userId, OrderStatus.ACTIVE);
 
         return toViews(orders);
     }
