@@ -844,6 +844,59 @@ class OrderCreationIntegrationTest {
         assertThat(countCartItems(customer)).isOne();
     }
 
+    @Test
+    void releasesAllLimitsExactlyAfter24HoursWithoutClosingTheOrder() throws Exception {
+        prepareOpenPlace();
+        Customer customer = createCustomer();
+        addItemToCart(customer, dishId(), 1);
+        long ready = jdbc.sql("""
+                INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at, ready_at)
+                VALUES (:user, 'Клиент', :place, 3000, 'READY', '2026-11-06T12:00:00.000001Z', '2026-11-06T12:20Z')
+                RETURNING id
+                """)
+                .param("user", customer.id())
+                .param("place", placeId())
+                .query(Long.class)
+                .single();
+        jdbc.sql("""
+                INSERT INTO order_items (order_id, dish_name, base_price, quantity, subtotal)
+                VALUES (:id, 'А', 100, 30, 3000)
+                """).param("id", ready).update();
+        jdbc.sql("UPDATE menu_items SET base_price = 4000 WHERE id = :id")
+                .param("id", dishId())
+                .update();
+        createOrder(customer)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ACTIVE_ORDER_LIMIT_EXCEEDED"));
+
+        jdbc.sql("UPDATE orders SET created_at = '2026-11-06T12:00Z' WHERE id = :id")
+                .param("id", ready)
+                .update();
+        createOrder(customer).andExpect(status().isCreated());
+        assertThat(jdbc.sql("SELECT status FROM orders WHERE id = :id")
+                        .param("id", ready)
+                        .query(String.class)
+                        .single())
+                .isEqualTo("READY");
+    }
+
+    @Test
+    void noShowsAtDifferentPlacesOnTheSameDayAreSeparateVisits() throws Exception {
+        prepareOpenPlace();
+        Customer customer = createCustomer();
+        addItemToCart(customer, dishId(), 1);
+        jdbc.sql("""
+                INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at,
+                                    ready_at, cancelled_at, cancellation_reason, no_show_date)
+                SELECT :user, 'Клиент', place_id, 100, 'CANCELLED', '2026-11-06T10:00Z',
+                       '2026-11-06T10:30Z', '2026-11-06T11:00Z', 'CLIENT_NO_SHOW', '2026-11-06'
+                FROM employees WHERE username IN ('dev_vuz_cook', 'dev_hub_cook')
+                """).param("user", customer.id()).update();
+        createOrder(customer)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_TEMPORARILY_RESTRICTED"));
+    }
+
     @ParameterizedTest
     @CsvSource({"2026-11-05T12:00:00Z,17:00:00", "2026-11-05T12:00:00.900Z,17:00:01"})
     void restrictsForFullPeriodBasedOnLastTwoOwnNoShows(String lastNoShow, String displayedEnd) throws Exception {
@@ -854,13 +907,17 @@ class OrderCreationIntegrationTest {
         // Предпоследняя неявка уже за пределами 30 дней, но на момент последней попадала в окно.
         jdbc.sql("""
                 INSERT INTO orders (user_id, customer_name, place_id, total_amount, status, created_at,
-                                    cancelled_at, cancellation_reason)
-                SELECT owner_id, 'Клиент', :place, 100, 'CANCELLED', t - interval '1 hour', t, reason
-                FROM (VALUES (:user, timestamptz '2026-09-01T12:00Z', 'CLIENT_NO_SHOW'),
-                             (:user, timestamptz '2026-10-07T12:00Z', 'CLIENT_NO_SHOW'),
-                             (:user, :lastNoShow, 'CLIENT_NO_SHOW'),
-                             (:user, timestamptz '2026-11-06T12:00Z', 'TECHNICAL_FAILURE'),
-                             (:other, timestamptz '2026-11-07T11:00Z', 'CLIENT_NO_SHOW')) AS incidents(owner_id, t, reason)
+                                    ready_at, cancelled_at, cancellation_reason, no_show_date)
+                SELECT owner_id, 'Клиент', :place, 100, 'CANCELLED', t - interval '1 hour',
+                       t - interval '30 minutes', t, reason, visit_date
+                FROM (VALUES (:user, timestamptz '2026-09-01T12:00Z', 'CLIENT_NO_SHOW', date '2026-09-01'),
+                             (:user, timestamptz '2026-10-07T12:00Z', 'CLIENT_NO_SHOW', date '2026-10-07'),
+                             (:user, timestamptz '2026-11-03T11:00Z', 'CLIENT_NO_SHOW', NULL),
+                             (:user, :lastNoShow, 'CLIENT_NO_SHOW', date '2026-11-05'),
+                             (:user, timestamptz '2026-11-05T13:00Z', 'CLIENT_NO_SHOW', date '2026-11-05'),
+                             (:user, timestamptz '2026-11-06T12:00Z', 'TECHNICAL_FAILURE', NULL),
+                             (:other, timestamptz '2026-11-07T11:00Z', 'CLIENT_NO_SHOW', date '2026-11-07'))
+                AS incidents(owner_id, t, reason, visit_date)
                 """)
                 .param("user", customer.id())
                 .param("other", other.id())
@@ -874,7 +931,7 @@ class OrderCreationIntegrationTest {
                         .value(org.hamcrest.Matchers.containsString("08.11.2026 " + displayedEnd)));
         assertThat(countCartItems(customer)).isOne();
         jdbc.sql("""
-                UPDATE orders SET cancellation_reason = 'CLIENT_CANCELLED'
+                UPDATE orders SET no_show_date = NULL
                 WHERE user_id = :user AND cancelled_at = '2026-10-07T12:00Z'
                 """).param("user", customer.id()).update();
         createOrder(customer).andExpect(status().isCreated());

@@ -141,7 +141,7 @@ public class OrderCreationService {
     }
 
     private void checkOrderLimits(long userId, PricedCart cart, Instant now) {
-        var limits = orderRepository.loadLimits(userId);
+        var limits = orderRepository.loadLimits(userId, now.minus(OrderLimits.ACTIVE_ORDER_WINDOW));
         long quantity =
                 cart.items().stream().mapToLong(OrderItemSnapshot::quantity).sum();
         var violation = limits.check(quantity, cart.subtotal(), now);
@@ -152,7 +152,7 @@ public class OrderCreationService {
             case NO_SHOW ->
                 new ApiException(
                         ErrorCode.ORDER_TEMPORARILY_RESTRICTED,
-                        "Из-за двух неполученных заказов оформление ограничено до "
+                        "Из-за двух неявок оформление ограничено до "
                                 + formatRestrictionTime(
                                         limits.restrictedUntil(now).orElseThrow())
                                 + " по времени Уфы.");

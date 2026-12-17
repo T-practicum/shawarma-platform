@@ -5,7 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
-/** Лимиты на все активные заказы клиента, включая оформляемую корзину. */
+/** Лимиты на активные заказы клиента за последние сутки, включая оформляемую корзину. */
 public record OrderLimits(
         boolean hasCompleted,
         long activeOrders,
@@ -15,6 +15,7 @@ public record OrderLimits(
         Instant lastNoShowAt,
         Instant previousNoShowAt) {
 
+    public static final Duration ACTIVE_ORDER_WINDOW = Duration.ofHours(24);
     public static final long MAX_QUANTITY = 30;
     private static final BigDecimal FIRST_ORDER_AMOUNT = new BigDecimal("4000.00");
     private static final BigDecimal MAX_AMOUNT = new BigDecimal("35000.00");
