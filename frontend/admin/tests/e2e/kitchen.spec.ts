@@ -149,6 +149,7 @@ test('kitchen warns about no-show consequences only for missed pickups', async (
   await reason.selectOption('CLIENT_NO_SHOW')
   const hint = page.getByText(/После двух неявок за 30 дней.*72 часа/)
   await expect(hint).toBeVisible()
+  await expect(hint).toContainText('первая неявка за день готовности заказов по времени Уфы')
   await reason.selectOption('OUT_OF_STOCK')
   await expect(hint).toHaveCount(0)
 })
