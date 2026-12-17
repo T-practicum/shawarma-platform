@@ -64,7 +64,8 @@ jobs:
           docker build -t shawarma-prometheus:ci infra/prometheus
           docker build --build-arg BOTS_COMPOSE_PROFILE=server -t shawarma-prometheus:bots infra/prometheus
           docker run --rm --network none --entrypoint /bin/promtool \
-            -v "$PWD/infra/prometheus/tests:/tests:ro" shawarma-prometheus:bots test rules /tests/bots.yml
+            -v "$PWD/infra/prometheus/tests:/tests:ro" shawarma-prometheus:bots test rules /tests/bots.yml /tests/traffic.yml
+          python3 -m unittest discover -s services/traffic
 
       - name: Build and validate Alertmanager config generation
         run: |

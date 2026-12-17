@@ -8,6 +8,25 @@ LOCAL_ENV = SITE_DOMAIN=127.0.0.1 ACME_EMAIL=local@example.invalid GRAFANA_ROOT_
 COMPOSE = $(LOCAL_ENV) docker compose --project-directory "$(PROJECT_DIR)" --env-file "$(PROJECT_DIR).env" -f "$(PROJECT_DIR)compose.server.yaml" --profile local
 export APP
 
+.PHONY: traffic traffic-stop traffic-logs spike spike-stop spike-logs
+traffic:
+	$(COMPOSE) up -d --build traffic
+
+traffic-stop:
+	$(COMPOSE) stop traffic
+
+traffic-logs:
+	$(COMPOSE) logs --tail 20 -f traffic
+
+spike:
+	$(COMPOSE) --profile spike up -d --build --no-deps traffic-spike
+
+spike-stop:
+	$(COMPOSE) --profile spike stop traffic-spike
+
+spike-logs:
+	$(COMPOSE) --profile spike logs -f traffic-spike
+
 .PHONY: help init backend up frontend dev down logs status build image check test lint format run ci
 
 help:
@@ -16,6 +35,11 @@ help:
 		'init      Подготовить .env и установить npm-зависимости обоих фронтов на хосте' \
 		'backend   Spring Boot на хосте, PostgreSQL и хранилище фото в Docker' \
 		'up        Полный стенд в Docker: приложение, БД, фронты, Caddy и мониторинг (8088, Grafana 8089)' \
+		'traffic   Запустить фоновый трафик (входит в up)' \
+		'traffic-stop / traffic-logs  Остановить фон / показать статистику' \
+		'spike     На запущенном стенде дать до 30 запросов/с на 3 минуты' \
+		'spike-stop  Досрочно остановить нагрузку' \
+		'spike-logs  Показать нагрузку и статус HighApiRequestRate' \
 		'frontend  Vite на хосте с моками MSW, без Spring Boot и PostgreSQL' \
 		'dev       Spring Boot и Vite на хосте, PostgreSQL и хранилище фото в Docker' \
 		'run       Только Spring Boot на хосте через Gradle, нужна доступная PostgreSQL' \
@@ -49,7 +73,7 @@ up:
 	@printf '%s\n' 'Клиентский сайт: http://127.0.0.1:8088/' 'Админка: http://127.0.0.1:8088/admin/' 'Grafana: http://127.0.0.1:8089/'
 
 down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile spike down
 
 logs:
 	$(COMPOSE) logs --tail 100
