@@ -177,6 +177,35 @@ paths:
   # ================================================================
   # КАТАЛОГ (чтение данных Бизнес-контура)
   # ================================================================
+  /auth/me:
+    get:
+      operationId: getCurrentCustomer
+      summary: Получить идентификатор владельца клиентского access JWT
+      responses:
+        '200':
+          description: Идентификатор клиента из проверенного JWT.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_id]
+                properties:
+                  user_id:
+                    type: integer
+                    format: int64
+        '401':
+          description: Недействительный или отсутствующий JWT.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+        '403':
+          description: Требуется роль ROLE_CUSTOMER.
+          content:
+            application/json:
+              schema:
+                $ref: './_common.yaml#/components/schemas/ErrorResponse'
+
   /media/{id}:
     get:
       tags: [Catalog]
@@ -482,6 +511,9 @@ paths:
       operationId: previewPromoCode
       description: |
         Проверяет промокод, точку и актуальный состав корзины на момент запроса.
+        При `once_per_user` повторное применение после любого заказа с этим кодом
+        возвращает `PROMO_CODE_NOT_APPLICABLE`, включая случай отмены.
+        Лимиты оформления проверяются только при создании заказа.
         Скидка может покрыть всю сумму корзины, тогда `total_amount` равен `0.00`.
         Корзина не меняется, использование не резервируется. При оформлении
         передайте код снова в `POST /orders`, чтобы сервер повторил проверки.
@@ -720,6 +752,13 @@ paths:
         4. `subtotal` каждой позиции и `subtotal_amount` заказа до скидки не превышают
            `99999999.99` (`NUMERIC(10,2)`). Расчет — в точной десятичной арифметике
            до записи в БД, без округления или обрезания превышений до лимита.
+        5. По всем точкам с учётом корзины разрешено до 30 единиц товара в активных
+           заказах (ACCEPTED, COOKING, READY). До первого COMPLETED допускается один
+           заказ до 4 000 ₽, затем два на общую сумму до 35 000 ₽. Суммы до скидок.
+        6. Интервал после создания последнего заказа, даже отменённого, не меньше 60 секунд.
+           Две отмены CLIENT_NO_SHOW с интервалом меньше 30 суток запрещают оформление
+           на 72 часа с последней неявки. Повтор успешной команды с тем же ключом
+           возвращает прежний заказ без повторной проверки лимитов.
 
         Проверки, списание использования промокода, фиксация цен и состава, создание `orders`/`order_items`
         и удаление корзины с позициями выполняются в одной транзакции.
@@ -731,9 +770,16 @@ paths:
 
         Если ответ потерян, клиент восстанавливает экран через `GET /orders/latest`
         и `GET /orders/active`, затем читает найденный заказ по `order_id`.
-        Повторный `POST /orders` не является способом получить результат предыдущего
-        запроса: операция не обещает повторную выдачу того же заказа.
+        С `Idempotency-Key` повтор той же нормализованной команды для этого клиента
+        возвращает тот же заказ с актуальным статусом. Без ключа эту гарантию операция не предоставляет.
       operationId: createOrder
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -742,17 +788,11 @@ paths:
               $ref: '#/components/schemas/CreateOrderRequest'
       responses:
         '201':
-          description: Заказ создан в `ACCEPTED`, корзина очищена. Итоговая сумма указана в `total_amount`.
+          description: Новый заказ создан в ACCEPTED. Повтор с тем же ключом возвращает актуальную карточку ранее созданного заказа.
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/Order'
-                  - type: object
-                    properties:
-                      status:
-                        type: string
-                        enum: [ACCEPTED]
+                $ref: '#/components/schemas/Order'
         '400':
           description: Некорректные данные запроса или пустая корзина.
           content:
@@ -773,6 +813,11 @@ paths:
             При `subtotal` позиции или сумме до скидки больше `99999999.99`
             поле `message` содержит превышенную сумму и лимит.
             Неприменимый промокод возвращает `PROMO_CODE_NOT_APPLICABLE`.
+            Лимиты оформления возвращают первый из применимых кодов в порядке
+            `ORDER_TEMPORARILY_RESTRICTED`, `ACTIVE_ORDER_LIMIT_EXCEEDED`,
+            `ORDER_COOLDOWN_ACTIVE`, `ORDER_QUANTITY_LIMIT_EXCEEDED`, `ORDER_VALUE_LIMIT_EXCEEDED`.
+            В `message` указаны срок ограничения или доступный лимит.
+            Повтор ключа с другой командой возвращает `ORDER_IDEMPOTENCY_CONFLICT`.
             Заказ не создан, корзина сохранена.
           content:
             application/json:

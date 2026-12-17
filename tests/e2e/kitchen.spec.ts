@@ -1,8 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createDemoOrders, demoPlaces } from '../../src/mocks/fixtures'
 
-async function fixture(page: Page, options: { loseReply?: boolean } = {}) {
+async function fixture(page: Page, options: { loseReply?: boolean; oldOrder?: boolean } = {}) {
   const orders = createDemoOrders(Date.now()).filter((order) => order.place_id === 1)
+  if (options.oldOrder) {
+    const old = orders.find((order) => order.order_id === 104)!
+    old.created_at = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+  }
   let patches = 0
   let queueFails = false
   let hasRefreshSession = false
@@ -133,6 +137,20 @@ test('login, snapshot, reload and complete the order', async ({ page }) => {
   await page.getByRole('link', { name: 'К очереди' }).click()
   await expect(page.locator('#order-107')).toHaveCount(0)
   expect(api.patches()).toBe(3)
+})
+
+test('kitchen warns about no-show consequences only for missed pickups', async ({ page }) => {
+  await fixture(page, { oldOrder: true })
+  await login(page)
+  await expect(page.getByText('Заказ открыт уже сутки или дольше. Проверьте статус.')).toHaveCount(1)
+  await page.goto('/kitchen/orders/104')
+  await page.getByRole('button', { name: 'Отменить заказ № 104' }).click()
+  const reason = page.getByLabel('Причина отмены')
+  await reason.selectOption('CLIENT_NO_SHOW')
+  const hint = page.getByText(/После двух неявок за 30 дней.*72 часа/)
+  await expect(hint).toBeVisible()
+  await reason.selectOption('OUT_OF_STOCK')
+  await expect(hint).toHaveCount(0)
 })
 
 test('cancellation requires reason and preserves the comment', async ({ page }) => {

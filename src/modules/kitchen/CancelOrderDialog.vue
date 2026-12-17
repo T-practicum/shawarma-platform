@@ -73,11 +73,14 @@ function confirm() {
           <option v-for="option in reasons" :key="option" :value="option">
             {{ cancellationReasonLabels[option] }}
           </option></select
-        ><span id="cancel-hint" class="small-label">{{
-          reason === 'CLIENT_NO_SHOW'
-            ? 'Можно отменить не ранее чем через 30 минут после готовности. Срок проверит сервер.'
-            : 'Причина обязательна.'
-        }}</span>
+        >
+        <span id="cancel-hint" class="small-label" aria-live="polite">
+          <template v-if="reason === 'CLIENT_NO_SHOW'">
+            Отменить можно через 30 минут после готовности. После двух неявок за 30 дней клиент
+            не сможет делать заказы во всех точках 72 часа.
+          </template>
+          <template v-else>Причина обязательна.</template>
+        </span>
       </div>
       <div class="field">
         <label for="cancel-comment">Комментарий <span class="muted">· необязательно</span></label

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { PlacePromoCode } from '../../shared/api/models'
+import { placePromoCodeSchema, type PlacePromoCode } from '../../shared/api/models'
 import {
   buildPromoCreatePayload,
   createEmptyPromoDraft,
   formatPromoDiscount,
+  formatPromoUsage,
   getPromoStatus,
   parseUfaDateTimeInput,
 } from './promoForm'
@@ -17,12 +18,37 @@ const basePromo: PlacePromoCode = {
   starts_at: null,
   expires_at: null,
   max_uses: null,
+  once_per_user: false,
   used_count: 0,
   created_at: '2026-11-11T05:00:00Z',
   disabled_at: null,
 }
 
 describe('promoForm helpers', () => {
+  it('keeps the per-account restriction independent of the total limit', () => {
+    const draft = createEmptyPromoDraft()
+    expect(draft.once_per_user).toBe(false)
+    const result = buildPromoCreatePayload({
+      ...draft,
+      code: 'STUDENT',
+      usageMode: 'limited',
+      max_uses: '100',
+      once_per_user: true,
+    })
+    expect(result).toMatchObject({ ok: true, data: { once_per_user: true, max_uses: 100 } })
+    const promo = placePromoCodeSchema.parse({ ...basePromo, once_per_user: true, max_uses: 100 })
+    expect(formatPromoUsage(promo)).toBe('0 из 100 использований · Один раз на аккаунт')
+  })
+
+  it('exhausts a personal per-account promo on first use even without an overall limit', () => {
+    const promo = { ...basePromo, user_id: 7, once_per_user: true, used_count: 1 }
+    expect(getPromoStatus(promo)).toBe('EXHAUSTED')
+    expect(getPromoStatus({ ...promo, max_uses: 100 })).toBe('EXHAUSTED')
+    expect(getPromoStatus({ ...promo, used_count: 0 })).toBe('ACTIVE')
+    expect(getPromoStatus({ ...promo, user_id: null })).toBe('ACTIVE')
+    expect(getPromoStatus({ ...promo, once_per_user: false })).toBe('ACTIVE')
+  })
+
   it('computes promo lifecycle status with inclusive starts_at and exclusive expires_at', () => {
     const start = Date.parse('2026-11-12T10:00:00Z')
     const end = Date.parse('2026-11-15T10:00:00Z')
