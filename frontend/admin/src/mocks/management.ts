@@ -142,6 +142,7 @@ export function createManagementMock(deps: Dependencies) {
     starts_at: promo.starts_at,
     expires_at: promo.expires_at,
     max_uses: promo.max_uses,
+    once_per_user: promo.once_per_user,
     used_count: promo.used_count,
     created_at: promo.created_at,
     disabled_at: promo.disabled_at,
@@ -332,6 +333,7 @@ export function createManagementMock(deps: Dependencies) {
       'starts_at',
       'expires_at',
       'max_uses',
+      'once_per_user',
     ]
     if (
       !record(body) ||
@@ -358,6 +360,9 @@ export function createManagementMock(deps: Dependencies) {
       body.user_id !== null &&
       (typeof body.user_id !== 'number' || !Number.isSafeInteger(body.user_id) || body.user_id < 1)
     ) {
+      return invalid(request)
+    }
+    if ('once_per_user' in body && typeof body.once_per_user !== 'boolean') {
       return invalid(request)
     }
     if (
@@ -398,6 +403,7 @@ export function createManagementMock(deps: Dependencies) {
       starts_at: startsAt,
       expires_at: expiresAt,
       max_uses: typeof body.max_uses === 'number' ? body.max_uses : null,
+      once_per_user: body.once_per_user === true,
       used_count: 0,
       created_at: new Date(now()).toISOString(),
       disabled_at: null,
