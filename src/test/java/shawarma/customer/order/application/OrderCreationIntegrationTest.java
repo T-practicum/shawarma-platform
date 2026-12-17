@@ -47,6 +47,7 @@ class OrderCreationIntegrationTest {
 
     private static final String ORDERS = "/api/v1/orders";
     private static final String CODE_PATH = "$.code";
+    private static final String MESSAGE_PATH = "$.message";
 
     private static final AtomicInteger PHONE_COUNTER = new AtomicInteger(3000);
 
@@ -823,7 +824,9 @@ class OrderCreationIntegrationTest {
         addItemToCart(customer, dish, 2);
         createOrder(customer)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath(CODE_PATH).value("ORDER_QUANTITY_LIMIT_EXCEEDED"));
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_QUANTITY_LIMIT_EXCEEDED"))
+                .andExpect(jsonPath(MESSAGE_PATH)
+                        .value("Лимит на активные заказы за последние 24 часа — 30 шт. В этом заказе доступно 1 шт."));
         jdbc.sql("UPDATE cart_items SET quantity = 1 WHERE cart_id = (SELECT id FROM carts WHERE user_id = :user)")
                 .param("user", customer.id())
                 .update();
@@ -832,7 +835,10 @@ class OrderCreationIntegrationTest {
                 .update();
         createOrder(customer)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath(CODE_PATH).value("ORDER_VALUE_LIMIT_EXCEEDED"));
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_VALUE_LIMIT_EXCEEDED"))
+                .andExpect(jsonPath(MESSAGE_PATH)
+                        .value("Лимит на активные заказы за последние 24 часа до скидок — 35000.00 ₽. "
+                                + "В этом заказе доступно 13000.00 ₽."));
         jdbc.sql("UPDATE menu_items SET base_price = 13000 WHERE id = :id")
                 .param("id", dish)
                 .update();
@@ -840,7 +846,9 @@ class OrderCreationIntegrationTest {
         addItemToCart(customer, dish, 1);
         createOrder(customer)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath(CODE_PATH).value("ACTIVE_ORDER_LIMIT_EXCEEDED"));
+                .andExpect(jsonPath(CODE_PATH).value("ACTIVE_ORDER_LIMIT_EXCEEDED"))
+                .andExpect(
+                        jsonPath(MESSAGE_PATH).value(org.hamcrest.Matchers.containsString("за последние 24 часа (2)")));
         assertThat(countCartItems(customer)).isOne();
     }
 
@@ -927,7 +935,7 @@ class OrderCreationIntegrationTest {
         createOrder(customer)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath(CODE_PATH).value("ORDER_TEMPORARILY_RESTRICTED"))
-                .andExpect(jsonPath("$.message")
+                .andExpect(jsonPath(MESSAGE_PATH)
                         .value(org.hamcrest.Matchers.containsString("08.11.2026 " + displayedEnd)));
         assertThat(countCartItems(customer)).isOne();
         jdbc.sql("""

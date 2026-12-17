@@ -46,6 +46,8 @@ public class OrderCreationService {
     private static final ZoneId UFA_ZONE = ZoneId.of("Asia/Yekaterinburg");
     private static final DateTimeFormatter RESTRICTION_TIME =
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss").withZone(UFA_ZONE);
+    private static final String ACTIVE_ORDER_PERIOD =
+            "за последние " + OrderLimits.ACTIVE_ORDER_WINDOW.toHours() + " часа";
 
     private static final BigDecimal MAX_ORDER_AMOUNT = new BigDecimal("99999999.99");
     private static final BigDecimal NO_DISCOUNT = new BigDecimal("0.00");
@@ -159,7 +161,7 @@ public class OrderCreationService {
             case ACTIVE_ORDERS ->
                 new ApiException(
                         ErrorCode.ACTIVE_ORDER_LIMIT_EXCEEDED,
-                        "Достигнут лимит активных заказов (" + limits.maxOrders()
+                        "Достигнут лимит активных заказов " + ACTIVE_ORDER_PERIOD + " (" + limits.maxOrders()
                                 + "). Проверьте раздел «Ваши заказы».");
             case COOLDOWN ->
                 new ApiException(
@@ -168,12 +170,12 @@ public class OrderCreationService {
             case QUANTITY ->
                 new ApiException(
                         ErrorCode.ORDER_QUANTITY_LIMIT_EXCEEDED,
-                        "Лимит на все активные заказы — " + OrderLimits.MAX_QUANTITY + " шт. В этом заказе доступно "
-                                + limits.availableQuantity() + " шт.");
+                        "Лимит на активные заказы " + ACTIVE_ORDER_PERIOD + " — " + OrderLimits.MAX_QUANTITY
+                                + " шт. В этом заказе доступно " + limits.availableQuantity() + " шт.");
             case AMOUNT ->
                 new ApiException(
                         ErrorCode.ORDER_VALUE_LIMIT_EXCEEDED,
-                        "Лимит на все активные заказы до скидок — "
+                        "Лимит на активные заказы " + ACTIVE_ORDER_PERIOD + " до скидок — "
                                 + limits.maxAmount().toPlainString() + " ₽. В этом заказе доступно "
                                 + limits.availableAmount().toPlainString() + " ₽.");
         };
