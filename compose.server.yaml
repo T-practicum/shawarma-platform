@@ -16,6 +16,22 @@ x-healthcheck: &healthcheck
   start_period: 10s
 
 services:
+  traffic:
+    build: ./services/traffic
+    command: ["background"]
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_healthy }
+
+  traffic-spike:
+    profiles: [spike]
+    build: ./services/traffic
+    command: ["spike"]
+    restart: "no"
+    depends_on:
+      app: { condition: service_healthy }
+      prometheus: { condition: service_healthy }
+
   # --- Приложение и хранилища ------------------------------------------------
   db:
     image: postgres:17-alpine
