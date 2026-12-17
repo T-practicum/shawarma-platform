@@ -15,14 +15,18 @@ public class CheckoutPromoRepository {
 
     private final JdbcClient jdbc;
 
-    public Optional<PromoOffer> find(PromoCode code, boolean lock) {
+    public Optional<PromoOffer> findForCustomer(PromoCode code, long userId, boolean lock) {
         return jdbc.sql("""
                 SELECT id, place_id, user_id, discount_type, discount_value,
                        starts_at, expires_at, max_uses, used_count, disabled_at
-                FROM promo_codes
+                FROM promo_codes p
                 WHERE code = :code
-                """ + (lock ? "FOR NO KEY UPDATE" : ""))
+                  AND (NOT p.once_per_user OR NOT EXISTS (
+                      SELECT 1 FROM orders o WHERE o.user_id = :userId AND o.promo_code_id = p.id
+                  ))
+                """ + (lock ? "FOR NO KEY UPDATE OF p" : ""))
                 .param("code", code.value())
+                .param("userId", userId)
                 .query((row, index) -> {
                     var startsAt = row.getObject("starts_at", OffsetDateTime.class);
                     var expiresAt = row.getObject("expires_at", OffsetDateTime.class);

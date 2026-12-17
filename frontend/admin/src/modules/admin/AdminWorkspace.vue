@@ -681,6 +681,14 @@ async function confirmDisablePromo() {
         </div>
       </div>
 
+      <label class="promo-account-limit">
+        <input v-model="promoDraft.once_per_user" type="checkbox" :disabled="promoSubmitting" />
+        Один раз на аккаунт
+      </label>
+      <p v-if="promoDraft.once_per_user" class="small-label">
+        Один раз для всех точек вместе. Отмена заказа сохраняет использование.
+      </p>
+
       <div class="admin-row-2">
         <div class="field">
           <label for="promo-audience">Для кого</label>
@@ -859,6 +867,13 @@ async function confirmDisablePromo() {
 </template>
 
 <style scoped>
+.promo-account-limit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
 .admin-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

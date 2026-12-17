@@ -41,10 +41,33 @@ public record PromoCodeCreateRequest(
         Instant expiresAt,
 
         @JsonProperty("max_uses") @Positive @JsonDeserialize(using = IntegerDeserializer.class)
-        Long maxUses) {
+        Long maxUses,
+
+        @JsonProperty("once_per_user") @JsonDeserialize(using = FlagDeserializer.class)
+        boolean oncePerUser) {
 
     public CreatePromo toCommand() {
-        return new CreatePromo(code, userId, discountType, discountValue, startsAt, expiresAt, maxUses);
+        return new CreatePromo(code, userId, discountType, discountValue, startsAt, expiresAt, maxUses, oncePerUser);
+    }
+
+    public static class FlagDeserializer extends ValueDeserializer<Boolean> {
+        @Override
+        public Boolean deserialize(JsonParser parser, DeserializationContext context) {
+            if (!parser.currentToken().isBoolean()) {
+                return context.reportInputMismatch(Boolean.class, "Ожидается логическое значение JSON");
+            }
+            return parser.getBooleanValue();
+        }
+
+        @Override
+        public Boolean getAbsentValue(DeserializationContext context) {
+            return false;
+        }
+
+        @Override
+        public Boolean getNullValue(DeserializationContext context) {
+            return context.reportInputMismatch(Boolean.class, "Ожидается логическое значение JSON");
+        }
     }
 
     public static class IntegerDeserializer extends ValueDeserializer<Long> {

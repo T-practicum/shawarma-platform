@@ -270,6 +270,47 @@ describe('batch cart additions', () => {
 })
 
 describe('checkout outcomes and recovery', () => {
+  it.each([
+    { code: 'ORDER_TEMPORARILY_RESTRICTED', dependsOnCart: false },
+    { code: 'ACTIVE_ORDER_LIMIT_EXCEEDED', dependsOnCart: false },
+    { code: 'ORDER_COOLDOWN_ACTIVE', dependsOnCart: false },
+    { code: 'ORDER_QUANTITY_LIMIT_EXCEEDED', dependsOnCart: true },
+    { code: 'ORDER_VALUE_LIMIT_EXCEEDED', dependsOnCart: true },
+  ])('closes the attempt and handles cart changes for $code', async ({ code, dependsOnCart }) => {
+    login()
+    mockCheckout(body({ code, message: 'Лимит оформления', status: 409 }, 409))
+    const checkout = useCheckoutStore()
+    expect(await checkout.submit(cart)).toBeNull()
+    expect(checkout.state).toBe('refused')
+    expect(checkout.error).toBe('Лимит оформления')
+    expect(checkout.pendingAttempt).toBe(false)
+
+    checkout.clearStaleCartLimit(cartFingerprint({ ...cart, updated_at: '2026-11-18T12:05:00Z' }))
+    expect(checkout.error).toBe('Лимит оформления')
+    checkout.clearStaleCartLimit(cartFingerprint({ ...cart, items: [], total_amount: 0 }))
+    expect(checkout.error).toBe(dependsOnCart ? null : 'Лимит оформления')
+    expect(checkout.state).toBe(dependsOnCart ? 'idle' : 'refused')
+  })
+  it('uses the fallback when the limit message is missing', async () => {
+    login()
+    mockCheckout(body({ code: 'ORDER_COOLDOWN_ACTIVE' }, 409))
+    const checkout = useCheckoutStore()
+    await checkout.submit(cart)
+    expect(checkout.error).toContain('минута')
+  })
+  it('does not trust an unfamiliar conflict after checkout', async () => {
+    login()
+    mockCheckout(body({ code: 'UNKNOWN_CONFLICT', message: 'untrusted' }, 409))
+    const checkout = useCheckoutStore()
+    await checkout.submit(cart)
+    expect(checkout.state).toBe('unknown')
+    expect(checkout.error).not.toContain('untrusted')
+    const message = checkout.error
+    checkout.clearStaleCartLimit(cartFingerprint({ ...cart, items: [], total_amount: 0 }))
+    expect(checkout.state).toBe('unknown')
+    expect(checkout.error).toBe(message)
+    expect(checkout.pendingAttempt).toBe(true)
+  })
   it('replays a lost response using the original key and confirmed order only', async () => {
     login()
     let attempts = 0

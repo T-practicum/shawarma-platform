@@ -187,6 +187,8 @@ paths:
       description: |
         Промокод действует во всех точках. Поля `user_id`, `starts_at`, `expires_at`
         и `max_uses` задают адресата, срок действия и общий для всех точек лимит.
+        При `once_per_user: true` клиент может использовать код только один раз во всех
+        точках вместе, даже если общий лимит не задан. Отмена заказа сохраняет использование.
         Код уникален по всей платформе, включая коды отдельных точек и отключённые коды.
       requestBody:
         required: true
@@ -1325,8 +1327,10 @@ paths:
       operationId: createPlacePromoCode
       description: |
         Операция доступна действующему менеджеру своей точки. Точка определяется по пути.
-        Отсутствующий или `null` в `user_id` означает любого клиента. `max_uses: 1` задаёт
-        одноразовый промокод, `null` или отсутствие лимита допускает неограниченное число заказов.
+        Отсутствующий или `null` в `user_id` означает любого клиента. `max_uses: 1` допускает
+        одно использование на всех клиентов. При `null` или отсутствии `max_uses` общего лимита нет.
+        При `once_per_user: true` каждый клиент может применить код только один раз
+        независимо от общего лимита. Отмена заказа сохраняет использование.
         `starts_at` включается в интервал действия, `expires_at` исключается. Отсутствующая
         граница не ограничивает время действия. Время передаётся со смещением, точность хранения — микросекунды.
         Код уникален по всей платформе, включая отключённые коды.
@@ -1991,6 +1995,11 @@ components:
           format: int64
           minimum: 1
           nullable: true
+          description: Общий лимит использований. При пропуске или `null` действует только ограничение `once_per_user`, если оно включено.
+        once_per_user:
+          type: boolean
+          default: false
+          description: Один раз на аккаунт по всем точкам независимо от общего max_uses. Отмена сохраняет использование.
     PromoCodeCreatedResponse:
       type: object
       required: [promo_code_id, code]
@@ -2015,7 +2024,7 @@ components:
     PlacePromoCodeResponse:
       type: object
       required: [promo_code_id, code, discount_type, discount_value, user_id, starts_at, expires_at,
-                 max_uses, used_count, created_at, disabled_at]
+                 max_uses, once_per_user, used_count, created_at, disabled_at]
       properties:
         promo_code_id:
           type: integer
@@ -2052,7 +2061,10 @@ components:
           format: int64
           minimum: 1
           nullable: true
-          description: Лимит использований. `null` означает отсутствие лимита.
+          description: Общий лимит использований. При `null` общего лимита нет. Ограничение `once_per_user` действует независимо.
+        once_per_user:
+          type: boolean
+          description: Действует ограничение одним применением на аккаунт, включая отменённые заказы.
         used_count:
           type: integer
           format: int64

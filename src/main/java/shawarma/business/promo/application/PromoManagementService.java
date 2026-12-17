@@ -106,6 +106,7 @@ public class PromoManagementService {
                         startsAt,
                         expiresAt,
                         request.maxUses(),
+                        request.oncePerUser(),
                         createdAt)
                 .orElseThrow(() -> new ApiException(ErrorCode.PROMO_CODE_ALREADY_EXISTS, "Промокод уже существует"));
         return new CreatedPromo(id, request.code().value());
@@ -129,7 +130,8 @@ public class PromoManagementService {
             BigDecimal discountValue,
             Instant startsAt,
             Instant expiresAt,
-            Long maxUses) {}
+            Long maxUses,
+            boolean oncePerUser) {}
 
     public record CreatedPromo(long id, String code) {}
 

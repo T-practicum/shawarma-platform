@@ -57,6 +57,7 @@ const dirty = computed(
     draft.user_id !== '' ||
     draft.usageMode !== 'unlimited' ||
     draft.max_uses !== '' ||
+    draft.once_per_user ||
     draft.starts_at !== '' ||
     draft.expires_at !== '',
 )
@@ -85,7 +86,7 @@ const previewUsage = computed(() => {
     const uses = Number(draft.max_uses)
     return Number.isInteger(uses) && uses >= 1 ? `Лимит: ${uses} использований` : 'Укажите лимит'
   }
-  return 'Без ограничения использований'
+  return 'Без общего лимита'
 })
 
 const previewValidity = computed(() =>
@@ -315,7 +316,7 @@ async function submit() {
         </fieldset>
 
         <fieldset class="promo-fieldset">
-          <legend>Лимит использований</legend>
+          <legend>Общий лимит использований</legend>
           <div class="segmented" role="group" aria-label="Лимит использований">
             <button
               type="button"
@@ -375,6 +376,13 @@ async function submit() {
               {{ fieldErrors.max_uses }}
             </p>
           </div>
+          <label class="promo-account-limit">
+            <input v-model="draft.once_per_user" type="checkbox" :disabled="busy" />
+            Один раз на аккаунт
+          </label>
+          <p v-if="draft.once_per_user" class="small-label">
+            Даже если заказ отменён, тот же клиент не сможет применить код снова.
+          </p>
         </fieldset>
 
         <fieldset class="promo-fieldset">
@@ -496,7 +504,7 @@ async function submit() {
           </div>
           <div>
             <dt>Использования</dt>
-            <dd>{{ previewUsage }}</dd>
+            <dd>{{ previewUsage }}{{ draft.once_per_user ? ' · Один раз на аккаунт' : '' }}</dd>
           </div>
           <div>
             <dt>Срок действия</dt>
@@ -529,6 +537,13 @@ async function submit() {
 </template>
 
 <style scoped>
+.promo-account-limit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
 .promo-create-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);

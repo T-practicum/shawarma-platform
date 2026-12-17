@@ -363,6 +363,16 @@ class KitchenOrderStatusIntegrationTest {
     }
 
     @Test
+    void noShowUsesUfaDayOfReadinessEvenWhenCancelledLater() throws Exception {
+        long id = insertOrder(own, OrderStatus.READY);
+        jdbc.update("UPDATE orders SET ready_at = '2026-11-08T19:00Z' WHERE id = ?", id);
+        clock.set(Instant.parse("2026-11-09T19:00:00Z"));
+        update(id, cancellation(CancellationReason.CLIENT_NO_SHOW)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT no_show_date FROM orders WHERE id = ?", String.class, id))
+                .isEqualTo("2026-11-09");
+    }
+
+    @Test
     void noShowRequiresReadyTimestampAndExactThirtyMinutes() throws Exception {
         long id = insertOrder(own, OrderStatus.READY);
         jdbc.update("UPDATE orders SET ready_at = NULL WHERE id = ?", id);

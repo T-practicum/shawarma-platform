@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -62,6 +63,7 @@ class PromoCheckoutIntegrationTest {
     private static final String DISCOUNT_VALUE = "discount_value";
     private static final String MANAGER = "MANAGER";
     private static final String CODE_PATH = "$.code";
+    private static final String ONCE = "once_per_user";
 
     @Autowired
     private MockMvc mvc;
@@ -145,12 +147,27 @@ class PromoCheckoutIntegrationTest {
         assertThat(uses(code)).isEqualTo(1);
 
         for (int use = 2; use <= 3; use++) {
+            completeAndAdvance(owner);
             addItem(owner, firstPlace);
             order(owner, code).andExpect(status().isCreated());
         }
+        completeAndAdvance(owner);
         addItem(owner, firstPlace);
-        order(owner, code).andExpect(status().isConflict());
+        order(owner, code)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("PROMO_CODE_NOT_APPLICABLE"));
         assertThat(uses(code)).isEqualTo(3);
+    }
+
+    private void completeAndAdvance(Actor customer) {
+        jdbc.sql("""
+                UPDATE orders SET status = 'COMPLETED', completed_at = :now
+                WHERE user_id = :customer AND status = 'ACCEPTED'
+                """)
+                .param("now", clock.instant().atOffset(ZoneOffset.UTC))
+                .param("customer", customer.id())
+                .update();
+        clock.set(clock.instant().plusSeconds(60));
     }
 
     @Test
@@ -253,7 +270,7 @@ class PromoCheckoutIntegrationTest {
                 .andExpect(content().json("""
                         {"items":[{"promo_code_id":%d,"code":"%s","discount_type":"FIXED","discount_value":2,\
                                    "user_id":null,"starts_at":null,"expires_at":null,"max_uses":null,\
-                                   "used_count":0,"created_at":"%s","disabled_at":null}],"next_cursor":null}\
+                                   "once_per_user":false,"used_count":0,"created_at":"%s","disabled_at":null}],"next_cursor":null}\
                         """.formatted(firstId, firstCode, NOW), JsonCompareMode.STRICT));
     }
 
@@ -537,6 +554,98 @@ class PromoCheckoutIntegrationTest {
             checkout.get(10, TimeUnit.SECONDS);
         }
         assertThat(uses(code)).isZero();
+    }
+
+    @Test
+    void oncePerAccountSurvivesCancellationAcrossPlacesAndDoesNotAffectOtherCustomers() throws Exception {
+        String code = "ONCE-" + firstPlace.id();
+        mvc.perform(adminCreate(Map.of(CODE_FIELD, code, DISCOUNT_TYPE, "FIXED", DISCOUNT_VALUE, 2, ONCE, true)))
+                .andExpect(status().isCreated());
+        var owner = customerWithCart(firstPlace);
+        preview(owner, code).andExpect(status().isOk());
+        preview(owner, code).andExpect(status().isOk());
+        assertThat(uses(code)).isZero();
+        var response = order(owner, code).andExpect(status().isCreated()).andReturn();
+        long id = json.readTree(response.getResponse().getContentAsString())
+                .get("order_id")
+                .asLong();
+        mvc.perform(request(
+                        patch("/api/v1/kitchen/orders/{orderId}/status", id),
+                        staff(firstPlace, "COOK").token(),
+                        Map.of("status", "CANCELLED", "cancellation_reason", "OUT_OF_STOCK")))
+                .andExpect(status().isOk());
+
+        addItem(owner, secondPlace);
+        clock.set(NOW.plusSeconds(59));
+        order(owner, null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_COOLDOWN_ACTIVE"));
+        clock.set(NOW.plusSeconds(60));
+        preview(owner, code)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("PROMO_CODE_NOT_APPLICABLE"));
+        order(owner, code)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("PROMO_CODE_NOT_APPLICABLE"));
+        assertThat(uses(code)).isOne();
+        order(owner, null).andExpect(status().isCreated());
+        order(customerWithCart(secondPlace), code).andExpect(status().isCreated());
+        assertThat(uses(code)).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "0", "1", "\"true\""})
+    void rejectsNonBooleanOncePerUser(String flag) throws Exception {
+        mvc.perform(admin(post(ADMIN_PROMOS))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                {"code":"FLAG","discount_type":"FIXED","discount_value":1,"once_per_user":%s}\
+                """.formatted(flag)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath(CODE_PATH).value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void firstOrderLimitAppliesBeforeFullDiscountAndRejectsWithoutSpendingPromoOrKey() throws Exception {
+        var manager = staff(firstPlace, MANAGER);
+        String code = "FREEFIRST-" + firstPlace.id();
+        createPlacePromo(
+                firstPlace,
+                manager,
+                Map.of(CODE_FIELD, code, DISCOUNT_TYPE, "PERCENT", DISCOUNT_VALUE, 100, ONCE, true));
+        mvc.perform(request(get(MANAGEMENT, firstPlace.id()), manager.token(), null))
+                .andExpect(jsonPath("$.items[0].once_per_user").value(true));
+        var customer = customerWithCart(firstPlace);
+        String key = UUID.randomUUID().toString();
+        setPrice(firstPlace, "4000.01");
+        preview(customer, code)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_amount").value(0));
+        mvc.perform(request(post(ORDERS), customer.token(), Map.of("promo_code", code))
+                        .header("Idempotency-Key", key))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ORDER_VALUE_LIMIT_EXCEEDED"));
+        assertThat(uses(code)).isZero();
+        setPrice(firstPlace, "4000");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(request(post(ORDERS), customer.token(), Map.of("promo_code", code))
+                            .header("Idempotency-Key", key))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.subtotal_amount").value(4000));
+        }
+        assertThat(uses(code)).isOne();
+        clock.set(NOW.plusSeconds(60));
+        addItem(customer, secondPlace);
+        order(customer, null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(CODE_PATH).value("ACTIVE_ORDER_LIMIT_EXCEEDED"));
+    }
+
+    private void setPrice(Place place, String price) {
+        jdbc.sql("UPDATE menu_items SET base_price = :price WHERE id = :id")
+                .param("price", new BigDecimal(price))
+                .param("id", place.menuItemId())
+                .update();
     }
 
     private Place createPlace() {

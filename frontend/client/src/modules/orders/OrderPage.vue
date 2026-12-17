@@ -74,6 +74,7 @@ function repeatOrder() {
             </template>
             <ol v-if="step >= 0" class="order-steps" aria-label="Готовность заказа"><li v-for="(label,index) in ['Принят', 'Готовим', 'Можно забирать']" :key="label" :class="{ 'order-step--done': step >= index }" :aria-current="step === index ? 'step' : undefined"><span><Check v-if="step > index" :size="16" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>{{ label }}</li></ol>
             <p v-if="order.data.value.cancellation_reason" class="cancellation-reason">{{ reasons[order.data.value.cancellation_reason] }}</p><p v-if="order.data.value.cancellation_comment" class="muted">{{ order.data.value.cancellation_comment }}</p>
+            <p v-if="order.data.value.cancellation_reason === 'CLIENT_NO_SHOW'" class="small muted">После двух неявок за 30 дней новые заказы недоступны 72 часа. Если несколько заказов в одной точке были готовы в один день по времени Уфы, учитывается только первая неявка.</p>
             <p v-if="order.data.value.ready_at" class="small muted">Готов с {{ formatTime(order.data.value.ready_at) }}</p><p v-if="order.data.value.completed_at" class="small muted">Выдан {{ formatDate(order.data.value.completed_at) }}</p><p v-if="order.data.value.cancelled_at" class="small muted">Отменён {{ formatDate(order.data.value.cancelled_at) }}</p>
           </section>
           <Notifications v-if="provider && !['COMPLETED', 'CANCELLED'].includes(order.data.value.status)" :order-id="order.data.value.order_id" />

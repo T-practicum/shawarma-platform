@@ -13,6 +13,7 @@ public record ManagedPromoCode(
         OffsetDateTime startsAt,
         OffsetDateTime expiresAt,
         Long maxUses,
+        boolean oncePerUser,
         long usedCount,
         OffsetDateTime createdAt,
         OffsetDateTime disabledAt) {}

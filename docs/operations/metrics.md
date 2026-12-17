@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | `shawarma_orders_created_total` | Counter | `place_id` | Успешно оформленные заказы | `OrderCreationService` (после коммита) |
 | `shawarma_order_amount_rub` (`_count`, `_sum`, `_bucket`) | Summary / Histogram | `place_id` | Сумма заказа в рублях (GMV, средний чек, перцентили) | `OrderCreationService` (после коммита) |
-| `shawarma_orders_rejected_total` | Counter | `reason` | Отклонённые попытки оформить заказ (`CART_EMPTY`, `PLACE_NOT_ACCEPTING_ORDERS`, `ITEM_UNAVAILABLE`, `ORDER_AMOUNT_LIMIT_EXCEEDED`, `VALIDATION_ERROR`) | `OrderCreationService` |
+| `shawarma_orders_rejected_total` | Counter | `reason` | Отклонённые попытки оформить заказ по коду ошибки, включая отказы по лимитам и промокодам | `OrderCreationService` |
 | `shawarma_orders_status_transitions_total` | Counter | `place_id`, `status` | Переходы заказов на кухне (`COOKING`, `READY`, `COMPLETED`, `CANCELLED`) | `KitchenOrderStatusService` (после коммита) |
 | `shawarma_orders_cancelled_total` | Counter | `place_id`, `reason` | Отмены заказов по бизнес-причинам (`OUT_OF_STOCK`, `KITCHEN_OVERLOADED`, `TECHNICAL_FAILURE`, `CLIENT_CANCELLED`, `CLIENT_NO_SHOW`) | `KitchenOrderStatusService` (после коммита) |
 | `shawarma_orders_queue_wait_seconds` (`_bucket`, `_sum`, `_count`) | Timer / Histogram | `place_id` | Время ожидания заказа в очереди до начала готовки (`cooking_started_at - created_at`) | `KitchenOrderStatusService` (после коммита) |
@@ -19,6 +19,8 @@
 | `shawarma_auth_logins_total` | Counter | `actor` (`customer` / `employee`), `result` (`success` / `failure`) | Попытки входа клиентов и сотрудников | `CustomerAuthService`, `EmployeeLoginService` |
 
 Все метрики приложения имеют общий тег `application="shawarma"` и ограниченную кардинальность (без `user_id`, `order_id`, телефонов и логинов).
+
+Для [лимитов оформления](../requirements/shared/platform_specification.md#2а-ограничения-на-оформление) используем причины `ORDER_TEMPORARILY_RESTRICTED`, `ACTIVE_ORDER_LIMIT_EXCEEDED`, `ORDER_COOLDOWN_ACTIVE`, `ORDER_QUANTITY_LIMIT_EXCEEDED`, `ORDER_VALUE_LIMIT_EXCEEDED`. Счётчик учитывает попытки, поэтому несколько отказов могут относиться к одному клиенту. Неявки отслеживаем отдельно по `shawarma_orders_cancelled_total{reason="CLIENT_NO_SHOW"}` в разрезе точек.
 
 ## Предлагаемые пороги алертов (на согласование с Backend и QA)
 

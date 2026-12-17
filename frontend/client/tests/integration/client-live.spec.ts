@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { randomInt } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -13,7 +13,7 @@ test.beforeAll(() => {
   expect(containers.some((entry: { Service: string; State: string }) => entry.Service === 'app' && entry.State === 'running')).toBe(true)
 })
 
-test('real mobile Vue flow through production proxy, reload and kitchen', async ({ page }) => {
+async function createPickup(page: Page) {
   const publicResponse = await page.request.get('/api/v1/business/places')
   expect(publicResponse.status()).toBe(200)
   const places = await publicResponse.json() as { id: number; status: string; name: string }[]
@@ -42,6 +42,11 @@ test('real mobile Vue flow through production proxy, reload and kitchen', async 
   const staff = await page.request.post('/api/v1/business/auth/login', { data: { username: place!.id === 1 ? 'dev_vuz_cook' : 'dev_hub_cook', password: 'shawarma-dev' } })
   expect(staff.status()).toBe(200)
   const credentials = await staff.json() as { access_token: string }
+  return { orderId, credentials }
+}
+
+test('real mobile Vue flow through production proxy, reload and kitchen', async ({ page }) => {
+  const { orderId, credentials } = await createPickup(page)
   for (const status of ['COOKING', 'READY']) {
     const updated = await page.request.patch(`/api/v1/kitchen/orders/${orderId}/status`, { headers: { Authorization: `Bearer ${credentials.access_token}` }, data: { status } })
     expect(updated.status()).toBe(200)
@@ -55,15 +60,10 @@ test('real mobile Vue flow through production proxy, reload and kitchen', async 
   await page.getByRole('button', { name: 'Обновить состояние заказа' }).click()
   await expect(page.getByRole('heading', { name: 'Заказ выдан', exact: true })).toBeVisible()
 
-  // Accept a second real order, then verify the kitchen's cancellation details in the client.
-  await page.goto(`/places/${place!.id}/items/${dish.id}`)
-  await page.getByRole('button', { name: /Добавить ·/ }).click()
-  await expect(page.getByText('Блюдо добавлено в корзину', { exact: true })).toBeVisible()
-  await page.goto('/cart')
-  await page.getByRole('button', { name: /Заказать ·/ }).click()
-  await expect(page).toHaveURL(/\/orders\/\d+$/)
-  const cancelledId = Number(new URL(page.url()).pathname.split('/').at(-1))
-  expect(cancelledId).not.toBe(orderId)
+})
+
+test('shows kitchen cancellation for a new customer', async ({ page }) => {
+  const { orderId: cancelledId, credentials } = await createPickup(page)
   const cancelled = await page.request.patch(`/api/v1/kitchen/orders/${cancelledId}/status`, {
     headers: { Authorization: `Bearer ${credentials.access_token}` },
     data: { status: 'CANCELLED', cancellation_reason: 'TECHNICAL_FAILURE', cancellation_comment: 'Проверка отображения причины' },
