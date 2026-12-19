@@ -266,14 +266,28 @@ test('restores session via refresh, recovers from 401 on queue, and logs out', a
   await expect(page.locator('#order-107')).toBeVisible()
   expect(api.refreshCalls()).toEqual(['1'])
 
-  // Simulate 401 on a private read -> single refresh + retry succeeds
+  // The old card stays visible while the queue recovers from a 401.
+  const waitForQueue = (status: number) =>
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v1/kitchen/orders' &&
+        response.status() === status,
+    )
   api.forceQueue401Once()
-  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await Promise.all([
+    waitForQueue(401),
+    waitForQueue(200),
+    page.getByRole('button', { name: 'Обновить', exact: true }).click(),
+  ])
   await expect(page.locator('#order-107')).toBeVisible()
   expect(api.refreshCalls()).toEqual(['1', '1'])
 
   // Explicit logout revokes server session with X-Auth-Request: 1
-  await page.getByRole('button', { name: 'Выйти из аккаунта' }).click()
+  const [logout] = await Promise.all([
+    page.waitForResponse('/api/v1/business/auth/logout'),
+    page.getByRole('button', { name: 'Выйти из аккаунта' }).click(),
+  ])
+  expect(logout.status()).toBe(204)
   await expect(page).toHaveURL(/\/login/)
   expect(api.logoutCalls()).toEqual(['1'])
 })
