@@ -492,7 +492,7 @@ test('menu shows an add refusal beside the dish and keeps keyboard focus', async
   expect(backend.state.carts[7]).toBeUndefined()
 })
 
-test('only a missed pickup explains the no-show restriction', async ({ page }) => {
+test('only a missed pickup explains the no-show restriction', { tag: '@desktop-only' }, async ({ page }) => {
   const backend = new FixtureBackend()
   backend.state.orders[7] = [
     { ...completedOrder(105), status: 'CANCELLED', completed_at: null, ready_at: '2026-11-18T12:10:00Z', cancelled_at: '2026-11-18T12:45:00Z', cancellation_reason: 'CLIENT_NO_SHOW' },
@@ -509,7 +509,7 @@ test('only a missed pickup explains the no-show restriction', async ({ page }) =
   await expect(hint).toHaveCount(0)
 })
 
-test('cart limits are available on hover and keyboard focus without moving checkout', async ({ page }) => {
+test('cart limits are available on hover and keyboard focus without moving checkout', { tag: '@desktop-only' }, async ({ page }) => {
   const backend = new FixtureBackend()
   await installBackend(page, backend)
   await addClassic(page)
@@ -536,7 +536,7 @@ test('cart limits are available on hover and keyboard focus without moving check
   await expect(info).toBeFocused()
 })
 
-test.describe('touch cart limits', () => {
+test.describe('touch cart limits', { tag: '@mobile-only' }, () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 760 } })
   test('tap toggles the hint and tapping elsewhere closes it', async ({ page }) => {
     const backend = new FixtureBackend()
@@ -598,7 +598,7 @@ test('promo validation leaves the cart intact and a full discount reaches checko
   expect(backend.createCount).toBe(1)
 })
 
-test('order limit keeps cart editable and allows a new attempt', async ({ page }) => {
+test('order limit keeps cart editable and allows a new attempt', { tag: '@desktop-only' }, async ({ page }) => {
   const backend = new FixtureBackend()
   await installBackend(page, backend)
   await addClassic(page)
@@ -627,7 +627,7 @@ for (const scenario of [
     message: 'Лимит на активные заказы за последние 24 часа — 30 шт. В этом заказе доступно 30 шт.',
   },
 ]) {
-  test('order limit clears after editing the cart without reload for ' + scenario.code, async ({ page }) => {
+  test('order limit clears after editing the cart without reload for ' + scenario.code, { tag: '@desktop-only' }, async ({ page }) => {
     const backend = new FixtureBackend()
     if (scenario.quantity > 30) backend.state.orders[7] = [completedOrder(104)]
     await installBackend(page, backend)
@@ -651,7 +651,7 @@ for (const scenario of [
   })
 }
 
-test('order limit allows reducing a 4320 ₽ cart after a refusal and reload', async ({ page }) => {
+test('order limit allows reducing a 4320 ₽ cart after a refusal and reload', { tag: '@desktop-only' }, async ({ page }) => {
   const backend = new FixtureBackend()
   await installBackend(page, backend)
   await addClassic(page)
@@ -1085,7 +1085,7 @@ test('a private 401 returns to login with the same context', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Войдите, чтобы продолжить заказ' })).toBeVisible()
 })
 
-test('an unreadable 404 is not treated as a missing order', async ({ page }) => {
+test('an unreadable 404 is not treated as a missing order', { tag: '@desktop-only' }, async ({ page }) => {
   const backend = new FixtureBackend(); await installBackend(page, backend); await addClassic(page)
   await page.route('**/api/v1/orders/999', route => route.fulfill({ status: 404, contentType: 'text/html', body: '<html>Bad gateway</html>' }))
   await page.goto('/orders/999')
@@ -1122,7 +1122,7 @@ test('keyboard deletion focuses an enabled neighbour and the empty-cart heading'
   await expect(page.getByRole('heading', { name: 'Корзина пока пустая', exact: true })).toBeFocused()
 })
 
-test('a lazy failure inside the desktop item dialog preserves choices and checkout recovery', async ({ page }) => {
+test('a lazy failure inside the desktop item dialog preserves choices and checkout recovery', { tag: '@desktop-only' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const backend = new FixtureBackend(); backend.postCommitStatus = 500; await installBackend(page, backend); await addClassic(page)
   await page.getByRole('button', { name: /Заказать ·/ }).click()
@@ -1144,7 +1144,7 @@ test('a lazy failure inside the desktop item dialog preserves choices and checko
   expect(backend.createCount).toBe(1)
 })
 
-test('an unsaved draft prevents reload from the desktop update action', async ({ page }) => {
+test('an unsaved draft prevents reload from the desktop update action', { tag: '@desktop-only' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const backend = new FixtureBackend(); await installBackend(page, backend)
   await page.goto('/places/1/items/13')
@@ -1170,13 +1170,11 @@ test('session restores on reload via refresh, recovers a read from 401, and revo
   const backend = new FixtureBackend()
   await installBackend(page, backend)
   let refreshCount = 0
-  let logoutHeader: string | null = null
   let forceCart401Once = false
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     if (path.endsWith('/auth/refresh')) refreshCount += 1
-    if (path.endsWith('/auth/logout')) logoutHeader = request.headers()['x-auth-request'] ?? null
     if (forceCart401Once && path.endsWith('/cart')) {
       forceCart401Once = false
       return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'AUTHENTICATION_FAILED', status: 401 }) })
@@ -1199,9 +1197,14 @@ test('session restores on reload via refresh, recovers a read from 401, and revo
   expect(refreshCount).toBe(2)
 
   await page.getByLabel('Меню аккаунта').click()
-  await page.getByRole('button', { name: 'Выйти' }).click()
+  const [logoutResponse] = await Promise.all([
+    page.waitForResponse('/api/v1/auth/logout'),
+    page.getByRole('button', { name: 'Выйти' }).click(),
+  ])
+  expect(logoutResponse.request().method()).toBe('POST')
+  expect(logoutResponse.request().headers()['x-auth-request']).toBe('1')
+  expect(logoutResponse.status()).toBe(204)
   await expect(page).toHaveURL('/')
-  expect(logoutHeader).toBe('1')
   await page.goto('/cart')
   await expect(page).toHaveURL(/\/login/)
 })
