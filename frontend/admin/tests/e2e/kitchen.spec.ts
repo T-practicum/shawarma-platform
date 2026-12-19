@@ -121,10 +121,14 @@ async function login(page: Page) {
   await expect(page.locator('#order-107')).toBeVisible()
 }
 
-test('login, snapshot, reload and complete the order', async ({ page }) => {
+test('cook cannot access menu creation and can complete an order after reload', async ({ page }) => {
   const api = await fixture(page)
   await login(page)
   await expect(page.getByRole('link', { name: 'Меню', exact: true })).toHaveCount(0)
+  await page.goto('/menu/new')
+  await expect(page).toHaveURL('/kitchen')
+  await expect(page.getByRole('heading', { name: /^Кухня/ })).toBeVisible()
+
   await page.reload()
   await expect(page.locator('#order-107')).toBeVisible()
   await page.goto('/kitchen/orders/107')
