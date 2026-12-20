@@ -31,6 +31,7 @@ resource "grafana_oncall_route" "telegram" {
 
 # --- Grafana IRM + Alerting для Synthetic Monitoring -------------------------
 
+# Входная интеграция IRM (тип grafana_alerting — отдельный от alertmanager из-за формата JSON)
 resource "grafana_oncall_integration" "synthetics" {
   name = "${var.grafana_resource_prefix} Shawarma Synthetics"
   type = "grafana_alerting"
@@ -40,6 +41,7 @@ resource "grafana_oncall_integration" "synthetics" {
   }
 }
 
+# привязываем к IRM точке отправку в Телеграм
 resource "grafana_oncall_route" "synthetics_telegram" {
   count = var.grafana_telegram_channel_id != "" ? 1 : 0
 
@@ -54,6 +56,7 @@ resource "grafana_oncall_route" "synthetics_telegram" {
   }
 }
 
+# Contact Point в Grafana Alerting: отправляет ВНУТРЕННИЕ алерты Synthetics на webhook-URL IRM-интеграции
 resource "grafana_contact_point" "synthetics" {
   name = "${var.grafana_resource_prefix} Shawarma Synthetics"
 
@@ -63,6 +66,7 @@ resource "grafana_contact_point" "synthetics" {
   }
 }
 
+# настраиваем политику: уведомления Grafana Alerting группирует алерты и направляет в IRM
 resource "grafana_notification_policy" "default" {
   contact_point   = grafana_contact_point.synthetics.name
   group_by        = ["grafana_folder", "alertname"]
