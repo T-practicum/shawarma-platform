@@ -12,8 +12,15 @@
 | `MEDIA_S3_ACCESS_KEY` | 24 символа (`A-Za-z0-9`) | Ключ доступа приложения к бакету SeaweedFS S3 |
 | `MEDIA_S3_SECRET_KEY` | 40 символов (`A-Za-z0-9`) | Секретный ключ приложения для SeaweedFS S3 |
 | `GRAFANA_PASSWORD` | 32 символа (`A-Za-z0-9`) | Пароль администратора Grafana (`GRAFANA_USER`) |
+| `GATEWAY_DB_PASSWORD` | 40 символов (`A-Za-z0-9`) | Пароль роли PostgreSQL `bots_gateway` для БД шлюза ботов |
+| `INTEGRATION_IDENTITY_TOKEN` | 48 символов (`A-Za-z0-9`) | Токен `bots-gateway → app` для `/internal/v1/external-auth/*` (должен отличаться от `INTEGRATION_ORDER_EVENTS_TOKEN`) |
+| `INTEGRATION_ORDER_EVENTS_TOKEN` | 48 символов (`A-Za-z0-9`) | Токен `bots-gateway → app` для чтения ленты статусов заказов (`/internal/v1/order-events`, `/internal/v1/order-statuses`) |
+| `MAX_WEBHOOK_SECRET` | 40 символов (`A-Za-z0-9`, допустимо `A-Za-z0-9_-`, 5–256) | Секрет заголовка `X-Max-Bot-Api-Secret` для входящих вебхуков MAX (при `MAX_ENABLED=true`) |
+| `TELEGRAM_WEBHOOK_SECRET` | 40 символов (`A-Za-z0-9`, допустимо `A-Za-z0-9_-`, 1–256) | Секрет заголовка `X-Telegram-Bot-Api-Secret-Token` для вебхуков Telegram (только при `TELEGRAM_ENABLED=true`) |
 
-Ограничение алфавита `A-Za-z0-9` для паролей и ключей S3 гарантирует, что значения не содержат `$`, кавычек и спецсимволов URL, поэтому не ломают Docker Compose, `.env`, bash и строки подключения JDBC/S3.
+Токены самих ботов (`MAX_BOT_TOKEN` из кабинета MAX и `TELEGRAM_BOT_TOKEN` из `@BotFather`) не генерируются локально — их нужно скопировать из внешнего сервиса в тот же раздел Infisical (`/app`).
+
+Ограничение алфавита `A-Za-z0-9` для паролей, ключей S3 и токенов интеграции гарантирует, что значения не содержат `$`, кавычек и спецсимволов URL, поэтому не ломают Docker Compose, `.env`, bash и строки подключения JDBC/S3.
 
 ## Скрипт генерации
 
@@ -33,6 +40,13 @@ items = {
     "MEDIA_S3_ACCESS_KEY": gen(24),
     "MEDIA_S3_SECRET_KEY": gen(40),
     "GRAFANA_PASSWORD": gen(32),
+    # Bots Gateway (нужны при BOTS_COMPOSE_PROFILE=server)
+    "GATEWAY_DB_PASSWORD": gen(40),
+    "INTEGRATION_IDENTITY_TOKEN": gen(48),
+    "INTEGRATION_ORDER_EVENTS_TOKEN": gen(48),
+    "MAX_WEBHOOK_SECRET": gen(40),
+    # Опционально, только при TELEGRAM_ENABLED=true:
+    # "TELEGRAM_WEBHOOK_SECRET": gen(40),
 }
 
 for k, v in items.items():
@@ -47,4 +61,4 @@ EOF
 3. После обновления секретов в Infisical примените конфигурацию на сервере (workflow `Ansible` или ручное обновление `production.env`).
 
 > [!WARNING]
-> При ротации секретов на **уже работающем** стенде одной замены значений в Infisical / `production.env` недостаточно для `DB_PASSWORD` и `GRAFANA_PASSWORD` — требуется также сменить пароли внутри PostgreSQL и Grafana. Порядок действий при ротации описан в [runbooks/update-env.md](update-env.md).
+> При ротации секретов на **уже работающем** стенде одной замены значений в Infisical / `production.env` недостаточно для `DB_PASSWORD`, `GATEWAY_DB_PASSWORD` и `GRAFANA_PASSWORD` — требуется также сменить пароли соответствующих ролей внутри PostgreSQL (`shawarma`, `bots_gateway`) и в Grafana. При ротации `MAX_WEBHOOK_SECRET` / `TELEGRAM_WEBHOOK_SECRET` нужно повторно зарегистрировать webhook у провайдера с новым секретом (см. [runbooks/first-deploy.md](first-deploy.md) и [runbooks/update-env.md](update-env.md)).
