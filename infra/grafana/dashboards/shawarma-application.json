@@ -4,7 +4,7 @@
   "tags": ["shawarma", "application", "red", "golden-signals"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "15s",
   "time": { "from": "now-1h", "to": "now" },
   "links": [
@@ -252,11 +252,24 @@
       "gridPos": { "h": 7, "w": 12, "x": 0, "y": 21 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        { "expr": "hikaricp_connections_active", "legendFormat": "Active" },
-        { "expr": "hikaricp_connections_idle", "legendFormat": "Idle" },
-        { "expr": "hikaricp_connections_pending", "legendFormat": "Pending" },
-        { "expr": "hikaricp_connections_max", "legendFormat": "Max" }
-      ]
+        { "refId": "A", "expr": "hikaricp_connections_active", "legendFormat": "Active" },
+        { "refId": "B", "expr": "hikaricp_connections_idle", "legendFormat": "Idle" },
+        { "refId": "C", "expr": "hikaricp_connections_pending", "legendFormat": "Pending" },
+        { "refId": "D", "expr": "hikaricp_connections_max", "legendFormat": "Max" },
+        { "refId": "E", "expr": "100 * hikaricp_connections_active{job=\"app\"} / (hikaricp_connections_max{job=\"app\"} > 0)", "legendFormat": "Пул занят, %" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": [{
+          "matcher": { "id": "byFrameRefID", "options": "E" },
+          "properties": [
+            { "id": "unit", "value": "percent" },
+            { "id": "custom.axisPlacement", "value": "right" },
+            { "id": "min", "value": 0 },
+            { "id": "max", "value": 100 }
+          ]
+        }]
+      }
     },
     {
       "id": 11,
@@ -265,11 +278,23 @@
       "gridPos": { "h": 7, "w": 12, "x": 12, "y": 21 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        { "expr": "sum(jvm_memory_used_bytes{area=\"heap\"})", "legendFormat": "Heap Used" },
-        { "expr": "sum(jvm_memory_committed_bytes{area=\"heap\"})", "legendFormat": "Heap Committed" },
-        { "expr": "sum(jvm_memory_max_bytes{area=\"heap\"})", "legendFormat": "Heap Max" }
+        { "refId": "A", "expr": "sum(jvm_memory_used_bytes{area=\"heap\"})", "legendFormat": "Heap Used" },
+        { "refId": "B", "expr": "sum(jvm_memory_committed_bytes{area=\"heap\"})", "legendFormat": "Heap Committed" },
+        { "refId": "C", "expr": "sum(jvm_memory_max_bytes{area=\"heap\"})", "legendFormat": "Heap Max" },
+        { "refId": "E", "expr": "100 * sum by (instance) (jvm_memory_used_bytes{area=\"heap\",job=\"app\"}) / sum by (instance) (jvm_memory_max_bytes{area=\"heap\",job=\"app\"} > 0)", "legendFormat": "Heap занят, %" }
       ],
-      "fieldConfig": { "defaults": { "unit": "bytes" } }
+      "fieldConfig": {
+        "defaults": { "unit": "bytes" },
+        "overrides": [{
+          "matcher": { "id": "byFrameRefID", "options": "E" },
+          "properties": [
+            { "id": "unit", "value": "percent" },
+            { "id": "custom.axisPlacement", "value": "right" },
+            { "id": "min", "value": 0 },
+            { "id": "max", "value": 100 }
+          ]
+        }]
+      }
     },
     {
       "id": 12,
