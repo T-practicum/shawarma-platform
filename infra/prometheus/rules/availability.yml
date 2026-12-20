@@ -38,3 +38,11 @@ groups:
         annotations:
           summary: "Недоступен источник метрик {{ $labels.job }}"
           description: "Экспортер {{ $labels.job }} ({{ $labels.instance }}) не отвечает больше 2 минут."
+
+      - alert: BotsGatewayDown
+        expr: up{job="bots-gateway"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Bots Gateway недоступен для Prometheus более двух минут"
