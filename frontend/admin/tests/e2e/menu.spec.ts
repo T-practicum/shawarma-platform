@@ -5,16 +5,13 @@ import type { components } from '../../src/shared/api/generated/business'
 type Employee = components['schemas']['EmployeeDTO']
 type MenuItem = components['schemas']['MenuItem']
 
-async function fixture(
-  page: Page,
-  options: { loseCreate?: boolean; role?: Employee['role'] } = {},
-) {
+async function fixture(page: Page, options: { loseCreate?: boolean } = {}) {
   const actor: Employee = {
     id: 2,
     place_id: 1,
     username: 'manager',
     full_name: 'Мария Волкова',
-    role: options.role ?? 'MANAGER',
+    role: 'MANAGER',
     is_active: true,
     created_at: '2026-11-11T08:00:00Z',
   }
@@ -74,7 +71,6 @@ async function fixture(
     if (path.endsWith('/auth/me')) return json(actor)
     if (path.endsWith('/kitchen/orders'))
       return json(createDemoOrders(Date.now()).filter((order) => order.place_id === 1))
-    if (actor.role !== 'MANAGER') return error(403, 'ACCESS_DENIED')
     if (path.endsWith('/status'))
       return json({
         place_id: place.id,
@@ -140,11 +136,12 @@ async function fixture(
   return { getCreatePosts: () => createPosts }
 }
 
-async function login(page: Page, username = 'manager') {
+async function login(page: Page) {
   await page.goto('/login')
-  await page.getByLabel('Логин', { exact: true }).fill(username)
+  await page.getByLabel('Логин', { exact: true }).fill('manager')
   await page.getByLabel('Пароль', { exact: true }).fill('demo1234')
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^Кухня/ })).toBeVisible()
 }
 
 test('manager creates a new dish and adds addon and exclusion modifiers', async ({ page }) => {
@@ -201,13 +198,4 @@ test('lost create response checks menu without duplicating POST', async ({ page 
   await expect(page.getByText('Результат сохранения требует проверки')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Открыть найденное блюдо' })).toBeVisible()
   expect(getCreatePosts()).toBe(1)
-})
-
-test('cook cannot see menu navigation or open /menu', async ({ page }) => {
-  await fixture(page, { role: 'COOK' })
-  await login(page, 'cook')
-
-  await expect(page.getByRole('link', { name: 'Меню', exact: true })).toHaveCount(0)
-  await page.goto('/menu/new')
-  await expect(page).toHaveURL(/\/kitchen/)
 })

@@ -29,6 +29,52 @@ resource "grafana_oncall_route" "telegram" {
   }
 }
 
+# --- Grafana IRM + Alerting для Synthetic Monitoring -------------------------
+
+# Входная интеграция IRM (тип grafana_alerting — отдельный от alertmanager из-за формата JSON)
+resource "grafana_oncall_integration" "synthetics" {
+  name = "${var.grafana_resource_prefix} Shawarma Synthetics"
+  type = "grafana_alerting"
+
+  default_route {
+    escalation_chain_id = grafana_oncall_escalation_chain.default.id
+  }
+}
+
+# привязываем к IRM точке отправку в Телеграм
+resource "grafana_oncall_route" "synthetics_telegram" {
+  count = var.grafana_telegram_channel_id != "" ? 1 : 0
+
+  integration_id      = grafana_oncall_integration.synthetics.id
+  escalation_chain_id = grafana_oncall_escalation_chain.default.id
+  routing_regex       = ".*"
+  position            = 0
+
+  telegram {
+    enabled = true
+    id      = var.grafana_telegram_channel_id
+  }
+}
+
+# Contact Point в Grafana Alerting: отправляет ВНУТРЕННИЕ алерты Synthetics на webhook-URL IRM-интеграции
+resource "grafana_contact_point" "synthetics" {
+  name = "${var.grafana_resource_prefix} Shawarma Synthetics"
+
+  oncall {
+    url                     = grafana_oncall_integration.synthetics.link
+    disable_resolve_message = false
+  }
+}
+
+# настраиваем политику: уведомления Grafana Alerting группирует алерты и направляет в IRM
+resource "grafana_notification_policy" "default" {
+  contact_point   = grafana_contact_point.synthetics.name
+  group_by        = ["grafana_folder", "alertname"]
+  group_wait      = "30s"
+  group_interval  = "5m"
+  repeat_interval = "4h"
+}
+
 # --- Synthetic Monitoring (внешний Uptime для 4 эндпоинтов) ------------------
 
 data "grafana_synthetic_monitoring_probes" "main" {}
@@ -89,5 +135,24 @@ resource "grafana_synthetic_monitoring_check" "uptime" {
   depends_on = [
     cloudflare_dns_record.site,
     cloudflare_dns_record.grafana,
+  ]
+}
+
+resource "grafana_synthetic_monitoring_check_alerts" "uptime" {
+  for_each = grafana_synthetic_monitoring_check.uptime
+
+  check_id = each.value.id
+
+  alerts = [
+    {
+      name      = "ProbeFailedExecutionsTooHigh"
+      threshold = 1
+      period    = "15m"
+    },
+    {
+      name      = "TLSTargetCertificateCloseToExpiring"
+      threshold = 14
+      period    = ""
+    },
   ]
 }

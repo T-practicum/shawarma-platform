@@ -2,7 +2,7 @@
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, MapPin, Navigation, Trash2, ShoppingBag, LoaderCircle, CircleAlert, ReceiptText } from '@lucide/vue'
+import { ArrowLeft, MapPin, Navigation, Trash2, ShoppingBag, LoaderCircle, CircleAlert, Info, ReceiptText } from '@lucide/vue'
 import { api, ApiError, errorMessage, promoCodeSchema, type Order } from '@/shared/api'
 import { cartKey } from '@/shared/api/cache'
 import { formatMoney } from '@/shared/lib/money'
@@ -16,12 +16,17 @@ import StatePanel from '@/shared/ui/StatePanel.vue'
 import StatusBadge from '@/shared/ui/StatusBadge.vue'
 import QuantityControl from '@/shared/ui/QuantityControl.vue'
 import AppDialog from '@/shared/ui/AppDialog.vue'
+import Notifications from '../miniapp/Notifications.vue'
+import { provider, type Provider } from '../miniapp/launch'
 
 const session = useSessionStore()
 const commands = useCartCommands()
 const checkout = useCheckoutStore()
+const notify = ref<Provider>()
 const router = useRouter()
 const clearDialog = ref(false)
+const limitsHint = ref<'hover' | 'open' | null>(null)
+const limitsTrigger = ref<HTMLButtonElement>()
 const localError = ref('')
 const recoveredOrders = ref<Order[]>([])
 const promoInput = ref<HTMLInputElement>()
@@ -42,6 +47,25 @@ const canOrder = computed(() => canCheckout.value && !promoPending.value && (!pr
 const total = computed(() => appliedPromo.value?.total_amount ?? cart.data.value?.total_amount)
 const menuLink = computed(() => placeId.value ? `/places/${placeId.value}` : '/')
 const message = computed(() => localError.value || checkout.error || commands.error)
+
+function hoverLimits(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && !limitsHint.value) limitsHint.value = 'hover'
+}
+
+watch(limitsHint, (visible, _, onCleanup) => {
+  if (!visible) return
+  function dismiss(event: Event) {
+    if (event instanceof KeyboardEvent ? event.key === 'Escape' : !limitsTrigger.value?.contains(event.target as Node)) {
+      limitsHint.value = null
+    }
+  }
+  document.addEventListener('keydown', dismiss)
+  document.addEventListener('pointerdown', dismiss)
+  onCleanup(() => {
+    document.removeEventListener('keydown', dismiss)
+    document.removeEventListener('pointerdown', dismiss)
+  })
+})
 
 function resetPromoPreview() {
   promoRequest?.abort()
@@ -67,7 +91,11 @@ watch(() => [session.user?.user_id, cart.data.value?.cart_id] as const, ([userId
   const saved = readPromoDraft(userId, cartId)
   if (saved) promoCode.value = saved
 }, { immediate: true })
-watch(() => cart.data.value && cartFingerprint(cart.data.value), () => {
+const fingerprint = computed(() => cart.data.value && cartFingerprint(cart.data.value))
+watch([fingerprint, () => checkout.state], ([current]) => {
+  if (current) checkout.clearStaleCartLimit(current)
+}, { immediate: true })
+watch(fingerprint, () => {
   const needsPreview = appliedPromo.value || promoPending.value
   resetPromoPreview()
   if (needsPreview && cart.data.value?.items.length) promoStatus.value = 'Корзина обновилась. Примените промокод ещё раз'
@@ -148,7 +176,7 @@ async function submit() {
   if (!cart.data.value || !canOrder.value) return
   localError.value = ''
   try {
-    const order = await checkout.submit(cart.data.value, appliedPromo.value)
+    const order = await checkout.submit(cart.data.value, appliedPromo.value, notify.value)
     if (checkout.promoNeedsReview) {
       resetPromoPreview()
       promoError.value = checkout.error ?? ''
@@ -158,6 +186,15 @@ async function submit() {
     }
     if (order) clearPromoDraft()
     if (order && session.isAuthenticated) await router.push(`/orders/${order.order_id}`)
+  } catch (error) { localError.value = errorMessage(error) }
+}
+async function retryOrder() {
+  try {
+    const order = await checkout.retry()
+    if (order) {
+      clearPromoDraft()
+      await router.push(`/orders/${order.order_id}`)
+    }
   } catch (error) { localError.value = errorMessage(error) }
 }
 async function recover() {
@@ -172,6 +209,7 @@ async function recover() {
     <div class="page-heading"><div class="page-heading__copy"><h1>Ваш заказ</h1></div></div>
     <section v-if="checkout.pendingAttempt" class="checkout-recovery surface" aria-live="polite">
       <span class="checkout-recovery__icon"><ReceiptText :size="28" aria-hidden="true" /></span>
+      <button v-if="checkout.marker?.body" class="button button--primary" :disabled="busy || checkout.checkingOrders" @click="retryOrder">Повторить оформление</button>
       <div><h2>Проверяем, оформился ли заказ</h2><p class="muted">Результат пока не подтверждён. Проверьте доступные заказы. Изменение корзины и новое оформление будут доступны, когда исход установлен.</p></div>
       <div class="recovery-actions"><button type="button" class="button button--primary" :disabled="checkout.checkingOrders" @click="recover"><LoaderCircle v-if="checkout.checkingOrders" class="spin" :size="20" aria-hidden="true" />Проверить</button><RouterLink to="/orders" class="button button--secondary">Открыть заказы</RouterLink></div>
       <ul v-if="recoveredOrders.length" class="recovery-orders"><li v-for="order in recoveredOrders" :key="order.order_id"><RouterLink :to="`/orders/${order.order_id}`" class="text-link">Заказ №{{ order.order_id }}</RouterLink><StatusBadge :status="order.status" /></li></ul>
@@ -215,7 +253,24 @@ async function recover() {
         </article>
       </div>
       <aside class="cart-summary surface" aria-label="Итог заказа">
-        <h2>Итог заказа</h2>
+        <div class="cart-summary__heading">
+          <h2>Итог заказа</h2>
+          <div class="cart-limits" @pointerenter="hoverLimits" @pointerleave="limitsHint === 'hover' && (limitsHint = null)">
+            <button
+              ref="limitsTrigger" type="button" class="icon-button" aria-label="Лимиты заказа"
+              aria-describedby="cart-limits" :aria-expanded="!!limitsHint"
+              @focus="limitsTrigger?.matches(':focus-visible') && (limitsHint = 'open')"
+              @blur="limitsHint = null" @click="limitsHint = limitsHint === 'open' ? null : 'open'"
+            >
+              <Info :size="20" aria-hidden="true" />
+            </button>
+            <p v-show="limitsHint" id="cart-limits" role="tooltip" class="cart-limits__hint small">
+              В активных заказах за последние 24&nbsp;часа — до 30&nbsp;товаров. Суммы считаем до скидок.
+              До первой выдачи доступен 1&nbsp;заказ до 4&nbsp;000&nbsp;₽, затем — до 2&nbsp;заказов на общую сумму до 35&nbsp;000&nbsp;₽.
+            </p>
+          </div>
+        </div>
+        <Notifications v-if="provider" v-model="notify" :disabled="busy" />
         <form class="promo-form form-field" @submit.prevent="applyPromo">
           <label for="cart-promo">Промокод</label>
           <div class="promo-form__controls">
@@ -258,6 +313,15 @@ async function recover() {
 .promo-form__controls .button { padding-inline: 12px; }
 .promo-form__remove { justify-self: start; }
 .promo-form [role]:empty { position: absolute; }
+.cart-summary__heading { position: relative; display: flex; align-items: center; width: 100%; }
+.cart-limits { display: flex; margin-block: -6px; }
+.cart-limits .icon-button { color: var(--color-text-secondary); outline-offset: -4px; }
+.cart-limits__hint {
+  position: absolute; z-index: 1; top: calc(100% + 6px); left: 0;
+  width: min(100%, 300px); padding: 12px 16px; border-radius: var(--radius-control);
+  background: var(--color-text); color: var(--color-surface); text-wrap: balance;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
 .cart-total__line { display: flex; justify-content: space-between; gap: 8px; }
 .cart-total__payable { align-items: baseline; flex-wrap: wrap; }
 .checkout-recovery { padding: 28px; margin-bottom: 24px; display: grid; grid-template-columns: 48px 1fr; gap: 20px; }.checkout-recovery__icon { color: var(--color-link); background: #eaf1ff; height: 48px; border-radius: 14px; display: grid; place-items: center; }.checkout-recovery h2 { margin-bottom: 8px; }.recovery-actions, .recovery-orders { grid-column: 2; }.recovery-actions { display: flex; gap: 12px; flex-wrap: wrap; }.recovery-orders { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }.recovery-orders li { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }

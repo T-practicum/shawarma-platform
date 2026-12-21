@@ -70,6 +70,12 @@ onBeforeUnmount(() => {
       <span>{{ order.customer_name }}</span
       ><span><Clock :size="14" aria-hidden="true" />{{ orderAge(order.created_at, now) }}</span>
     </div>
+    <p
+      v-if="isActiveOrder(order) && now - Date.parse(order.created_at) >= 24 * 60 * 60 * 1000"
+      class="notice warning"
+    >
+      Заказ открыт уже сутки или дольше. Проверьте статус.
+    </p>
     <ul class="order-items">
       <li
         v-for="(item, index) in order.items"
@@ -100,8 +106,10 @@ onBeforeUnmount(() => {
       </li>
     </ul>
     <div class="order-total">
-      <span class="payment-label">Оплата на кассе</span
-      ><strong class="numeric">{{ formatMoney(order.total_amount) }}</strong>
+      <span class="payment-label">{{
+        order.total_amount === 0 ? 'Выдача без оплаты' : 'Оплата на кассе'
+      }}</span>
+      <strong class="numeric">{{ formatMoney(order.total_amount) }}</strong>
     </div>
     <template v-if="isActiveOrder(order)"
       ><button

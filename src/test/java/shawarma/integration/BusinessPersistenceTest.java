@@ -41,6 +41,7 @@ import shawarma.business.menu.persistence.MenuItemEntity;
 import shawarma.business.menu.persistence.MenuItemRepository;
 import shawarma.business.menu.persistence.ModifierRepository;
 import shawarma.business.place.persistence.PlaceRepository;
+import shawarma.common.config.TimeConfiguration;
 import shawarma.shared.menu.ModifierType;
 import shawarma.shared.order.ModifierSnapshot;
 import shawarma.support.PostgresTestConfiguration;
@@ -53,7 +54,12 @@ import tools.jackson.databind.json.JsonMapper;
     JdbcClientAutoConfiguration.class,
     JacksonAutoConfiguration.class
 })
-@Import({PostgresTestConfiguration.class, KitchenOrderRepository.class, KitchenOrderItemRepository.class})
+@Import({
+    PostgresTestConfiguration.class,
+    TimeConfiguration.class,
+    KitchenOrderRepository.class,
+    KitchenOrderItemRepository.class
+})
 @ActiveProfiles("persistence-test")
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 class BusinessPersistenceTest {

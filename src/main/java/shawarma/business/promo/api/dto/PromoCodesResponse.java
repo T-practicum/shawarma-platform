@@ -33,6 +33,7 @@ public record PromoCodesResponse(
             @JsonProperty("starts_at") OffsetDateTime startsAt,
             @JsonProperty("expires_at") OffsetDateTime expiresAt,
             @JsonProperty("max_uses") Long maxUses,
+            @JsonProperty("once_per_user") boolean oncePerUser,
             @JsonProperty("used_count") long usedCount,
             @JsonProperty("created_at") OffsetDateTime createdAt,
             @JsonProperty("disabled_at") OffsetDateTime disabledAt) {
@@ -47,6 +48,7 @@ public record PromoCodesResponse(
                     promo.startsAt(),
                     promo.expiresAt(),
                     promo.maxUses(),
+                    promo.oncePerUser(),
                     promo.usedCount(),
                     promo.createdAt(),
                     promo.disabledAt());

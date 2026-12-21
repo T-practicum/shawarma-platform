@@ -41,8 +41,13 @@ class KitchenOrderStatusServiceTest {
     private final KitchenOrderItemRepository items = mock(KitchenOrderItemRepository.class);
     private final Clock clock = mock(Clock.class);
     private final BusinessMetrics metrics = new BusinessMetrics(new SimpleMeterRegistry());
-    private final KitchenOrderStatusService service =
-            new KitchenOrderStatusService(access, updates, items, clock, metrics);
+    private final KitchenOrderStatusService service = new KitchenOrderStatusService(
+            access,
+            updates,
+            items,
+            clock,
+            metrics,
+            mock(shawarma.business.kitchen.persistence.OrderStatusEventRepository.class));
 
     @ParameterizedTest
     @MethodSource("invalidRequests")

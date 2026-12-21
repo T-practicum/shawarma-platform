@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from migrations import CHANGELOG, check_migration_checksums
+from migrations import CHANGELOG, GATEWAY_SQL, check_migration_checksums
 
 
 class MigrationChecksumsTest(unittest.TestCase):
@@ -61,6 +61,26 @@ class MigrationChecksumsTest(unittest.TestCase):
     def test_unknown_baseline_fails_instead_of_skipping(self):
         with self.assertRaisesRegex(RuntimeError, "Git:"):
             check_migration_checksums("missing-base", self.root)
+
+    def test_gateway_only_allows_appending_new_changesets(self):
+        gateway = self.root / GATEWAY_SQL
+        gateway.parent.mkdir(parents=True)
+        original = b"--liquibase formatted sql\n\n--changeset bots:1\nSELECT 1;\n"
+        gateway.write_bytes(original)
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        extra = b"\n--changeset bots:2\nSELECT 2;\n"
+        gateway.write_bytes((original + extra).replace(b"\n", b"\r\n"))
+        check_migration_checksums(base, self.root)
+        for invalid in (original.replace(b"SELECT 1", b"SELECT 0") + extra,
+                        original + b"SELECT 3;\n" + extra,
+                        original + b"--changeset-wrong\nSELECT 4;\n"):
+            gateway.write_bytes(invalid)
+            with self.assertRaisesRegex(RuntimeError, "gateway.sql"):
+                check_migration_checksums(base, self.root)
+        gateway.unlink()
+        with self.assertRaisesRegex(RuntimeError, "gateway.sql"):
+            check_migration_checksums(base, self.root)
 
 
 if __name__ == "__main__":

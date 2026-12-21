@@ -1,0 +1,94 @@
+rule_files:
+  - /etc/prometheus/rules/application.yml
+  - /etc/prometheus/rules/availability.yml
+evaluation_interval: 15s
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="bots-gateway",instance="gateway"}'
+        values: '0x6'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TargetScrapeDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: BotsGatewayDown
+        exp_alerts:
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical}
+            exp_annotations:
+              summary: "Bots Gateway недоступен для Prometheus более двух минут"
+  - interval: 1m
+    input_series:
+      - series: 'bots_delivery_paused{job="bots-gateway",instance="gateway"}'
+        values: '1 1 1 1 0 0 0 0'
+      - series: 'bots_provider_queue_age_seconds{job="bots-gateway",instance="gateway",provider="MAX"}'
+        values: '180x7'
+      - series: 'bots_provider_queue_age_seconds{job="bots-gateway",instance="gateway",provider="TELEGRAM"}'
+        values: '0x7'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BotsQueueStalled
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: BotsQueueStalled
+        exp_alerts:
+          - exp_labels: {job: bots-gateway, instance: gateway, provider: MAX, severity: warning}
+            exp_annotations:
+              summary: "Задержка доставки MAX превышает две минуты"
+      - eval_time: 7m
+        alertname: BotsGatewayDown
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'bots_max_last_auth_error_timestamp_seconds{job="bots-gateway",instance="gateway"}'
+        values: '0 45 45 45 45 45 45'
+      - series: 'bots_feed_ready{job="bots-gateway",instance="gateway"}'
+        values: '0x6'
+      - series: 'bots_delivery_paused{job="bots-gateway",instance="gateway"}'
+        values: '0x6'
+      - series: 'bots_provider_queue_age_seconds{job="bots-gateway",instance="gateway",provider="MAX"}'
+        values: '0x6'
+      - series: 'bots_delivery_total{job="bots-gateway",instance="gateway",provider="MAX",result="FAILED"}'
+        values: '0+2x6'
+      - series: 'bots_delivery_total{job="bots-gateway",instance="gateway",provider="MAX",result="SENT"}'
+        values: '0+8x6'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: MaxBotUnauthorized
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: MaxBotUnauthorized
+        exp_alerts:
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical}
+            exp_annotations:
+              summary: "MAX вернул HTTP 401 при отправке. Проверьте токен бота"
+      - eval_time: 6m
+        alertname: MaxBotUnauthorized
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: BotsFeedStale
+        exp_alerts:
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: warning}
+            exp_annotations:
+              summary: "Gateway не успевает обработать ленту заказов. Проверьте платформу и доступ к ней"
+      - eval_time: 6m
+        alertname: BotsDeliveryFailures
+        exp_alerts:
+          - exp_labels: {job: bots-gateway, instance: gateway, provider: MAX, severity: warning}
+            exp_annotations:
+              summary: "Более 10% отправок MAX завершаются ошибкой"
+  # 401 на 10-й секунде, первый опрос только на 15-й. После отключения MAX ряд исчезает.
+  - interval: 15s
+    input_series:
+      - series: 'bots_max_last_auth_error_timestamp_seconds{job="bots-gateway",instance="gateway"}'
+        values: '_ 10 10 stale'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: MaxBotUnauthorized
+        exp_alerts:
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical}
+            exp_annotations:
+              summary: "MAX вернул HTTP 401 при отправке. Проверьте токен бота"
+      - eval_time: 45s
+        alertname: MaxBotUnauthorized
+        exp_alerts: []

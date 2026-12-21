@@ -101,6 +101,10 @@ jobs:
           fi
           cd "$DEPLOY_SRC_DIR"
           docker compose config --quiet
+          # При откате на старый SHA может не быть ни gateway, ни его валидатора.
+          if [[ -f infra/ci/check_gateway.py ]]; then
+            docker compose --profile '*' config --format json | python3 infra/ci/check_gateway.py
+          fi
           EOF
 
       # === 3. Сборка образов и выкатка стенда =================================
@@ -114,6 +118,9 @@ jobs:
 
       - name: Roll out containers and wait for healthchecks
         run: |
+          # Операция остановки относится к текущему workflow, даже при откате на SHA без gateway.
+          git show "$GITHUB_SHA:infra/ci/stop_disabled_gateway.py" > "$RUNNER_TEMP/stop_disabled_gateway.py"
+          ssh prod "cd $(printf '%q' "$DEPLOY_SRC_DIR") && COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") COMPOSE_FILE=compose.server.yaml COMPOSE_PROFILES=server SPRING_PROFILES_ACTIVE=prod python3 -" < "$RUNNER_TEMP/stop_disabled_gateway.py"
           ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") bash -euo pipefail" <<'EOF'
           export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod"
           cd "$DEPLOY_SRC_DIR"

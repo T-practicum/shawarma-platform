@@ -102,8 +102,8 @@
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
 | `id` | `BIGINT` | NO | Первичный ключ (PK), автоинкремент (IDENTITY). |
-| `phone` | `VARCHAR(20)` | NO | Номер телефона (логин, уникальный). |
-| `password_hash` | `VARCHAR(255)` | NO | Хэш пароля клиента (Argon2id, строка `$argon2id$v=19$…` с параметрами и солью). |
+| `phone` | `VARCHAR(20)` | YES | Уникальный логин при регистрации по телефону. У внешнего аккаунта может отсутствовать. |
+| `password_hash` | `VARCHAR(255)` | YES | Хэш пароля клиента (Argon2id). У внешнего аккаунта может отсутствовать. |
 | `name` | `VARCHAR(100)`| NO | Имя клиента (отображается повару при выдаче). |
 | `email` | `VARCHAR(255)`| YES | Email для отправки чеков. |
 | `created_at` | `TIMESTAMPTZ` | NO | Дата регистрации. |
@@ -111,6 +111,28 @@
 * **Индексы и ограничения:**
   * `PRIMARY KEY (id)`
   * `UNIQUE (phone)` — уникальность номера телефона для регистрации и входа.
+
+#### Таблица `customer_external_identities` (Внешние идентичности)
+
+| Поле | Тип данных | Nullable | Описание |
+|---|---|---|---|
+| `issuer` | `VARCHAR(128)` | NO | Идентификатор доверенной интеграции. |
+| `subject` | `VARCHAR(255)` | NO | Стабильный идентификатор пользователя с пространством имён провайдера. |
+| `user_id` | `BIGINT` | NO | FK на `users.id` с каскадным удалением. |
+| `created_at` | `TIMESTAMPTZ` | NO | Время создания привязки. |
+
+Первичный ключ `(issuer, subject)` закрепляет одну внешнюю идентичность за одним клиентом.
+Индекс по `user_id` позволяет найти все его привязки.
+Частичный уникальный индекс `uq_customer_messenger_owner` допускает один профиль
+`telegram:` и один `max:` на клиента у каждого `issuer`.
+
+#### Таблица `order_creation_requests` (Повторное создание заказа)
+
+Для запроса с заголовком `Idempotency-Key` К1 сохраняет результат в транзакции создания заказа.
+Первичный ключ `(user_id, idempotency_key)` позволяет разным клиентам независимо использовать один UUID.
+При повторе К1 сравнивает `request_hash` (SHA-256 от типа заказа и нормализованного промокода)
+и возвращает актуальную карточку заказа по `order_id`. При несовпадении возвращает `ORDER_IDEMPOTENCY_CONFLICT`.
+Поле `order_id` индексировано, при удалении заказа запись удаляется каскадно.
 
 #### Таблица `carts` (Корзина клиента)
 | Поле | Тип данных | Nullable | Описание |
@@ -303,6 +325,17 @@
 
 Составные внешние ключи привязывают `photo_id` только к фотографии этой точки или блюда. Приложение обновляет привязку и состояния файлов одной транзакцией. Частичный индекс по `status` и `updated_at` покрывает записи для последующей очистки.
 
+#### Таблицы `order_status_events` и `order_status_event_cursor` (Журнал статусов)
+
+К2 записывает переход в `COOKING`, `READY`, `COMPLETED` или `CANCELLED` в той же транзакции,
+что и изменение заказа. Поле `cancellation_reason` заполнено только для отмены и обязательно при ней.
+Для поиска по заказу есть индекс на `order_id`.
+
+Единственная строка счётчика (`id = 1`) хранит последний `event_id`. Обновление счётчика удерживает
+блокировку до фиксации транзакции, чтобы читатель не пропустил более раннее событие.
+Курсор чтения содержит номер и уникальный `event_uuid`, по которому платформа обнаруживает
+замену события с тем же номером после восстановления базы.
+
 ---
 
 ### 2.3. Сквозные сущности (Общий контур обмена данными)
@@ -324,6 +357,7 @@
 | `order_type` | `VARCHAR(20)` | NO | Команда 1 | Способ получения / тип заказа (`OrderType`). В MVP строго `PICKUP`. Значение по умолчанию: `'PICKUP'`. |
 | `cancellation_reason`| `VARCHAR(50)` | YES | Команда 2 | Причина отмены (`CancellationReason`). |
 | `cancellation_comment`| `TEXT` | YES | Команда 2 | Пояснение кухни при отмене. При записи через API — не более 500 символов Unicode (кодовых точек); лимит проверяет приложение. Значение сохраняется без обрезания и нормализации. |
+| `no_show_date` | `DATE` | YES | Команда 2 | Календарная дата `ready_at` по Уфе. Заполняется при новой отмене с причиной `CLIENT_NO_SHOW`. Старые отмены сохраняют `NULL` и не ограничивают клиента. Для одной точки и даты учитывается первая отмена клиента. |
 | `created_at` | `TIMESTAMPTZ` | NO | Команда 1 | Время оформления/подтверждения заказа. |
 | `cooking_started_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время взятия поваром в работу. |
 | `ready_at` | `TIMESTAMPTZ` | YES | Команда 2 | Время завершения приготовления. |
@@ -341,7 +375,7 @@
   * `order_type VARCHAR(20) NOT NULL DEFAULT 'PICKUP'` — тип заказа (в рамках MVP допустимо только значение `'PICKUP'`).
   * `CHECK (order_type = 'PICKUP')` — в рамках MVP допустим только самовывоз (п. 1.7).
   * `INDEX idx_orders_place_status_created (place_id, status, created_at)` — очередь кухни конкретной точки: активные заказы по статусу в порядке поступления.
-  * `INDEX idx_orders_user_created (user_id, created_at DESC)` — заказы клиента: чтение активных заказов и последнего созданного заказа для восстановления экрана статуса (MVP), история заказов (Post-MVP); заодно ускоряет проверку внешнего ключа по `user_id`. Последний заказ определяется по `created_at DESC, id DESC` независимо от статуса; активные — `ACCEPTED`, `COOKING`, `READY`, в порядке `created_at DESC, id DESC`. Оба запроса ограничены `user_id` авторизованного клиента. Ограничения «один активный заказ на клиента» нет.
+  * `INDEX idx_orders_user_created (user_id, created_at DESC)` ускоряет выборку заказов клиента и проверку внешнего ключа по `user_id`. Последний заказ определяется по `created_at DESC, id DESC` независимо от статуса. Чтение возвращает все активные заказы (`ACCEPTED`, `COOKING`, `READY`) в том же порядке. При оформлении лимиты на число активных заказов, количество товаров и сумму учитывают только заказы с `created_at > now - 24 часа`.
 
 #### Таблица `order_items` (Снимок состава заказа / Snapshot)
 > **Важное архитектурное правило:** Состав оформленного заказа сохраняется в виде неизменяемого снимка (snapshot). Если владелец точки изменит цену шаурмы в `menu_items` через час после заказа, исторические данные и сумма чека в `order_items` не должны измениться.
@@ -372,6 +406,8 @@
 
 #### Таблица `promo_codes`
 
+Флаг `once_per_user BOOLEAN NOT NULL DEFAULT FALSE` задаётся при выпуске. Если он включён, для повторного применения достаточно найти в `orders` пару `(user_id, promo_code_id)` независимо от точки и статуса. Отмена сохраняет использование. Для многоразовых акций такая пара может повторяться.
+
 `code` уникален по всей платформе и хранится в верхнем регистре. Пустой `place_id` означает глобальный код, пустой `user_id` даёт доступ всем клиентам. Поля `starts_at` и `expires_at` ограничивают действие интервалом `[starts_at, expires_at)`. Пустой `max_uses` даёт неограниченный лимит. `used_count` считает оформленные заказы, включая отменённые. `discount_type` задаёт `FIXED` или `PERCENT`, `discount_value` хранит значение скидки. Для кодов точек `created_by_employee_id` указывает менеджера, `disabled_at` фиксирует окончательное отключение.
 
 #### Таблицы `refresh_sessions` и `refresh_session_tokens`
@@ -385,6 +421,10 @@
 | Таблица | Владелец | Клиентский контур (К1) | Бизнес-контур (К2) |
 |---|---|---|---|
 | `users` | К1 | SELECT, INSERT, UPDATE | SELECT `id` для проверки адресата промокода |
+| `customer_external_identities` | К1 | SELECT, INSERT | — |
+| `order_creation_requests` | К1 | SELECT, INSERT | — |
+| `order_status_events` | К2 | — | SELECT, INSERT |
+| `order_status_event_cursor` | К2 | — | SELECT, UPDATE |
 | `carts` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `cart_items` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `payments` | К1 | SELECT, INSERT, UPDATE | — |
@@ -402,7 +442,7 @@
 **Пояснения:**
 1. **`orders`:** К1 создаёт заказ (`INSERT`) в статусе `ACCEPTED`. К2 ведёт его жизненный цикл (`UPDATE`) и меняет только `status`, `cancellation_reason`, `cancellation_comment`, `cooking_started_at`, `ready_at`, `completed_at`, `cancelled_at` по правилам переходов статуса. Остальные поля, включая `customer_name` и `total_amount`, после создания заказа не изменяются. Физическое удаление заказов (`DELETE`) не выполняет ни один контур. Статусы MVP описаны в п. 1.1.
 2. **`order_items`:** К1 сохраняет весь состав в одной транзакции с заказом. После создания заказа ни один контур не добавляет, не меняет и не удаляет его позиции. Единственное исключение — обнуление `menu_item_id` ссылочным действием `ON DELETE SET NULL` при физическом удалении блюда (п. 3.2); в штатной работе блюда не удаляются, а архивируются (п. 3.3), так что это лишь страховка.
-3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), К2 — только заказы своей точки (`orders.place_id`).
+3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), сотрудники К2 — только заказы своей точки (`orders.place_id`). Для восстановления подписок служебный API К2 сверяет статусы по парам `(order_id, user_id)` без ограничения по точке и возвращает только совпавшие заказы.
 4. **К1 только читает `places`, `menu_items` и `modifiers`** (каталог, стоп-лист, статус точки; интеграционные точки 1–2 общей спецификации). Доступа к `employees` у К1 нет. Данные читаются напрямую из общей БД. Межконтурных вызовов API нет.
 5. **К2 проверяет `users.id` при выпуске персонального промокода.** Имя клиента для выдачи берётся из `orders.customer_name`.
 6. **`menu_items`:** у К2 нет `DELETE` — блюдо убирается из меню мягким удалением (`is_archived = true`, п. 3.3).
@@ -420,6 +460,10 @@ erDiagram
     %% КОМАНДА 1: Клиентский контур
     %% ==========================================
     USERS ||--o| CARTS : "имеет"
+    USERS ||--o{ CUSTOMER_EXTERNAL_IDENTITIES : "привязывает"
+    USERS ||--o{ ORDER_CREATION_REQUESTS : "отправляет"
+    ORDERS ||--o{ ORDER_CREATION_REQUESTS : "результат запроса"
+    ORDERS ||--o{ ORDER_STATUS_EVENTS : "меняет статус"
     USERS ||--o{ ORDERS : "оформляет"
     USERS ||--o{ REVIEWS : "пишет"
     USERS ||--o{ FAVORITES : "добавляет"
@@ -452,8 +496,8 @@ erDiagram
     %% ------------------------------------------
     USERS {
         bigint id PK
-        varchar phone "UK, не пустой"
-        varchar password_hash "Хэш пароля (Argon2id)"
+        varchar phone "UK, NULL для внешнего аккаунта"
+        varchar password_hash "Argon2id, NULL для внешнего аккаунта"
         varchar name "Имя клиента"
         varchar email "Опционально"
         timestamptz created_at
@@ -517,6 +561,35 @@ erDiagram
         numeric price "Добавочная цена (0.00 для исключений)"
         varchar type "ADDON | EXCLUSION"
         boolean is_available "Наличие модификатора"
+    }
+
+    CUSTOMER_EXTERNAL_IDENTITIES {
+        varchar issuer PK
+        varchar subject PK
+        bigint user_id FK
+        timestamptz created_at
+    }
+
+    ORDER_CREATION_REQUESTS {
+        bigint user_id PK, FK
+        uuid idempotency_key PK
+        varchar request_hash
+        bigint order_id FK
+        timestamptz created_at
+    }
+
+    ORDER_STATUS_EVENT_CURSOR {
+        smallint id PK
+        bigint last_event_id
+    }
+
+    ORDER_STATUS_EVENTS {
+        bigint event_id PK
+        uuid event_uuid UK
+        bigint order_id FK
+        varchar status
+        timestamptz occurred_at
+        varchar cancellation_reason "NULL при отсутствии отмены"
     }
 
     ORDERS {

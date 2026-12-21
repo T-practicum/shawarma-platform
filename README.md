@@ -116,7 +116,7 @@ make init
 | `make check` | Проверяет конфигурацию Compose без запуска контейнеров. |
 | `make image` | Собирает Docker-образ Java-приложения. |
 | `make build` | Запускает сборку Gradle с проверками (нужны JDK 25 и Docker). |
-| `make run` | Вызывает `./gradlew bootRun` напрямую (требует уже настроенного PostgreSQL). |
+| `make run` | Вызывает `./gradlew :bootRun` напрямую (требует уже настроенного PostgreSQL). |
 | `make test` | Запускает Java-тесты с Testcontainers (нужны JDK 25 и Docker). |
 | `make lint` | Проверяет формат Java через Spotless и запускает PMD и SpotBugs для основного кода и тестов. |
 | `make format` | Применяет форматирование Java через Spotless. |
@@ -165,6 +165,7 @@ git subtree pull --prefix=frontend/client --squash https://github.com/T-practicu
 - После успешного CI в `main` автоматически запускается Ansible (`mode: apply`) для синхронизации конфигурации сервера и `/home/deploy/shawarma/production.env` из Infisical, а затем CD по SSH (`ubuntu-latest` → `rsync` → Docker Compose) выкатывает обновление на сервер.
 - Секреты хранятся в Infisical и генерируются на сервере вне репозитория (`/home/deploy/shawarma/production.env`). Данные PostgreSQL сохраняются между обновлениями.
 - В GitHub Environment `production` с доступом только из ветки `main` нужны `INFISICAL_CLIENT_ID` и `INFISICAL_CLIENT_SECRET`; путь `/home/deploy/shawarma/production.env` и slug проекта заданы дефолтами в workflow. Для аварийного отката у `CD` есть ручной запуск (`workflow_dispatch`) с выбором коммита (`ref`).
+- Перед откатом на версию без `once_per_user` [проверьте промокоды с ограничением на аккаунт](docs/operations/runbooks/first-deploy.md#перед-откатом-на-версию-без-once_per_user).
 - CD запускает серверный профиль Spring `prod`; Liquibase применит подключённую prod-миграцию демонстрационных данных при следующем деплое. Она выполнится один раз. Учётные данные из миграции публичны (`dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`, клиент `+79000000001`; пароль `shawarma-dev`) — после проверки смените или отключите их.
 - Имя проекта берётся из `name: shawarma-platform` в `compose.server.yaml`. Не переопределяйте его в окружении runner или файле секретов: другое имя создаст отдельные ресурсы, включая том БД. Если стенд уже запущен с другим именем, перед переходом нужно согласовать имя с существующим стендом.
 - CD включает профиль `server` единого `compose.server.yaml`, собирает Spring Boot, Caddy и оба фронтенда из одного checkout, затем обновляет контейнеры. Compose ждёт готовности PostgreSQL, Spring и обоих фронтендов по healthcheck. Внешний HTTPS проверяется отдельно. Автоматического отката нет.
@@ -248,7 +249,8 @@ CI проверяет конфиг с тестовыми значениями; �
 | Задача | Windows (PowerShell) | Linux / macOS |
 | --- | --- | --- |
 | Сборка с проверками | `.\gradlew.bat clean build` | `./gradlew clean build` |
-| Запуск приложения | `.\gradlew.bat bootRun` | `./gradlew bootRun` |
+| Запуск приложения | `.\gradlew.bat :bootRun` | `./gradlew :bootRun` |
+| [Gateway Telegram и MAX](docs/operations/runbooks/first-deploy.md#подключение-gateway-для-telegram-и-max) | `.\gradlew.bat :services:bots-gateway:bootRun` | `./gradlew :services:bots-gateway:bootRun` |
 
 Сервер по умолчанию доступен на `http://localhost:8080`; запрос к `/` без токена возвращает `401`.
 

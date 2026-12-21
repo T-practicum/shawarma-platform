@@ -75,7 +75,7 @@ export const kitchenOrderSchema = z
     status: z.enum(['CREATED', 'ACCEPTED', 'COOKING', 'READY', 'COMPLETED', 'CANCELLED']),
     order_type: z.literal('PICKUP'),
     customer_name: textSchema,
-    total_amount: moneySchema.positive(),
+    total_amount: moneySchema,
     items: z
       .array(
         z.object({
@@ -426,6 +426,7 @@ export const placePromoCodeSchema = z.object({
   starts_at: dateTimeSchema.nullable(),
   expires_at: dateTimeSchema.nullable(),
   max_uses: safeIdSchema.nullable(),
+  once_per_user: z.boolean(),
   used_count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   created_at: dateTimeSchema,
   disabled_at: dateTimeSchema.nullable(),
@@ -450,6 +451,7 @@ export const promoCodeCreateSchema = z
     starts_at: dateTimeSchema.nullable().optional(),
     expires_at: dateTimeSchema.nullable().optional(),
     max_uses: safeIdSchema.nullable().optional(),
+    once_per_user: z.boolean().optional(),
   })
   .superRefine((body, context) => {
     if (body.discount_type === 'PERCENT' && body.discount_value > 100) {

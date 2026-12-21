@@ -3,12 +3,15 @@
 import argparse
 import hashlib
 import os
+import re
 import subprocess
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 CHANGELOG = "src/main/resources/db/changelog"
+GATEWAY_DB = "services/bots-gateway/src/main/resources/db"
+GATEWAY_SQL = Path(GATEWAY_DB) / "gateway.sql"
 
 
 def git(root, *args):
@@ -23,7 +26,7 @@ def check_migration_checksums(base=None, root=ROOT):
     base = base or os.environ.get("MIGRATION_BASE") or "HEAD"
     # Сначала получаем точный коммит. Здесь нет fetch: отсутствующую историю не пропускаем.
     commit = git(root, "rev-parse", "--verify", "--end-of-options", base + "^{commit}").decode().strip()
-    paths = git(root, "ls-tree", "-r", "--name-only", "-z", commit, "--", CHANGELOG)
+    paths = git(root, "ls-tree", "-r", "--name-only", "-z", commit, "--", CHANGELOG, GATEWAY_DB)
     paths = [Path(os.fsdecode(path)) for path in paths.split(b"\0") if path.endswith(b".sql")]
     changed = []
     for path in paths:
@@ -34,8 +37,17 @@ def check_migration_checksums(base=None, root=ROOT):
             continue
         previous = git(root, "show", f"{commit}:{path.as_posix()}")
         # Windows может заменить LF на CRLF при checkout; такое преобразование не меняет SQL.
-        old_digest = hashlib.sha256(previous.replace(b"\r\n", b"\n")).digest()
-        new_digest = hashlib.sha256(current.read_bytes().replace(b"\r\n", b"\n")).digest()
+        previous = previous.replace(b"\r\n", b"\n")
+        content = current.read_bytes().replace(b"\r\n", b"\n")
+        # Gateway хранит несколько changeset в одном файле. Разрешаем только добавление
+        # нового блока со следующей строки, не дописывание SQL в последнюю миграцию.
+        if path == GATEWAY_SQL and content.startswith(previous):
+            suffix = content[len(previous):]
+            new_line = previous.endswith(b"\n") or suffix.startswith(b"\n")
+            if new_line and re.match(rb"(?:[ \t]*\n)*--changeset[ \t]+[^\s:]+:[^\s:]+(?:\s|$)", suffix):
+                continue
+        old_digest = hashlib.sha256(previous).digest()
+        new_digest = hashlib.sha256(content).digest()
         if old_digest != new_digest:
             changed.append(str(path))
     if changed:

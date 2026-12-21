@@ -17,6 +17,7 @@ export interface PromoFormDraft {
   user_id: string
   usageMode: 'unlimited' | 'once' | 'limited'
   max_uses: string
+  once_per_user: boolean
   starts_at: string
   expires_at: string
 }
@@ -30,6 +31,7 @@ export function createEmptyPromoDraft(): PromoFormDraft {
     user_id: '',
     usageMode: 'unlimited',
     max_uses: '',
+    once_per_user: false,
     starts_at: '',
     expires_at: '',
   }
@@ -39,6 +41,7 @@ export function getPromoStatus(promo: PlacePromoCode, now = Date.now()): PromoLi
   if (promo.disabled_at !== null) return 'DISABLED'
   if (promo.expires_at !== null && now >= Date.parse(promo.expires_at)) return 'EXPIRED'
   if (promo.max_uses !== null && promo.used_count >= promo.max_uses) return 'EXHAUSTED'
+  if (promo.user_id !== null && promo.once_per_user && promo.used_count > 0) return 'EXHAUSTED'
   if (promo.starts_at !== null && now < Date.parse(promo.starts_at)) return 'SCHEDULED'
   return 'ACTIVE'
 }
@@ -93,9 +96,13 @@ export function formatPromoValidity(
   return `${formatDateTime(promo.starts_at!)} — ${formatDateTime(promo.expires_at!)}`
 }
 
-export function formatPromoUsage(promo: Pick<PlacePromoCode, 'used_count' | 'max_uses'>): string {
-  if (promo.max_uses === null) return `Использован ${promo.used_count} раз`
-  return `${promo.used_count} из ${promo.max_uses} использований`
+export function formatPromoUsage(
+  promo: Pick<PlacePromoCode, 'used_count' | 'max_uses' | 'once_per_user'>,
+): string {
+  const usage = promo.max_uses === null
+    ? `Использован ${promo.used_count} раз`
+    : `${promo.used_count} из ${promo.max_uses} использований`
+  return promo.once_per_user ? `${usage} · Один раз на аккаунт` : usage
 }
 
 /** Interpret YYYY-MM-DDTHH:mm in Asia/Yekaterinburg (UTC+05:00) and return UTC ISO string. */
@@ -211,6 +218,7 @@ export function buildPromoCreatePayload(
     ...(startsAt !== null ? { starts_at: startsAt } : {}),
     ...(expiresAt !== null ? { expires_at: expiresAt } : {}),
     ...(maxUses !== null ? { max_uses: maxUses } : {}),
+    ...(draft.once_per_user ? { once_per_user: true } : {}),
   }
 
   const parsed = promoCodeCreateSchema.safeParse(candidate)
@@ -222,16 +230,5 @@ export function buildPromoCreatePayload(
     return { ok: false, errors: schemaErrors }
   }
 
-  return {
-    ok: true,
-    data: {
-      code: parsed.data.code,
-      discount_type: parsed.data.discount_type,
-      discount_value: parsed.data.discount_value,
-      ...(parsed.data.user_id !== undefined ? { user_id: parsed.data.user_id } : {}),
-      ...(parsed.data.starts_at !== undefined ? { starts_at: parsed.data.starts_at } : {}),
-      ...(parsed.data.expires_at !== undefined ? { expires_at: parsed.data.expires_at } : {}),
-      ...(parsed.data.max_uses !== undefined ? { max_uses: parsed.data.max_uses } : {}),
-    },
-  }
+  return { ok: true, data: candidate }
 }

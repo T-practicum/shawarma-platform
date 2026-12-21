@@ -1,5 +1,5 @@
 // Generated from docs/api/client_api.yaml; do not edit.
-// Backend: adac2825716b70bd6e83fd105dc3480be1c95de3
+// Backend: 53e03728ae912e89f78f6ee8dd918135b1dc39a4
 
 export interface paths {
     "/auth/register": {
@@ -86,6 +86,23 @@ export interface paths {
          *     Сервер отзывает сессию из cookie. Выданный access JWT действует до своего `exp`.
          */
         post: operations["logoutCustomerSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Получить идентификатор владельца клиентского access JWT */
+        get: operations["getCurrentCustomer"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -287,6 +304,9 @@ export interface paths {
         /**
          * Предварительный расчёт скидки по промокоду
          * @description Проверяет промокод, точку и актуальный состав корзины на момент запроса.
+         *     При `once_per_user` повторное применение после любого заказа с этим кодом
+         *     возвращает `PROMO_CODE_NOT_APPLICABLE`, включая случай отмены.
+         *     Лимиты оформления проверяются только при создании заказа.
          *     Скидка может покрыть всю сумму корзины, тогда `total_amount` равен `0.00`.
          *     Корзина не меняется, использование не резервируется. При оформлении
          *     передайте код снова в `POST /orders`, чтобы сервер повторил проверки.
@@ -394,6 +414,17 @@ export interface paths {
          *     4. `subtotal` каждой позиции и `subtotal_amount` заказа до скидки не превышают
          *        `99999999.99` (`NUMERIC(10,2)`). Расчет — в точной десятичной арифметике
          *        до записи в БД, без округления или обрезания превышений до лимита.
+         *     5. К корзине прибавляются активные заказы (ACCEPTED, COOKING, READY) по всем
+         *        точкам, созданные менее 24 часов назад. Ровно через 24 часа заказ перестаёт
+         *        учитываться во всех трёх лимитах и сохраняет свой статус. Вместе с новым
+         *        заказом допускается до 30 единиц товара. До первого COMPLETED разрешён
+         *        один заказ до 4 000 ₽, затем два на общую сумму до 35 000 ₽. Суммы до скидок.
+         *     6. Интервал после создания последнего заказа, даже отменённого, не меньше 60 секунд.
+         *        Две неявки с интервалом меньше 30 суток запрещают оформление на 72 часа
+         *        со второй неявки. В одной точке за один день готовности по Уфе учитывается
+         *        только первая отмена CLIENT_NO_SHOW. Отмены до начала учёта не влияют на лимит.
+         *        Повтор успешной команды с тем же ключом
+         *        возвращает прежний заказ без повторной проверки лимитов.
          *
          *     Проверки, списание использования промокода, фиксация цен и состава, создание `orders`/`order_items`
          *     и удаление корзины с позициями выполняются в одной транзакции.
@@ -405,8 +436,8 @@ export interface paths {
          *
          *     Если ответ потерян, клиент восстанавливает экран через `GET /orders/latest`
          *     и `GET /orders/active`, затем читает найденный заказ по `order_id`.
-         *     Повторный `POST /orders` не является способом получить результат предыдущего
-         *     запроса: операция не обещает повторную выдачу того же заказа.
+         *     С `Idempotency-Key` повтор той же нормализованной команды для этого клиента
+         *     возвращает тот же заказ с актуальным статусом. Без ключа эту гарантию операция не предоставляет.
          */
         post: operations["createOrder"];
         delete?: never;
@@ -1044,6 +1075,16 @@ export interface components {
          *     | CART_QUANTITY_LIMIT_EXCEEDED | 409 | Количество после объединения позиций корзины больше 2147483647. |
          *     | PLACE_NOT_ACCEPTING_ORDERS | 409 | Оформление заказа при неподходящем статусе точки или вне интервала приёма. |
          *     | ORDER_AMOUNT_LIMIT_EXCEEDED | 409 | Сумма корзины после добавления или изменения количества либо сумма позиции или заказа до скидки при оформлении превышает 99999999.99. |
+         *     | ORDER_TEMPORARILY_RESTRICTED | 409 | Из-за повторной неявки приостановлено оформление новых заказов. В сообщении указано время окончания ограничения по Уфе. |
+         *     | ACTIVE_ORDER_LIMIT_EXCEEDED | 409 | Достигнут лимит активных заказов, созданных за последние 24 часа по всем точкам. |
+         *     | ORDER_COOLDOWN_ACTIVE | 409 | С момента оформления предыдущего заказа прошло меньше 60 секунд. |
+         *     | ORDER_QUANTITY_LIMIT_EXCEEDED | 409 | В корзине и активных заказах за последние 24 часа суммарно больше 30 единиц товара. |
+         *     | ORDER_VALUE_LIMIT_EXCEEDED | 409 | Общая стоимость корзины и активных заказов за последние 24 часа до скидок превышает лимит клиента. |
+         *     | EXTERNAL_IDENTITY_NOT_LINKED | 404 | Внешняя идентичность не привязана. |
+         *     | EXTERNAL_IDENTITY_CONFLICT | 409 | Внешняя идентичность уже занята. |
+         *     | ORDER_EVENT_CURSOR_AHEAD | 409 | Курсор потребителя опережает текущий журнал событий. |
+         *     | ORDER_EVENT_CURSOR_STALE | 409 | Событие на позиции курсора отсутствует или изменилось. |
+         *     | ORDER_IDEMPOTENCY_CONFLICT | 409 | Ключ оформления уже использован для другой команды. |
          *     | ORDER_STATUS_TRANSITION_NOT_ALLOWED | 409 | Пропуск этапа, обратный переход, повтор статуса или переход из финального статуса заказа. |
          *     | ORDER_NOT_REVIEWABLE | 409 | Клиент пытается оценить заказ в статусе, отличном от COMPLETED. |
          *     | ORDER_ALREADY_REVIEWED | 409 | На заказ уже сохранён отзыв с другой оценкой или комментарием. |
@@ -1064,7 +1105,7 @@ export interface components {
          *     несколько независимых условий, допускается любой из применимых кодов.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "ORDER_NOT_REVIEWABLE" | "ORDER_ALREADY_REVIEWED" | "PROMO_CODE_ALREADY_EXISTS" | "PROMO_CODE_NOT_APPLICABLE" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "PLACE_COORDINATES_CONFLICT" | "PHOTO_TOO_LARGE" | "PHOTO_UNSUPPORTED_FORMAT" | "PHOTO_STORAGE_UNAVAILABLE" | "PHOTO_UPLOAD_EXPIRED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "AUTHENTICATION_FAILED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "EXTERNAL_IDENTITY_NOT_LINKED" | "EXTERNAL_IDENTITY_CONFLICT" | "ORDER_IDEMPOTENCY_CONFLICT" | "ORDER_EVENT_CURSOR_AHEAD" | "ORDER_EVENT_CURSOR_STALE" | "PHONE_ALREADY_REGISTERED" | "EMPLOYEE_USERNAME_ALREADY_REGISTERED" | "EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED" | "CART_EMPTY" | "CART_PLACE_CONFLICT" | "ITEM_UNAVAILABLE" | "CART_QUANTITY_LIMIT_EXCEEDED" | "PLACE_NOT_ACCEPTING_ORDERS" | "ORDER_AMOUNT_LIMIT_EXCEEDED" | "ORDER_TEMPORARILY_RESTRICTED" | "ACTIVE_ORDER_LIMIT_EXCEEDED" | "ORDER_COOLDOWN_ACTIVE" | "ORDER_QUANTITY_LIMIT_EXCEEDED" | "ORDER_VALUE_LIMIT_EXCEEDED" | "ORDER_STATUS_TRANSITION_NOT_ALLOWED" | "ORDER_NOT_REVIEWABLE" | "ORDER_ALREADY_REVIEWED" | "PROMO_CODE_ALREADY_EXISTS" | "PROMO_CODE_NOT_APPLICABLE" | "CANCELLATION_NOT_ALLOWED" | "PLACE_PAUSE_NOT_ALLOWED" | "PLACE_COORDINATES_CONFLICT" | "PHOTO_TOO_LARGE" | "PHOTO_UNSUPPORTED_FORMAT" | "PHOTO_STORAGE_UNAVAILABLE" | "PHOTO_UPLOAD_EXPIRED" | "REQUEST_ERROR" | "INTERNAL_ERROR";
         /**
          * @description Унифицированное тело ответа при ошибках 4xx/5xx. `code` — стабильная причина
          *     из ErrorCode; `status` — HTTP-статус, `error` — его название.
@@ -1158,7 +1199,7 @@ export interface components {
          *     - CREATED — сформирован клиентом, ожидает оплаты (в MVP не используется, резерв под интеграцию шлюза);
          *     - ACCEPTED — начальный статус в текущем MVP: заказ создан в общей БД и виден в очереди кухни, оплата на кассе при получении;
          *     - COOKING — готовится поваром;
-         *     - READY — готов, клиент уведомлён;
+         *     - READY — готов к выдаче;
          *     - COMPLETED — выдан клиенту (финальный успешный);
          *     - CANCELLED — отменён (финальный неуспешный).
          * @enum {string}
@@ -1380,6 +1421,47 @@ export interface operations {
         responses: {
             204: components["responses"]["SessionLoggedOut"];
             403: components["responses"]["AuthRequestForbidden"];
+        };
+    };
+    getCurrentCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Идентификатор клиента из проверенного JWT. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        user_id: number;
+                    };
+                };
+            };
+            /** @description Недействительный или отсутствующий JWT. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Требуется роль ROLE_CUSTOMER. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getPublishedPhoto: {
@@ -1987,7 +2069,9 @@ export interface operations {
     createOrder: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1997,16 +2081,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Заказ создан в `ACCEPTED`, корзина очищена. Итоговая сумма указана в `total_amount`. */
+            /** @description Новый заказ создан в ACCEPTED. Повтор с тем же ключом возвращает актуальную карточку ранее созданного заказа. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Order"] & {
-                        /** @enum {string} */
-                        status?: "ACCEPTED";
-                    };
+                    "application/json": components["schemas"]["Order"];
                 };
             };
             /** @description Некорректные данные запроса или пустая корзина. */
@@ -2034,6 +2115,11 @@ export interface operations {
              *     При `subtotal` позиции или сумме до скидки больше `99999999.99`
              *     поле `message` содержит превышенную сумму и лимит.
              *     Неприменимый промокод возвращает `PROMO_CODE_NOT_APPLICABLE`.
+             *     Лимиты оформления возвращают первый из применимых кодов в порядке
+             *     `ORDER_TEMPORARILY_RESTRICTED`, `ACTIVE_ORDER_LIMIT_EXCEEDED`,
+             *     `ORDER_COOLDOWN_ACTIVE`, `ORDER_QUANTITY_LIMIT_EXCEEDED`, `ORDER_VALUE_LIMIT_EXCEEDED`.
+             *     В `message` указаны срок ограничения или доступный лимит.
+             *     Повтор ключа с другой командой возвращает `ORDER_IDEMPOTENCY_CONFLICT`.
              *     Заказ не создан, корзина сохранена.
              */
             409: {

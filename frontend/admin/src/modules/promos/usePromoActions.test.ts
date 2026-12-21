@@ -41,6 +41,7 @@ const existingPromo: PlacePromoCode = {
   starts_at: null,
   expires_at: null,
   max_uses: null,
+  once_per_user: false,
   used_count: 2,
   created_at: '2026-11-11T10:00:00Z',
   disabled_at: null,

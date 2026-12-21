@@ -1,8 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createDemoOrders, demoPlaces } from '../../src/mocks/fixtures'
 
-async function fixture(page: Page, options: { loseReply?: boolean } = {}) {
+async function fixture(page: Page, options: { loseReply?: boolean; oldOrder?: boolean } = {}) {
   const orders = createDemoOrders(Date.now()).filter((order) => order.place_id === 1)
+  if (options.oldOrder) {
+    const old = orders.find((order) => order.order_id === 104)!
+    old.created_at = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+  }
   let patches = 0
   let queueFails = false
   let hasRefreshSession = false
@@ -117,10 +121,14 @@ async function login(page: Page) {
   await expect(page.locator('#order-107')).toBeVisible()
 }
 
-test('login, snapshot, reload and complete the order', async ({ page }) => {
+test('cook cannot access menu creation and can complete an order after reload', async ({ page }) => {
   const api = await fixture(page)
   await login(page)
   await expect(page.getByRole('link', { name: 'Меню', exact: true })).toHaveCount(0)
+  await page.goto('/menu/new')
+  await expect(page).toHaveURL('/kitchen')
+  await expect(page.getByRole('heading', { name: /^Кухня/ })).toBeVisible()
+
   await page.reload()
   await expect(page.locator('#order-107')).toBeVisible()
   await page.goto('/kitchen/orders/107')
@@ -133,6 +141,21 @@ test('login, snapshot, reload and complete the order', async ({ page }) => {
   await page.getByRole('link', { name: 'К очереди' }).click()
   await expect(page.locator('#order-107')).toHaveCount(0)
   expect(api.patches()).toBe(3)
+})
+
+test('kitchen warns about no-show consequences only for missed pickups', async ({ page }) => {
+  await fixture(page, { oldOrder: true })
+  await login(page)
+  await expect(page.getByText('Заказ открыт уже сутки или дольше. Проверьте статус.')).toHaveCount(1)
+  await page.goto('/kitchen/orders/104')
+  await page.getByRole('button', { name: 'Отменить заказ № 104' }).click()
+  const reason = page.getByLabel('Причина отмены')
+  await reason.selectOption('CLIENT_NO_SHOW')
+  const hint = page.getByText(/После двух неявок за 30 дней.*72 часа/)
+  await expect(hint).toBeVisible()
+  await expect(hint).toContainText('первая неявка за день готовности заказов по времени Уфы')
+  await reason.selectOption('OUT_OF_STOCK')
+  await expect(hint).toHaveCount(0)
 })
 
 test('cancellation requires reason and preserves the comment', async ({ page }) => {
@@ -243,14 +266,28 @@ test('restores session via refresh, recovers from 401 on queue, and logs out', a
   await expect(page.locator('#order-107')).toBeVisible()
   expect(api.refreshCalls()).toEqual(['1'])
 
-  // Simulate 401 on a private read -> single refresh + retry succeeds
+  // The old card stays visible while the queue recovers from a 401.
+  const waitForQueue = (status: number) =>
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v1/kitchen/orders' &&
+        response.status() === status,
+    )
   api.forceQueue401Once()
-  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await Promise.all([
+    waitForQueue(401),
+    waitForQueue(200),
+    page.getByRole('button', { name: 'Обновить', exact: true }).click(),
+  ])
   await expect(page.locator('#order-107')).toBeVisible()
   expect(api.refreshCalls()).toEqual(['1', '1'])
 
   // Explicit logout revokes server session with X-Auth-Request: 1
-  await page.getByRole('button', { name: 'Выйти из аккаунта' }).click()
+  const [logout] = await Promise.all([
+    page.waitForResponse('/api/v1/business/auth/logout'),
+    page.getByRole('button', { name: 'Выйти из аккаунта' }).click(),
+  ])
+  expect(logout.status()).toBe(204)
   await expect(page).toHaveURL(/\/login/)
   expect(api.logoutCalls()).toEqual(['1'])
 })

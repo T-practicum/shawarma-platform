@@ -4,7 +4,6 @@ import static shawarma.common.security.session.RefreshScope.CUSTOMER;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -14,9 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import shawarma.common.error.ApiException;
 import shawarma.common.error.ErrorCode;
 import shawarma.common.metrics.BusinessMetrics;
-import shawarma.common.security.JwtTokenIssuer;
 import shawarma.common.security.session.RefreshSessionService;
-import shawarma.customer.auth.persistence.CustomerAccount;
 import shawarma.customer.auth.persistence.CustomerRepository;
 
 @Service
@@ -25,7 +22,7 @@ public class CustomerAuthService {
 
     private final CustomerRepository customers;
     private final CustomerPasswords passwords;
-    private final JwtTokenIssuer tokens;
+    private final CustomerAccessTokens tokens;
     private final RefreshSessionService sessions;
     private final Clock clock;
     private final BusinessMetrics metrics;
@@ -71,19 +68,10 @@ public class CustomerAuthService {
             metrics.recordCustomerLogin(false);
             throw new BadCredentialsException("Неверные учётные данные");
         }
-        return sessions.start(CUSTOMER, customerId, previousToken, issueAccessToken(current));
+        return sessions.start(CUSTOMER, customerId, previousToken, tokens.issue(current));
     }
 
     public Optional<RefreshSessionService.Tokens> refresh(String token) {
-        return sessions.rotate(CUSTOMER, token, id -> customers.findById(id).map(this::issueAccessToken));
-    }
-
-    private String issueAccessToken(CustomerAccount customer) {
-        return tokens.issue(
-                customer.phone(),
-                Map.of(
-                        "user_id", customer.id(),
-                        "name", customer.name(),
-                        "role", "ROLE_CUSTOMER"));
+        return sessions.rotate(CUSTOMER, token, id -> customers.findById(id).map(tokens::issue));
     }
 }

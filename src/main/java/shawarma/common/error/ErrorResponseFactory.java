@@ -17,8 +17,12 @@ public class ErrorResponseFactory {
             case VALIDATION_ERROR, CART_EMPTY -> HttpStatus.BAD_REQUEST;
             case AUTHENTICATION_FAILED -> HttpStatus.UNAUTHORIZED;
             case ACCESS_DENIED -> HttpStatus.FORBIDDEN;
-            case RESOURCE_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case RESOURCE_NOT_FOUND, EXTERNAL_IDENTITY_NOT_LINKED -> HttpStatus.NOT_FOUND;
             case PHONE_ALREADY_REGISTERED,
+                    EXTERNAL_IDENTITY_CONFLICT,
+                    ORDER_IDEMPOTENCY_CONFLICT,
+                    ORDER_EVENT_CURSOR_AHEAD,
+                    ORDER_EVENT_CURSOR_STALE,
                     EMPLOYEE_USERNAME_ALREADY_REGISTERED,
                     EMPLOYEE_SELF_LOCKOUT_NOT_ALLOWED,
                     CART_PLACE_CONFLICT,
@@ -26,6 +30,11 @@ public class ErrorResponseFactory {
                     CART_QUANTITY_LIMIT_EXCEEDED,
                     PLACE_NOT_ACCEPTING_ORDERS,
                     ORDER_AMOUNT_LIMIT_EXCEEDED,
+                    ORDER_TEMPORARILY_RESTRICTED,
+                    ACTIVE_ORDER_LIMIT_EXCEEDED,
+                    ORDER_COOLDOWN_ACTIVE,
+                    ORDER_QUANTITY_LIMIT_EXCEEDED,
+                    ORDER_VALUE_LIMIT_EXCEEDED,
                     ORDER_STATUS_TRANSITION_NOT_ALLOWED,
                     ORDER_NOT_REVIEWABLE,
                     ORDER_ALREADY_REVIEWED,

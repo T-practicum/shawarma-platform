@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -47,6 +48,7 @@ public class KitchenOrderRepository {
     };
 
     private final JdbcClient jdbc;
+    private final ZoneId placeZoneId;
 
     public List<OrderRow> findActiveByPlaceId(long placeId) {
         return jdbc.sql("SELECT " + ORDER_COLUMNS + """
@@ -121,7 +123,9 @@ public class KitchenOrderRepository {
             long orderId, long placeId, OrderStatus current, CancellationReason reason, String comment, Instant now) {
         return jdbc.sql("""
 				UPDATE orders SET status = 'CANCELLED', cancelled_at = :now,
-				cancellation_reason = :reason, cancellation_comment = :comment
+				cancellation_reason = :reason, cancellation_comment = :comment,
+				no_show_date = CASE WHEN :reason = 'CLIENT_NO_SHOW'
+				    THEN CAST(ready_at AT TIME ZONE :zone AS date) END
 				WHERE id = :id AND place_id = :placeId AND status = :current
 				RETURNING
 				""" + ORDER_COLUMNS)
@@ -129,6 +133,7 @@ public class KitchenOrderRepository {
                 .param(PLACE_ID_PARAM, placeId)
                 .param("current", current.name())
                 .param("reason", reason.name())
+                .param("zone", placeZoneId.getId())
                 .param("comment", comment, Types.VARCHAR)
                 .param("now", now.atOffset(ZoneOffset.UTC))
                 .query(ORDER_ROW_MAPPER)

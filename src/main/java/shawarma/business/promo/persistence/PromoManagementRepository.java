@@ -23,7 +23,7 @@ public class PromoManagementRepository {
     public List<ManagedPromoCode> findPage(Long placeId, OffsetDateTime beforeTime, long beforeId, int limit) {
         return jdbc.sql("""
                 SELECT id, code, discount_type, discount_value, user_id, starts_at, expires_at,
-                       max_uses, used_count, created_at, disabled_at
+                       max_uses, once_per_user, used_count, created_at, disabled_at
                 FROM promo_codes
                 WHERE place_id IS NOT DISTINCT FROM :placeId
                   AND (CAST(:beforeTime AS timestamptz) IS NULL OR (created_at, id) < (:beforeTime, :beforeId))
@@ -43,6 +43,7 @@ public class PromoManagementRepository {
                         row.getObject("starts_at", OffsetDateTime.class),
                         row.getObject("expires_at", OffsetDateTime.class),
                         row.getObject("max_uses", Long.class),
+                        row.getBoolean("once_per_user"),
                         row.getLong("used_count"),
                         row.getObject("created_at", OffsetDateTime.class),
                         row.getObject("disabled_at", OffsetDateTime.class)))
@@ -67,11 +68,13 @@ public class PromoManagementRepository {
             OffsetDateTime startsAt,
             OffsetDateTime expiresAt,
             Long maxUses,
+            boolean oncePerUser,
             OffsetDateTime createdAt) {
         return jdbc.sql("""
                 INSERT INTO promo_codes (code, place_id, created_by_employee_id, user_id, discount_type,
-                                         discount_value, starts_at, expires_at, max_uses, created_at)
-                VALUES (:code, :placeId, :employeeId, :userId, :type, :value, :startsAt, :expiresAt, :maxUses, :createdAt)
+                                         discount_value, starts_at, expires_at, max_uses, once_per_user, created_at)
+                VALUES (:code, :placeId, :employeeId, :userId, :type, :value, :startsAt, :expiresAt, :maxUses,
+                        :oncePerUser, :createdAt)
                 ON CONFLICT ON CONSTRAINT uq_promo_codes_code DO NOTHING
                 RETURNING id
                 """)
@@ -84,6 +87,7 @@ public class PromoManagementRepository {
                 .param("startsAt", startsAt, Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("expiresAt", expiresAt, Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("maxUses", maxUses, Types.BIGINT)
+                .param("oncePerUser", oncePerUser)
                 .param("createdAt", createdAt)
                 .query(Long.class)
                 .optional();
