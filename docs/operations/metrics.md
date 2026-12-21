@@ -6,9 +6,13 @@ Spring Boot отдаёт метрики на внутреннем `/actuator/pro
 
 ## Подключённые бизнес-метрики
 
+Micrometer регистрирует счётчики при первом событии. В Prometheus счётчик `shawarma.orders.created` называется `shawarma_orders_total`. Для новой серии без сбросов дашборд берёт текущее значение, чтобы учесть первое событие. Для серий, наблюдавшихся в течение пяти минут перед началом окна, и при сбросах используется `increase`. Это оценка. Пропуски сбора на границе окна и рестарты могут исказить результат.
+
+При отсутствии событий панели показывают ноль только при `up{job="app"} == 1`. Для проверки cAdvisor дополнительно проверьте `count(container_memory_working_set_bytes{job="cadvisor",name!=""})`. При Docker 29 с containerd проверьте доступность сокета через `/rootfs/run/containerd/containerd.sock`, если в логах есть ошибки регистрации Docker или поиска `layerdb`.
+
 | Метрика в Prometheus | Тип | Теги | Что измеряет | Где фиксируется |
 |---|---|---|---|---|
-| `shawarma_orders_created_total` | Counter | `place_id` | Успешно оформленные заказы | `OrderCreationService` (после коммита) |
+| `shawarma_orders_total` | Counter | `place_id` | Успешно оформленные заказы | `OrderCreationService` (после коммита) |
 | `shawarma_order_amount_rub` (`_count`, `_sum`, `_bucket`) | Summary / Histogram | `place_id` | Сумма заказа в рублях (GMV, средний чек, перцентили) | `OrderCreationService` (после коммита) |
 | `shawarma_orders_rejected_total` | Counter | `reason` | Отклонённые попытки оформить заказ по коду ошибки, включая отказы по лимитам и промокодам | `OrderCreationService` |
 | `shawarma_orders_status_transitions_total` | Counter | `place_id`, `status` | Переходы заказов на кухне (`COOKING`, `READY`, `COMPLETED`, `CANCELLED`) | `KitchenOrderStatusService` (после коммита) |
