@@ -33,6 +33,10 @@ import {
   placeSchema,
   queueSchema,
   safeIdSchema,
+  stopListItemKey,
+  stopListResponseSchema,
+  stopListSchema,
+  stopListUpdateSchema,
   tokenResponseSchema,
   uploadedPhotoSchema,
   type KitchenOrder,
@@ -58,6 +62,9 @@ import {
   type PlacePromoCodesPage,
   type PromoCodeCreate,
   type PromoCodeCreated,
+  type StopListItem,
+  type StopListResponse,
+  type StopListUpdate,
   type UploadedPhoto,
 } from './models'
 
@@ -390,6 +397,44 @@ export async function getPlace(placeId: number, signal?: AbortSignal): Promise<P
       apiClient.GET('/business/places/{placeId}', { ...context, params: { path: { placeId } } }),
     placeSchema.refine((place) => place.id === placeId),
     { public: true, signal },
+  )
+}
+
+export async function getStopList(placeId: number, signal?: AbortSignal): Promise<MenuItem[]> {
+  requirePlace(placeId)
+  return apiRequest<MenuItem[]>(
+    (context) =>
+      apiClient.GET('/business/places/{placeId}/stop-list', {
+        ...context,
+        params: { path: { placeId } },
+      }),
+    stopListSchema.refine((items) => items.every((item) => item.place_id === placeId)),
+    { signal },
+  )
+}
+
+export async function updateStopList(
+  placeId: number,
+  items: StopListItem[],
+  signal?: AbortSignal,
+): Promise<StopListResponse> {
+  requirePlace(placeId)
+  const body = requestBody<StopListUpdate>(stopListUpdateSchema, { items })
+  const expected = new Map(body.items.map((item) => [stopListItemKey(item), item.is_available]))
+  return apiRequest<StopListResponse>(
+    (context) =>
+      apiClient.POST('/business/places/{placeId}/stop-list', {
+        ...context,
+        params: { path: { placeId } },
+        body,
+      }),
+    stopListResponseSchema.refine(
+      (result) =>
+        result.place_id === placeId &&
+        result.items.length === expected.size &&
+        result.items.every((item) => expected.get(stopListItemKey(item)) === item.is_available),
+    ),
+    { mutation: true, signal },
   )
 }
 

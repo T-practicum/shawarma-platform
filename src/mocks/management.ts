@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type { components } from '../shared/api/generated/business'
+import { stopListItemKey, stopListUpdateSchema } from '../shared/api/models'
 import {
   createDemoMenu,
   createDemoPromoCodes,
@@ -234,23 +235,70 @@ export function createManagementMock(deps: Dependencies) {
       Math.round(a.longitude * 1_000_000) === Math.round(b.longitude * 1_000_000)
     )
   }
-  function guard(request: Request, raw: unknown, staff = false) {
+  function guard(
+    request: Request,
+    raw: unknown,
+    staff = false,
+    roles: readonly Employee['role'][] = ['MANAGER'],
+  ) {
     const session = authenticate(request)
     if (session instanceof Response) return session
-    const placeId = Number(raw)
+    const placeId = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN
     if (!Number.isSafeInteger(placeId) || placeId < 1) return invalid(request)
-    if (session.account.role !== 'MANAGER' || session.account.place_id !== placeId)
+    if (!roles.includes(session.account.role) || session.account.place_id !== placeId)
       return error(request, 403, 'ACCESS_DENIED', 'Нет доступа к управлению этой точкой.')
     if (staff) {
       const actor = employees.find((entry) => entry.id === session.account.employee_id)
       if (!actor?.is_active)
         return error(request, 401, 'AUTHENTICATION_FAILED', 'Учётная запись недоступна.')
-      if (actor.role !== 'MANAGER' || actor.place_id !== placeId)
+      if (!roles.includes(actor.role) || actor.place_id !== placeId)
         return error(request, 403, 'ACCESS_DENIED', 'Права сотрудника изменились.')
     }
     const place = places.find((entry) => entry.id === placeId)
     if (!place) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Точка не найдена.')
     return { session, place: currentPlace(place) }
+  }
+  function placeMenu(placeId: number, includeArchived: boolean) {
+    const items = structuredClone(
+      menu.filter((item) => item.place_id === placeId && (includeArchived || !item.is_archived)),
+    )
+    for (const item of items) item.modifiers.sort((a, b) => a.id - b.id)
+    return items.sort((a, b) => a.id - b.id)
+  }
+  const stopListRoles = ['COOK', 'MANAGER'] as const
+  function updateStopList(request: Request, placeId: number, body: unknown) {
+    const parsed = stopListUpdateSchema.safeParse(body)
+    if (!parsed.success) return invalid(request)
+
+    const targets = new Map<string, { placeId: number; entry: MenuItem | MenuModifier }>()
+    for (const item of menu) {
+      targets.set(stopListItemKey({ type: 'MENU_ITEM', id: item.id }), {
+        placeId: item.place_id,
+        entry: item,
+      })
+      for (const modifier of item.modifiers) {
+        targets.set(stopListItemKey({ type: 'MODIFIER', id: modifier.id }), {
+          placeId: item.place_id,
+          entry: modifier,
+        })
+      }
+    }
+
+    // Validate the entire batch before touching the shared menu, including archived dishes.
+    const updates = new Map<MenuItem | MenuModifier, boolean>()
+    for (const change of parsed.data.items) {
+      const target = targets.get(stopListItemKey(change))
+      if (!target) return error(request, 404, 'RESOURCE_NOT_FOUND', 'Позиция не найдена.')
+      if (target.placeId !== placeId)
+        return error(request, 403, 'ACCESS_DENIED', 'Позиция относится к другой точке.')
+      updates.set(target.entry, change.is_available)
+    }
+    for (const [entry, available] of updates) entry.is_available = available
+    return complete({
+      place_id: placeId,
+      updated_at: new Date(now()).toISOString(),
+      items: parsed.data.items,
+    } satisfies components['schemas']['StopListResponse'])
   }
   const adminSecret = 'demo-admin'
   function adminGuard(request: Request) {
@@ -620,19 +668,25 @@ export function createManagementMock(deps: Dependencies) {
         return complete(view(employee))
       },
     ),
+    http.get('*/api/v1/business/places/:placeId/stop-list', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true, stopListRoles)
+      return scope instanceof Response ? scope : HttpResponse.json(placeMenu(scope.place.id, false))
+    }),
+    http.post('*/api/v1/business/places/:placeId/stop-list', async ({ request, params }) => {
+      const failure = await beforeResponse(request)
+      if (failure) return failure
+      const scope = guard(request, params.placeId, true, stopListRoles)
+      if (scope instanceof Response) return scope
+      const body: unknown = await request.json().catch(() => null)
+      return updateStopList(request, scope.place.id, body)
+    }),
     http.get('*/api/v1/business/places/:placeId/menu', async ({ request, params }) => {
       const failure = await beforeResponse(request)
       if (failure) return failure
       const scope = guard(request, params.placeId, true)
-      return scope instanceof Response
-        ? scope
-        : HttpResponse.json(
-            structuredClone(
-              menu
-                .filter((entry) => entry.place_id === scope.place.id)
-                .sort((a, b) => a.id - b.id),
-            ),
-          )
+      return scope instanceof Response ? scope : HttpResponse.json(placeMenu(scope.place.id, true))
     }),
     http.post('*/api/v1/business/places/:placeId/menu', async ({ request, params }) => {
       const failure = await beforeResponse(request)

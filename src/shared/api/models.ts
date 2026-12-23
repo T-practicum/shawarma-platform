@@ -18,6 +18,9 @@ export type PlaceStatusResponse = BusinessComponents['schemas']['PlaceStatusResp
 export type PlacePause = BusinessComponents['schemas']['PlacePauseRequest']
 export type MenuItem = BusinessComponents['schemas']['MenuItem']
 export type MenuModifier = BusinessComponents['schemas']['MenuModifier']
+export type StopListItem = BusinessComponents['schemas']['StopListItem']
+export type StopListUpdate = BusinessComponents['schemas']['StopListUpdateRequest']
+export type StopListResponse = BusinessComponents['schemas']['StopListResponse']
 export type MenuCategory = MenuItem['category']
 export type ModifierType = MenuModifier['type']
 export type MenuItemCreate = BusinessComponents['schemas']['MenuItemCreateRequest']
@@ -347,6 +350,39 @@ export const menuItemsSchema = z
     (items) => new Set(items.map((item) => item.id)).size === items.length,
     'Меню содержит повторяющиеся идентификаторы блюд.',
   )
+
+export const stopListSchema = menuItemsSchema.refine((items) => {
+  if (items.some((item) => item.is_archived)) return false
+  const modifierIds = items.flatMap((item) => item.modifiers.map((modifier) => modifier.id))
+  return new Set(modifierIds).size === modifierIds.length
+})
+
+// Dishes and modifiers have separate ID sequences.
+export function stopListItemKey({ type, id }: Pick<StopListItem, 'type' | 'id'>) {
+  return `${type}:${id}`
+}
+
+export const stopListItemSchema = z.strictObject({
+  id: safeIdSchema,
+  type: z.enum(['MENU_ITEM', 'MODIFIER']),
+  is_available: z.boolean(),
+})
+
+const stopListChangesSchema = z
+  .array(stopListItemSchema)
+  .min(1, 'Выберите хотя бы одну позицию.')
+  .refine(
+    (items) => new Set(items.map(stopListItemKey)).size === items.length,
+    'В запросе одна и та же позиция указана несколько раз.',
+  )
+
+export const stopListUpdateSchema = z.strictObject({ items: stopListChangesSchema })
+
+export const stopListResponseSchema = z.object({
+  place_id: safeIdSchema,
+  updated_at: dateTimeSchema,
+  items: stopListChangesSchema,
+})
 
 export const menuItemCreateSchema = z.strictObject({
   name: menuItemNameSchema,
