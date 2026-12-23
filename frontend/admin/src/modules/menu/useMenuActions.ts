@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useSessionStore } from '../auth/session'
 import {
@@ -26,11 +26,13 @@ import {
   matchesMenuModifierDesired,
 } from './menuForm'
 import { menuQueryKey } from './useMenu'
+import { stopListQueryKey } from '../stop-list/useStopList'
 
 export function useMenuActions() {
   const session = useSessionStore()
   const cache = useQueryClient()
   const state = useMenuCommandState()
+  const feedback = reactive({ message: '', failure: '' })
 
   const capture = () => ({
     generation: session.generation,
@@ -53,6 +55,11 @@ export function useMenuActions() {
     return items
   }
 
+  function invalidateMenus(scope: ReturnType<typeof capture>) {
+    void cache.invalidateQueries({ queryKey: scope.key })
+    void cache.invalidateQueries({ queryKey: stopListQueryKey(session) })
+  }
+
   function applyItem(scope: ReturnType<typeof capture>, item: MenuItem) {
     const previous = cache.getQueryState<MenuItem[]>(scope.key)
     cache.setQueryData<MenuItem[]>(
@@ -63,7 +70,7 @@ export function useMenuActions() {
         ),
       { updatedAt: previous?.dataUpdatedAt ?? 0 },
     )
-    void cache.invalidateQueries({ queryKey: scope.key })
+    invalidateMenus(scope)
   }
 
   function applyModifier(scope: ReturnType<typeof capture>, itemId: number, modifier: MenuModifier) {
@@ -84,7 +91,7 @@ export function useMenuActions() {
         ),
       { updatedAt: previous?.dataUpdatedAt ?? 0 },
     )
-    void cache.invalidateQueries({ queryKey: scope.key })
+    invalidateMenus(scope)
   }
 
   function begin(key: string, kind: PendingMenuCommand['kind']) {
@@ -92,8 +99,8 @@ export function useMenuActions() {
     const pending = state.pending.find((item) => item.key === key)
     if (pending && (state.retryAllowed !== key || pending.kind !== kind)) return false
     state.busyKey = key
-    state.message = ''
-    state.failure = ''
+    feedback.message = ''
+    feedback.failure = ''
     return true
   }
 
@@ -101,7 +108,7 @@ export function useMenuActions() {
     if (!session.canManage || state.checkingKey) return
     const scope = capture()
     state.checkingKey = command.key
-    state.failure = ''
+    feedback.failure = ''
     try {
       const items = await read(scope)
       if (!state.pending.some((item) => item.key === command.key)) return
@@ -113,7 +120,7 @@ export function useMenuActions() {
           matchedItemId: matched?.id ?? null,
           matchedModifierId: null,
         }
-        state.message = matched
+        feedback.message = matched
           ? `В меню уже есть блюдо «${matched.name}» с такими параметрами. Проверьте его карточку, чтобы не создать дубликат.`
           : 'Блюдо с такими параметрами в меню не найдено. Если вы уверены, что оно не создалось, можно повторить отправку.'
       } else if (command.kind === 'update-item') {
@@ -125,9 +132,9 @@ export function useMenuActions() {
         }
         if (item && matchesMenuItemDesired(item, command.desired)) {
           state.clear(command.key)
-          state.message = 'Изменения блюда подтверждены.'
+          feedback.message = 'Изменения блюда подтверждены.'
         } else {
-          state.message =
+          feedback.message =
             'Получены актуальные данные меню. Они не подтверждают результат предыдущей команды. Автоматического повтора не будет.'
         }
       } else if (command.kind === 'create-modifier') {
@@ -140,7 +147,7 @@ export function useMenuActions() {
           matchedItemId: parent?.id ?? null,
           matchedModifierId: matchedModifier?.id ?? null,
         }
-        state.message = matchedModifier
+        feedback.message = matchedModifier
           ? `У блюда найден модификатор «${matchedModifier.name}» с такими же параметрами. Убедитесь, что он не добавится повторно.`
           : 'Такой модификатор у блюда не найден. При необходимости можно повторить добавление.'
       } else {
@@ -153,14 +160,14 @@ export function useMenuActions() {
         }
         if (matchedModifier && matchesMenuModifierDesired(matchedModifier, command.desired)) {
           state.clear(command.key)
-          state.message = 'Изменения модификатора подтверждены.'
+          feedback.message = 'Изменения модификатора подтверждены.'
         } else {
-          state.message =
+          feedback.message =
             'Получены актуальные данные модификатора. Они не подтверждают результат предыдущей команды. Автоматического повтора не будет.'
         }
       }
     } catch (error) {
-      if (current(scope)) state.failure = errorMessage(error, 'menu')
+      if (current(scope)) feedback.failure = errorMessage(error, 'menu')
     } finally {
       if (current(scope)) state.checkingKey = null
     }
@@ -176,7 +183,8 @@ export function useMenuActions() {
   ) {
     if (!current(scope)) return
     if (sent && error instanceof ApiError && error.outcomeUnknown) {
-      state.failure =
+      invalidateMenus(scope)
+      feedback.failure =
         label && command.kind === 'create-modifier'
           ? `Проверяем, добавлен ли модификатор «${label}».`
           : errorMessage(error, 'menu')
@@ -186,7 +194,7 @@ export function useMenuActions() {
         if (previous) state.remember(previous)
         else state.clear(command.key)
       }
-      state.failure =
+      feedback.failure =
         label && command.kind === 'create-modifier'
           ? `Не удалось добавить «${label}». ${errorMessage(error, 'menu')}`
           : errorMessage(error, 'menu')
@@ -221,7 +229,6 @@ export function useMenuActions() {
       if (!current(scope)) return null
       state.clear(command.key)
       applyItem(scope, created)
-      state.message = 'Блюдо добавлено в меню и доступно для заказа.'
       return created
     } catch (error) {
       await handleFailure(error, command, scope, sent, previous)
@@ -261,7 +268,7 @@ export function useMenuActions() {
       if (!current(scope)) return null
       state.clear(command.key)
       applyItem(scope, updated)
-      state.message =
+      feedback.message =
         body.is_archived === true
           ? 'Блюдо перенесено в архив.'
           : body.is_archived === false
@@ -306,7 +313,7 @@ export function useMenuActions() {
       if (!current(scope)) return null
       state.clear(command.key)
       applyModifier(scope, itemId, created)
-      state.message = `Модификатор «${created.name}» добавлен.`
+      feedback.message = `Модификатор «${created.name}» добавлен.`
       return created
     } catch (error) {
       await handleFailure(error, command, scope, sent, previous, body.name)
@@ -345,7 +352,7 @@ export function useMenuActions() {
       if (!current(scope)) return null
       state.clear(command.key)
       applyModifier(scope, itemId, updated)
-      state.message = `Модификатор «${updated.name}» обновлён.`
+      feedback.message = `Модификатор «${updated.name}» обновлён.`
       return updated
     } catch (error) {
       await handleFailure(error, command, scope, sent, previous)
@@ -363,12 +370,12 @@ export function useMenuActions() {
       (command.kind === 'create-modifier' && checked.matchedModifierId === null)
     ) {
       state.retryAllowed = command.key
-      state.failure = ''
-      state.message = 'Повторная отправка разблокирована. Проверьте поля перед сохранением.'
+      feedback.failure = ''
+      feedback.message = 'Повторная отправка разблокирована. Проверьте поля перед сохранением.'
     } else {
       state.clear(command.key)
-      state.failure = ''
-      state.message = 'Состояние просмотрено. Следующее изменение выполните отдельно.'
+      feedback.failure = ''
+      feedback.message = 'Состояние просмотрено. Следующее изменение выполните отдельно.'
     }
   }
 
@@ -379,6 +386,8 @@ export function useMenuActions() {
   watch(
     () => [session.generation, session.accessGeneration] as const,
     () => {
+      feedback.message = ''
+      feedback.failure = ''
       photoBusy.value = false
       photoError.value = ''
       photoNotice.value = ''
@@ -396,7 +405,7 @@ export function useMenuActions() {
       (items) => (items ?? []).map((entry) => (entry.id === itemId ? { ...entry, photo } : entry)),
       { updatedAt: previous?.dataUpdatedAt ?? 0 },
     )
-    void cache.invalidateQueries({ queryKey: scope.key })
+    invalidateMenus(scope)
   }
 
   async function uploadPhoto(itemId: number, file: File): Promise<boolean> {
@@ -420,6 +429,7 @@ export function useMenuActions() {
       if (!current(scope)) return false
       photoError.value = errorMessage(error, 'photo')
       if (error instanceof ApiError && error.outcomeUnknown) {
+        invalidateMenus(scope)
         void read(scope).catch(() => undefined)
       }
       return false
@@ -445,6 +455,7 @@ export function useMenuActions() {
       if (!current(scope)) return false
       photoError.value = errorMessage(error, 'photo')
       if (error instanceof ApiError && error.outcomeUnknown) {
+        invalidateMenus(scope)
         void read(scope).catch(() => undefined)
       }
       return false
@@ -455,6 +466,7 @@ export function useMenuActions() {
 
   return {
     state,
+    feedback,
     photoBusy,
     photoError,
     photoNotice,

@@ -18,6 +18,7 @@ import { useSessionStore } from '../auth/session'
 import { useMenuActions } from './useMenuActions'
 import { menuCommandStorageKey } from './commandState'
 import { menuQueryKey } from './useMenu'
+import { stopListQueryKey } from '../stop-list/useStopList'
 
 vi.mock('../../shared/api/operations', () => ({
   getManagedMenu: vi.fn(),
@@ -100,6 +101,15 @@ afterEach(() => {
 })
 
 describe('menu command coordination', () => {
+  it('invalidates the stop list on archive without changing availability', async () => {
+    const key = stopListQueryKey(useSessionStore())
+    cache.setQueryData(key, [existingDish])
+    vi.mocked(updateMenuItem).mockResolvedValueOnce({ ...existingDish, is_archived: true })
+    const result = await actions.updateItem(existingDish, { is_archived: true })
+    expect(result?.is_available).toBe(true)
+    expect(cache.getQueryState(key)?.isInvalidated).toBe(true)
+  })
+
   it('creates a dish and updates query cache without repeating requests', async () => {
     const created: MenuItem = {
       ...existingDish,
@@ -153,6 +163,8 @@ describe('menu command coordination', () => {
   })
 
   it('adds a modifier to an existing dish and updates the cached dish', async () => {
+    const stopList = stopListQueryKey(useSessionStore())
+    cache.setQueryData(stopList, [existingDish])
     const modifier: MenuModifier = {
       id: 102,
       name: 'Сыр',
@@ -168,6 +180,7 @@ describe('menu command coordination', () => {
     expect(result).toEqual(modifier)
     const cached = cache.getQueryData<MenuItem[]>(menuQueryKey(useSessionStore()))
     expect(cached?.[0]?.modifiers).toEqual([modifier])
+    expect(cache.getQueryState(stopList)?.isInvalidated).toBe(true)
   })
 
   it('preserves pending state if modifier POST outcome is unknown and allows retry only if absent', async () => {
