@@ -1,0 +1,49 @@
+// открываем сокет докера и ищем все контейнеры проекты "PLATFORM_PROJECT" (shawarma-project)
+discovery.docker "platform" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("PLATFORM_PROJECT")]
+  }
+}
+
+discovery.relabel "platform" {
+  targets = discovery.docker.platform.targets
+
+  // Исключаем сам сборщик и хранилище, чтобы не зациклить ошибки записи.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "alloy|loki"
+    action        = "drop"
+  }
+
+  // делаем простую метку "service" к длинному названию из source 
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+// указываем куда отправлять данные
+loki.source.docker "platform" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.platform.output
+  forward_to = [loki.process.platform.receiver]
+}
+
+loki.process "platform" {
+  // Убираем типичные секреты из URL и заголовков перед отправкой.
+  stage.replace {
+    expression = `(?i)(?:bearer\s+|/bot[0-9]+:|(?:token|secret|password|api_key)=)([^&\s"/?]+)`
+    replace    = "[REDACTED]"
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

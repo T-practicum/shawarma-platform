@@ -2,6 +2,12 @@
 	email {$ACME_EMAIL}
 }
 
+# Проверяем сам Caddy независимо от доступности upstream и сертификатов.
+http://:8081 {
+	bind 127.0.0.1
+	respond /healthz "OK" 200
+}
+
 # Основной сайт, админка и API (prod: https://SITE_DOMAIN:443, local: http://127.0.0.1:8088)
 {$SITE_SCHEME:https}://{$SITE_DOMAIN}:{$SITE_PORT:443} {
 	@backend path /api/v1 /api/v1/* /swagger-ui.html /swagger-ui/* /v3/api-docs /v3/api-docs/*

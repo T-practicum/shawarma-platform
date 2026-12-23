@@ -75,6 +75,14 @@ jobs:
             -e DMS_WEBHOOK_URL=https://oncall.example.invalid/integrations/v1/alertmanager/test/heartbeat/ \
             shawarma-alertmanager:ci --validate-only
 
+      - name: Validate Loki and Alloy configs
+        run: |
+          docker build -t shawarma-loki:ci infra/logging/loki
+          docker run --rm --network none shawarma-loki:ci -config.file=/etc/loki/loki.yaml -verify-config=true
+          docker build -t shawarma-alloy:ci infra/logging/alloy
+          docker run --rm --network none -e PLATFORM_PROJECT=shawarma-platform shawarma-alloy:ci validate /etc/alloy/config.alloy
+          python3 -m json.tool infra/grafana/dashboards/shawarma-logs.json >/dev/null
+
       - name: Build Grafana image with provisioned dashboards
         run: docker build -t shawarma-grafana:ci infra/grafana
 
