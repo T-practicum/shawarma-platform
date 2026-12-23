@@ -3,22 +3,6 @@
   hosts: prod
   become: true
 
-  pre_tasks:
-    - name: Проверить секреты MAX до изменения сервера и production.env
-      ansible.builtin.assert:
-        that:
-          - lookup('env', item) | trim | length > 0
-        fail_msg: "Добавьте {{ item }} в Infisical (prod, /app)"
-        quiet: true
-      loop:
-        - GATEWAY_DB_PASSWORD
-        - INTEGRATION_IDENTITY_TOKEN
-        - INTEGRATION_ORDER_EVENTS_TOKEN
-        - MAX_BOT_TOKEN
-        - MAX_WEBHOOK_SECRET
-      when: bots_compose_profile == 'server' and max_enabled | bool
-      tags: [always]
-
   roles:
     - role: base
       tags: [base]

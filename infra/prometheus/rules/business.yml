@@ -15,9 +15,9 @@ groups:
           (
             sum(increase(shawarma_orders_cancelled_total[30m]))
             /
-            clamp_min(sum(increase(shawarma_orders_created_total[30m])), 1)
+            clamp_min(sum(increase(shawarma_orders_total[30m])), 1)
           ) > 0.15
-          and sum(increase(shawarma_orders_created_total[30m])) >= 5
+          and sum(increase(shawarma_orders_total[30m])) >= 5
         for: 5m
         labels:
           severity: warning
