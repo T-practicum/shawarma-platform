@@ -263,6 +263,12 @@ watch(latest, (item) => {
       baseline.value = cloneMenuItem(item)
     } else {
       baseline.value.photo = item.photo ? { ...item.photo } : null
+      // Availability is managed separately, even while the manager has an unsaved draft.
+      baseline.value.is_available = item.is_available
+      const availability = new Map(item.modifiers.map((mod) => [mod.id, mod.is_available]))
+      for (const modifier of baseline.value.modifiers) {
+        modifier.is_available = availability.get(modifier.id) ?? modifier.is_available
+      }
     }
   }
 })
@@ -503,7 +509,7 @@ function keepDraft() {
       <MenuFeedback :actions="actions" :command="activeCommand" />
 
       <p
-        v-if="!isNew && route.query.created === '1' && !actions.state.message && !actions.state.failure"
+        v-if="!isNew && route.query.created === '1' && !actions.feedback.message && !actions.feedback.failure"
         class="notice success"
         role="status"
       >

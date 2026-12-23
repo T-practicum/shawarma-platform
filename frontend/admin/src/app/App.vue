@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, RouterLink, RouterView } from 'vue-router'
 import {
   CookingPot,
+  ListX,
   MapPin,
   LogOut,
   Ellipsis,
@@ -83,6 +84,9 @@ const initials = computed(() =>
         <nav class="navigation" aria-label="Основная навигация">
           <RouterLink to="/kitchen" :class="{ active: isSection('/kitchen') }" @click="closeMore()">
             <CookingPot :size="20" aria-hidden="true" /><span>Кухня</span>
+          </RouterLink>
+          <RouterLink to="/stop-list" active-class="active" @click="closeMore()">
+            <ListX :size="20" aria-hidden="true" /><span>Стоп-лист</span>
           </RouterLink>
           <RouterLink to="/place" active-class="active" @click="closeMore()">
             <MapPin :size="20" aria-hidden="true" /><span>Точка</span>
