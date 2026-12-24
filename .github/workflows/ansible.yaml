@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - "infra/ansible/**"
+      - ".github/actions/load-secrets/**"
       - ".github/workflows/tools.yaml"
       - ".github/workflows/ansible.yaml"
   workflow_call:
@@ -92,6 +93,8 @@ jobs:
         with:
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
           client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          domain: ${{ vars.INFISICAL_DOMAIN }}
+          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}
 
       # --- 2. Проверка обязательных переменных из Infisical -------------------
       - name: Validate required Infisical secrets

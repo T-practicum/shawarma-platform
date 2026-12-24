@@ -12,6 +12,7 @@ infra/
 ├── logging/        # Централизованный сбор логов: Loki (хранение 7 дней) и Alloy (сбор из Docker с маскированием секретов)
 ├── terraform/      # IaC: Cloudflare DNS + Grafana Cloud (state в R2), Dockerfile для tool-образа
 ├── ansible/        # Настройка VPS, генерация production.env из Infisical (/beget, /app, /cloudflare, /grafana), Dockerfile для tool-образа
+├── playwright/     # Кэшируемый tool-образ Playwright (Node + Chromium/WebKit) для E2E в CI
 ├── ci/             # Скрипты CI-проверок (env-контракт, gateway, миграции, runtime-стенд, health/recovery)
 └── local/          # Скрипты локальной разработки (make init / dev / backend, локальный запуск ботов)
 ```
