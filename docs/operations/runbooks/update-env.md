@@ -24,30 +24,33 @@
 
 ### 1.2. Синхронизация `production.env` на сервере через Ansible
 
-1. Откройте **GitHub → Actions → Ansible (Server Provisioning) → Run workflow**.
-2. При необходимости сначала выполните сухой прогон с `mode = check` (`--check --diff`).
-3. Запустите workflow с `mode = apply` — Ansible обновит `/home/deploy/shawarma/production.env` с правами `0600` (секреты скрыты через `no_log: true`).
+1. Откройте **GitHub → Actions → Ansible → Run workflow** на ветке `main`.
+2. При необходимости сначала выполните сухой прогон с `mode = check` и `tags = deploy_prep` (`--check --diff`).
+3. Запустите workflow с `mode = apply` и `tags = deploy_prep` — Ansible обновит `/home/deploy/shawarma/production.env` с правами `0600` без повторного прогона ролей `base` и `docker` (секреты скрыты через `no_log: true`).
 
-> При `push` в ветку `main` workflow `CI` автоматически запускает `Ansible (mode: apply)` и сразу после него `CD`.
+> При `push` в ветку `main` workflow `CI` после проверок и публикации образов в GHCR автоматически запускает `Ansible (mode: apply, tags: deploy_prep)` и сразу после него `CD`.
 
 ### 1.3. Применение обновлённого `production.env` к контейнерам
 
-- **Штатный вариант (через GitHub Actions):** запустите **Actions → CD → Run workflow** (с пустым `ref` для текущего `main`) либо дождитесь автодеплоя после merge в `main`.
-- **Быстро без пересборки образов (по SSH под `deploy`):**
+- **Штатный вариант (через GitHub Actions):** запустите **Actions → CD → Run workflow** на `main` (с пустым `image_tag` для текущего `main` или с нужным тегом из GHCR, например `sha-abc1234`) либо дождитесь автодеплоя после merge в `main`.
+- **Быстро без повторного скачивания/сборки образов (по SSH под `deploy`):**
   ```bash
   ssh deploy@<SERVER_IP>
   cd /home/deploy/shawarma/src
+  DEPLOYED_TAG="$(cat /home/deploy/shawarma/.deployed-tag 2>/dev/null || echo latest)"
 
   COMPOSE_ENV_FILES="/home/deploy/shawarma/production.env" \
   COMPOSE_FILE="compose.server.yaml" \
   COMPOSE_PROFILES="server" \
   SPRING_PROFILES_ACTIVE="prod" \
+  IMAGE_TAG="$DEPLOYED_TAG" \
   docker compose config --quiet
 
   COMPOSE_ENV_FILES="/home/deploy/shawarma/production.env" \
   COMPOSE_FILE="compose.server.yaml" \
   COMPOSE_PROFILES="server" \
   SPRING_PROFILES_ACTIVE="prod" \
+  IMAGE_TAG="$DEPLOYED_TAG" \
   docker compose up -d --no-build --wait --wait-timeout 180
   ```
 
@@ -375,11 +378,13 @@ cp -p ~/.config/shawarma-platform/production.env.bak.<TIMESTAMP> \
 
 | Переменная | Что нужно сделать кроме обновления Infisical / `production.env` |
 | --- | --- |
-| `GRAFANA_IRM_WEBHOOK_URL`, `DMS_WEBHOOK_URL`, `ACME_EMAIL`, `SITE_DOMAIN`, `GRAFANA_DOMAIN`, `GRAFANA_ROOT_URL`, `ADMIN_PASSWORD` | Ничего дополнительного — достаточно применить Compose (или CD). |
+| `GRAFANA_IRM_WEBHOOK_URL`, `DMS_WEBHOOK_URL`, `ACME_EMAIL`, `SITE_DOMAIN`, `GRAFANA_DOMAIN`, `GRAFANA_ROOT_URL`, `ADMIN_PASSWORD`, `MAX_ENABLED`, `MAX_BOT_NAME`, `BOTS_COMPOSE_PROFILE` | Ничего дополнительного — достаточно применить Compose (или CD); образы пересобирать не нужно. |
+| `TF_VAR_grafana_telegram_channel_id`, `TF_VAR_grafana_telegram_warning_channel_id` | Обновляются в Infisical (`/grafana`) и применяются через **Terraform (GitOps)** (`apply = true`), а не через `production.env`. |
 | `JWT_SECRET` | Сгенерируйте новый ключ по [generate-secrets.md](generate-secrets.md). После перезапуска `app` прежние access JWT станут недействительны; действующие refresh-сессии получат новые access JWT. |
 | `MEDIA_S3_ACCESS_KEY`, `MEDIA_S3_SECRET_KEY` | После обновления ключей пересоздайте оба контейнера (`photo-storage` и `app`), чтобы SeaweedFS перечитал политику доступа к бакету. |
 | `GRAFANA_PASSWORD` | `GF_SECURITY_ADMIN_PASSWORD` действует только на чистом томе. Для уже работающей Grafana также смените пароль в контейнере:<br>`docker exec shawarma-platform-grafana-1 grafana cli admin reset-admin-password '<NEW_PASSWORD>'` |
 | `DB_PASSWORD` | `POSTGRES_PASSWORD` действует только при первом создании БД. Сначала обновите пароль внутри PostgreSQL, затем поменяйте в Infisical / `production.env` и пересоздайте контейнеры (`app`, `postgres-exporter`):<br>`docker exec -i shawarma-platform-db-1 psql -U shawarma -d shawarma -c "ALTER USER shawarma WITH PASSWORD '<NEW_PASSWORD>';"` |
+| `GATEWAY_DB_PASSWORD` | Обновите пароль роли `bots_gateway` внутри PostgreSQL одновременно с обновлением в Infisical / `production.env` и перезапустите `bots-gateway`. |
 
 ---
 

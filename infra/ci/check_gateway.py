@@ -25,7 +25,7 @@ def validate(services):
             "BOTS_COMPOSE_PROFILE")
     enabled = profiles == ["server"]
     require(upstream == ("bots-gateway:8080" if enabled else "disabled"), "INTEGRATION_GATEWAY_UPSTREAM")
-    require(services["prometheus"]["build"]["args"]["BOTS_COMPOSE_PROFILE"] == profiles[0],
+    require(services["prometheus"]["environment"]["BOTS_COMPOSE_PROFILE"] == profiles[0],
             "BOTS_COMPOSE_PROFILE (Prometheus)")
     issuer = app["INTEGRATION_IDENTITY_ISSUER"]
     if app["INTEGRATION_IDENTITY_TOKEN"].strip():
@@ -60,9 +60,8 @@ def validate(services):
         require(re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret) and (provider != "MAX" or len(secret) >= 5),
                 provider + "_WEBHOOK_SECRET")
     if env["MAX_ENABLED"] == "true":
-        require(gateway["build"]["args"]["MAX_ENABLED"] == "true", "MAX_ENABLED (сборка)")
-        require(services["client"]["build"]["args"]["VITE_MAX_BOT_NAME"] == env["MAX_BOT_NAME"],
-                "VITE_MAX_BOT_NAME")
+        require(services["client"]["environment"]["MAX_BOT_NAME"] == env["MAX_BOT_NAME"],
+                "MAX_BOT_NAME (client)")
 
 
 if __name__ == "__main__":

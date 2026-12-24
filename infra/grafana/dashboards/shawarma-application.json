@@ -4,7 +4,7 @@
   "tags": ["shawarma", "application", "red", "golden-signals"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "refresh": "15s",
   "time": { "from": "now-1h", "to": "now" },
   "links": [
@@ -29,16 +29,17 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Uptime — Сервисы (up)",
+      "options": { "graphMode": "none", "textMode": "value_and_name" },
+      "title": "Состояние сервисов",
       "gridPos": { "h": 4, "w": 12, "x": 0, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        { "expr": "up", "legendFormat": "{{job}}" }
+        { "refId": "A", "expr": "(min(pg_up{job=\"postgres\"} and on(job, instance) (up{job=\"postgres\"} == 1))) or vector(-1)", "instant": true, "range": false, "legendFormat": "PostgreSQL" }
       ],
       "fieldConfig": {
         "defaults": {
           "mappings": [
-            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
+            { "type": "value", "options": { "-1": { "text": "НЕТ ДАННЫХ", "color": "orange" }, "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
           ]
         }
       }
@@ -46,7 +47,7 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Uptime App за 24ч (%)",
+      "title": "Сбор метрик App за 24ч (%)",
       "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -117,17 +118,36 @@
       }
     },
     {
+      "id": 19,
+      "type": "stat",
+      "options": { "graphMode": "none", "textMode": "value_and_name" },
+      "title": "Мониторинг — доступность источников метрик",
+      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "up{job!=\"postgres\"}", "instant": true, "range": false, "legendFormat": "{{job}}" },
+        { "refId": "B", "expr": "up{job=\"postgres\"}", "instant": true, "range": false, "legendFormat": "postgres-exporter" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
+          ]
+        }
+      }
+    },
+    {
       "id": 101,
       "type": "row",
       "title": "RED / Golden Signals — HTTP API",
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 }
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 }
     },
     {
       "id": 5,
       "type": "timeseries",
       "title": "Traffic — HTTP RPS по маршрутам",
-      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 6 },
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -141,7 +161,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Errors — HTTP 4xx и 5xx (req/s)",
-      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 6 },
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -155,7 +175,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Errors — Доля HTTP 5xx (%)",
-      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 6 },
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -182,7 +202,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Duration — HTTP Latency p50 / p95 / p99",
-      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 13 },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 17 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -216,7 +236,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Duration — HTTP Latency p95 по маршрутам (Top 8)",
-      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 13 },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 17 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -243,13 +263,13 @@
       "type": "row",
       "title": "Saturation — HikariCP и JVM Runtime",
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 20 }
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 24 }
     },
     {
       "id": 10,
       "type": "timeseries",
       "title": "HikariCP — Пул соединений БД",
-      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 21 },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 25 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "refId": "A", "expr": "hikaricp_connections_active", "legendFormat": "Active" },
@@ -275,7 +295,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "JVM — Память Heap",
-      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 21 },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 25 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "refId": "A", "expr": "sum(jvm_memory_used_bytes{area=\"heap\"})", "legendFormat": "Heap Used" },
@@ -300,7 +320,7 @@
       "id": 12,
       "type": "timeseries",
       "title": "JVM — Потоки",
-      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 28 },
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 32 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "jvm_threads_live_threads", "legendFormat": "Live" },
@@ -312,7 +332,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "JVM — Паузы GC (s/s)",
-      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 28 },
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 32 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "sum(rate(jvm_gc_pause_seconds_sum[1m]))", "legendFormat": "GC pause" }
@@ -323,7 +343,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "JVM — Загрузка CPU процесса (%)",
-      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 28 },
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 32 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "process_cpu_usage{job=\"app\"} * 100", "legendFormat": "App CPU %" }
@@ -334,7 +354,7 @@
       "id": 15,
       "type": "row",
       "title": "Bots Gateway · при включённом сервисе",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 34 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 38 },
       "collapsed": false,
       "panels": []
     },
@@ -342,7 +362,7 @@
       "id": 16,
       "type": "timeseries",
       "title": "Задержка ленты заказов и очередей",
-      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 35 },
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 39 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "bots_feed_age_seconds", "legendFormat": "Лента", "refId": "A" },
@@ -354,7 +374,7 @@
       "id": 17,
       "type": "timeseries",
       "title": "Результаты попыток доставки за 10 минут",
-      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 35 },
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 39 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "sum by (provider, result) (increase(bots_delivery_total[10m]))", "legendFormat": "{{provider}} · {{result}}", "refId": "A" },
@@ -365,7 +385,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "Доступность, готовность ленты и пауза отправки",
-      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 35 },
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 39 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "up{job=\"bots-gateway\"}", "legendFormat": "Доступен", "refId": "A" },

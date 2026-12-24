@@ -11,11 +11,17 @@ permissions:
   contents: read
 
 jobs:
-  # === 1. Инфраструктура, контракт переменных и мониторинг ====================
-  infra:
-    name: Infra & monitoring checks
+  # ============================================================================
+  # 1. Инфраструктура, контракты, мониторинг и метаданные сборки
+  # ============================================================================
+
+  infra-lint:
+    name: Infra & Monitoring Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      image_registry: ${{ steps.meta.outputs.image_registry }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
     # Тестовые значения для проверки Compose и Caddy без серверных секретов и выпуска сертификатов.
     env:
       SITE_DOMAIN: shawarma.example.com
@@ -30,6 +36,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Compute GHCR image metadata
+        id: meta
+        run: |
+          {
+            echo "image_registry=ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+            echo "image_tag=sha-${GITHUB_SHA:0:7}"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Check env contract (Compose, Ansible, .env.example)
         run: python3 infra/ci/env_contract.py
 
@@ -40,204 +54,358 @@ jobs:
           docker compose -f compose.server.yaml --profile '*' config --format json | python3 infra/ci/check_gateway.py
           python3 -m unittest discover -s infra/local -p test_bots.py
 
-      # --- Прокси (Caddy) -----------------------------------------------------
-      - name: Build Caddy image
-        run: docker build -t shawarma-caddy:ci infra/proxy
+      - name: Validate Caddy
+        run: make check-caddy
 
-      - name: Validate Caddyfile (prod & local)
-        run: |
-          docker run --rm --network none \
-            -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN -e INTEGRATION_GATEWAY_UPSTREAM=bots-gateway:8080 \
-            shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          docker run --rm --network none \
-            -e SITE_DOMAIN -e ACME_EMAIL -e GRAFANA_DOMAIN \
-            shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          docker run --rm --network none \
-            -e SITE_DOMAIN=127.0.0.1 -e ACME_EMAIL=local@example.invalid \
-            -e SITE_SCHEME=http -e SITE_PORT=8088 \
-            -e GRAFANA_SCHEME=http -e GRAFANA_DOMAIN=127.0.0.1 -e GRAFANA_PORT=8089 \
-            shawarma-caddy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Validate Prometheus
+        run: make check-prometheus
 
-      # --- Мониторинг (Prometheus, Alertmanager, Grafana) ---------------------
-      - name: Build and validate Prometheus config & alert rules
-        run: |
-          docker build -t shawarma-prometheus:ci infra/prometheus
-          docker build --build-arg BOTS_COMPOSE_PROFILE=server -t shawarma-prometheus:bots infra/prometheus
-          docker run --rm --network none --entrypoint /bin/promtool \
-            -v "$PWD/infra/prometheus/tests:/tests:ro" shawarma-prometheus:bots test rules /tests/bots.yml
+      - name: Validate Alertmanager
+        run: make check-alertmanager
 
-      - name: Build and validate Alertmanager config generation
-        run: |
-          docker build -t shawarma-alertmanager:ci infra/alertmanager
-          docker run --rm --network none shawarma-alertmanager:ci --validate-only
-          docker run --rm --network none \
-            -e GRAFANA_IRM_WEBHOOK_URL=https://oncall.example.invalid/integrations/v1/alertmanager/test/ \
-            -e DMS_WEBHOOK_URL=https://oncall.example.invalid/integrations/v1/alertmanager/test/heartbeat/ \
-            shawarma-alertmanager:ci --validate-only
+      - name: Validate Loki
+        run: make check-loki
 
-      - name: Validate Loki and Alloy configs
-        run: |
-          docker build -t shawarma-loki:ci infra/logging/loki
-          docker run --rm --network none shawarma-loki:ci -config.file=/etc/loki/loki.yaml -verify-config=true
-          docker build -t shawarma-alloy:ci infra/logging/alloy
-          docker run --rm --network none -e PLATFORM_PROJECT=shawarma-platform shawarma-alloy:ci validate /etc/alloy/config.alloy
-          python3 -m json.tool infra/grafana/dashboards/shawarma-logs.json >/dev/null
+      - name: Validate Alloy
+        run: make check-alloy
 
-      - name: Build Grafana image with provisioned dashboards
-        run: docker build -t shawarma-grafana:ci infra/grafana
+      - name: Validate Grafana dashboards & image
+        run: make check-grafana
 
-  # === 2. Бэкенд (миграции, Java-тесты, runtime-стенд) ========================
-  Backend:
-    name: Backend checks
+  # ============================================================================
+  # 2. Бэкенд: CI-скрипты, миграции, линт, тесты, smoke и восстановление БД
+  # ============================================================================
+
+  backend:
+    name: Backend (CI Scripts, Migrations, Lint, Tests, Smoke)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 55
     steps:
-      # =========== Этап 1: миграции и Java-тесты ===========
-      # Testcontainers напрямую обращается к Docker на runner и поднимает PostgreSQL.
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-          # Для сравнения SQL нужны коммиты до изменений, а не только текущий снимок.
           fetch-depth: 0
 
-      - name: Verify SQL migration immutability & CI scripts
-        # PR сравниваем с целевой веткой; push — с состоянием до отправки; ручной запуск — с HEAD.
+      - name: Test CI scripts
+        run: python3 -m unittest discover -s infra/ci
+
+      - name: Verify SQL migration immutability
         env:
           MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-        run: |
-          python3 -m unittest discover -s infra/ci -p 'test_*.py'
-          python3 infra/ci/migrations.py
+        run: python3 infra/ci/migrations.py
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: "25"
+          cache: gradle
 
-      - name: Run Java tests, Liquibase migrations and static analysis
-        run: ./gradlew --no-daemon --continue check
+      - name: Run Spotless, PMD and SpotBugs
+        run: >-
+          ./gradlew --no-daemon --continue
+          spotlessCheck :services:bots-gateway:spotlessCheck
+          pmdMain pmdTest spotbugsMain spotbugsTest
 
-      - name: Build gateway with MAX trust and verify its runtime image
-        run: |
-          docker build --build-arg MAX_ENABLED=true -t shawarma-gateway:ci -f services/bots-gateway/Dockerfile .
-          docker run --rm --network none --entrypoint keytool shawarma-gateway:ci \
-            -list -cacerts -storepass changeit -alias max-russian-trusted-root
-
-      # =========== Этап 2: runtime-образ и отказоустойчивость ===========
-      # Проверяем собранный Docker-образ приложения, схему БД, health и восстановление после сбоя БД.
-      - name: Verify runtime image, schema & DB recovery
-        run: python3 infra/ci/checks.py --runtime-only
-
-      # ========= Финальный этап: диагностика =========
-      - name: Save test and analysis reports and runtime logs
+      - name: Save static analysis reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-reports
+          name: backend-static-analysis-reports
+          path: |
+            build/reports/pmd/
+            build/reports/spotbugs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Run JUnit tests with Testcontainers and Liquibase
+        id: junit
+        run: ./gradlew --no-daemon --continue test :services:bots-gateway:test
+
+      - name: Save Java test reports
+        if: always() && steps.junit.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
           path: |
             build/test-results/test/
             build/reports/tests/test/
-            build/reports/pmd/
-            build/reports/spotbugs/
             services/bots-gateway/build/test-results/test/
-            build/ci/
           if-no-files-found: warn
           retention-days: 7
 
-  # === 3. Фронтенды (admin и client) ==========================================
+      - name: Build gateway and verify MAX truststore in runtime image
+        run: |
+          docker build -t shawarma-gateway:ci -f services/bots-gateway/Dockerfile .
+          docker run --rm --network none --entrypoint keytool shawarma-gateway:ci \
+            -list -keystore /app/max-cacerts -storepass changeit -alias max-russian-trusted-root
+
+      - name: Verify runtime image, schema & DB recovery
+        id: runtime
+        run: python3 infra/ci/checks.py --runtime-only
+
+      - name: Save runtime smoke logs
+        if: always() && steps.runtime.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-runtime-smoke-logs
+          path: build/ci/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ============================================================================
+  # 3. Фронтенды: Admin & Client (контракты, линт, тесты, сборка, Docker, E2E)
+  # ============================================================================
+
   frontend:
-    name: Frontend checks (${{ matrix.app }})
+    name: Frontend (Admin & Client)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      # Сбой одной вебки не мешает получить результаты по другой.
-      fail-fast: false
-      matrix:
-        include:
-          - app: admin
-            node-version-file: .nvmrc
-            browsers: chromium
-          - app: client
-            node-version-file: .node-version
-            browsers: chromium webkit
-    defaults:
-      run:
-        working-directory: frontend/${{ matrix.app }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Compare Node.js versions
+        id: node
+        run: |
+          if [[ "$(cat frontend/admin/.nvmrc)" != "$(cat frontend/client/.node-version)" ]]; then
+            echo "switch=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-node@v4
         with:
-          node-version-file: frontend/${{ matrix.app }}/${{ matrix.node-version-file }}
+          node-version-file: frontend/admin/.nvmrc
           cache: npm
-          cache-dependency-path: frontend/${{ matrix.app }}/package-lock.json
-      - name: Install dependencies
+          cache-dependency-path: |
+            frontend/admin/package-lock.json
+            frontend/client/package-lock.json
+
+      # Репозиторий Microsoft периодически отвечает 403 при установке зависимостей Playwright.
+      - name: Prepare apt for Playwright
+        id: prepare_apt
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+
+      - name: Admin — Install dependencies
+        working-directory: frontend/admin
         run: npm ci
-      - name: Test admin contract tooling
-        if: matrix.app == 'admin'
-        run: npm run api:test
-      - name: Check API contract, lint and run unit tests
+
+      - name: Admin — API contract
+        working-directory: frontend/admin
         run: |
+          npm run api:test
           npm run api:lint
           npm run api:check
+
+      - name: Admin — Lint and typecheck
+        working-directory: frontend/admin
+        run: |
           npm run lint
-          npm test
-      - name: Build admin for its public route
-        if: matrix.app == 'admin'
+          npm run typecheck
+
+      - name: Admin — Unit tests
+        working-directory: frontend/admin
+        run: npm test
+
+      - name: Admin — Build
+        working-directory: frontend/admin
         env:
           VITE_API_BASE_URL: /api/v1
         run: npm run build -- --base=/admin/
-      - name: Build client
-        if: matrix.app == 'client'
-        run: npm run build
-      - name: Verify the production Docker image
-        run: docker build .
-      - name: Run browser tests
+
+      - name: Admin — Docker image
+        run: docker build frontend/admin
+
+      - name: Admin — Playwright E2E
+        working-directory: frontend/admin
         run: |
-          # Убираем предустановленный apt-репозиторий Microsoft на ubuntu-24.04:
-          # packages.microsoft.com периодически отдаёт 403 Forbidden и роняет apt-get update внутри playwright --with-deps.
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          npx playwright install --with-deps ${{ matrix.browsers }}
+          npx playwright install --with-deps chromium
           npm run test:e2e
-      - name: Save browser test reports
-        if: always() && (matrix.app == 'client' || failure())
+
+      - name: Save admin browser test reports
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-test-results-${{ matrix.app }}
+          name: browser-test-results-admin
           path: |
-            frontend/${{ matrix.app }}/playwright-report/
-            frontend/${{ matrix.app }}/test-results/
+            frontend/admin/playwright-report/
+            frontend/admin/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Switch Node.js version for client
+        id: switch
+        if: "!cancelled() && steps.prepare_apt.outcome == 'success' && steps.node.outputs.switch == 'true'"
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/client/.node-version
+
+      - name: Client — Install dependencies
+        id: client_install
+        if: "!cancelled() && steps.prepare_apt.outcome == 'success' && steps.switch.outcome != 'failure'"
+        working-directory: frontend/client
+        run: npm ci
+
+      - name: Client — API contract
+        id: client_api
+        if: "!cancelled() && steps.client_install.outcome == 'success'"
+        working-directory: frontend/client
+        run: |
+          npm run api:lint
+          npm run api:check
+
+      - name: Client — Lint and typecheck
+        id: client_lint
+        if: "!cancelled() && steps.client_api.outcome == 'success'"
+        working-directory: frontend/client
+        run: |
+          npm run lint
+          npm run typecheck
+
+      - name: Client — Unit tests
+        id: client_tests
+        if: "!cancelled() && steps.client_lint.outcome == 'success'"
+        working-directory: frontend/client
+        run: npm test
+
+      - name: Client — Build
+        id: client_build
+        if: "!cancelled() && steps.client_tests.outcome == 'success'"
+        working-directory: frontend/client
+        run: npm run build
+
+      - name: Client — Docker image
+        id: client_docker
+        if: "!cancelled() && steps.client_build.outcome == 'success'"
+        run: docker build frontend/client
+
+      - name: Client — Playwright E2E
+        if: "!cancelled() && steps.client_docker.outcome == 'success'"
+        working-directory: frontend/client
+        run: |
+          npx playwright install --with-deps chromium webkit
+          npm run test:e2e
+
+      - name: Save client browser test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results-client
+          path: |
+            frontend/client/playwright-report/
+            frontend/client/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Save client build
-        if: matrix.app == 'client' && always()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: client-dist
           path: frontend/client/dist/
           if-no-files-found: ignore
 
-  # === 4. Прод-контур (только push в main: Ansible -> CD по SSH) ==============
+  # ============================================================================
+  # 4. Сборка и публикация всех 10 Docker-образов в GHCR (только push в main)
+  # ============================================================================
+
+  build-images:
+    name: Build & Push Image (${{ matrix.service }})
+    needs: [infra-lint, backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: app
+            context: .
+            dockerfile: Dockerfile
+          - service: bots-gateway
+            context: .
+            dockerfile: services/bots-gateway/Dockerfile
+          - service: admin
+            context: frontend/admin
+            dockerfile: frontend/admin/Dockerfile
+          - service: client
+            context: frontend/client
+            dockerfile: frontend/client/Dockerfile
+          - service: caddy
+            context: infra/proxy
+            dockerfile: infra/proxy/Dockerfile
+          - service: prometheus
+            context: infra/prometheus
+            dockerfile: infra/prometheus/Dockerfile
+          - service: grafana
+            context: infra/grafana
+            dockerfile: infra/grafana/Dockerfile
+          - service: alertmanager
+            context: infra/alertmanager
+            dockerfile: infra/alertmanager/Dockerfile
+          - service: loki
+            context: infra/logging/loki
+            dockerfile: infra/logging/loki/Dockerfile
+          - service: alloy
+            context: infra/logging/alloy
+            dockerfile: infra/logging/alloy/Dockerfile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.service }} to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ needs.infra-lint.outputs.image_registry }}/${{ matrix.service }}:${{ needs.infra-lint.outputs.image_tag }}
+            ${{ needs.infra-lint.outputs.image_registry }}/${{ matrix.service }}:latest
+          cache-from: type=gha,scope=img-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=img-${{ matrix.service }}
+
+  # ============================================================================
+  # 5. Прод-контур: синхронизация env (Ansible) → деплой образов из GHCR (CD)
+  # ============================================================================
+
   provision:
-    name: Provision server & sync env (Ansible)
-    needs: [infra, Backend, frontend]
+    name: Provision & Sync Env (Ansible)
+    needs: [infra-lint, build-images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
+      packages: write
     uses: ./.github/workflows/ansible.yaml
     with:
       mode: apply
+      tags: deploy_prep
     secrets: inherit
 
-  # Деплой в прод
   deploy:
-    name: CD
-    # Требуем прохождения всех проверок и синхронизации сервера/env перед деплоем в main.
-    needs: [provision]
+    name: Deploy to Production (CD)
+    needs: [infra-lint, build-images, provision]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
+      packages: read
     uses: ./.github/workflows/cd.yaml
+    with:
+      image_tag: ${{ needs.infra-lint.outputs.image_tag }}
     secrets: inherit

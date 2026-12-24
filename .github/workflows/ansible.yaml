@@ -1,9 +1,12 @@
-name: Ansible (Server Provisioning)
+name: Ansible
 
+# Автоматически вызывается из CI при push в main (роль deploy_prep — обновление production.env)
+# и запускается вручную для первичной настройки VPS (base, docker, deploy_prep).
 on:
   pull_request:
     paths:
       - "infra/ansible/**"
+      - ".github/workflows/tools.yaml"
       - ".github/workflows/ansible.yaml"
   workflow_call:
     inputs:
@@ -11,6 +14,10 @@ on:
         description: "Режим запуска: check или apply"
         type: string
         default: check
+      tags:
+        description: "Какие роли выполнить (all, base, docker, deploy_prep)"
+        type: string
+        default: all
   workflow_dispatch:
     inputs:
       mode:
@@ -20,52 +27,57 @@ on:
         options:
           - check
           - apply
+      tags:
+        description: "Какие роли выполнить (all = весь плейбук, либо конкретный тег)"
+        type: choice
+        default: all
+        options:
+          - all
+          - base
+          - docker
+          - deploy_prep
 
 permissions:
   contents: read
 
 concurrency:
-  group: ansible-prod
+  group: ansible-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # === Джоба 1: Быстрая проверка синтаксиса (без подключения к серверу) =======
   syntax-check:
-    name: Ansible Syntax Check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: infra/ansible
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/tools.yaml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tool: ansible
 
-      - name: Install Ansible
-        run: |
-          pip install --quiet ansible-core
-          ansible-galaxy collection install community.general ansible.posix
-
-      - name: Check playbook syntax
-        run: ansible-playbook -i inventory.ini.example --syntax-check playbook.yml
-
-  # === Джоба 2: Провижининг сервера и синхронизация production.env ============
   provision:
-    name: Run Ansible (${{ inputs.mode || 'check' }})
+    name: Server Provisioning — Ansible (${{ inputs.mode || 'check' }} / ${{ inputs.tags || 'all' }})
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     environment: production
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.syntax-check.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     needs: syntax-check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       ANSIBLE_FORCE_COLOR: "true"
       ANSIBLE_MODE: ${{ inputs.mode || 'check' }}
+      ANSIBLE_TAGS: ${{ inputs.tags || 'all' }}
+      DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE || '' }}
     defaults:
       run:
+        shell: bash
         working-directory: infra/ansible
 
     steps:
@@ -75,53 +87,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Load /beget secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
+      - name: Load secrets from Infisical
+        uses: ./.github/actions/load-secrets
         with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
           client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /beget
-          export-type: env
-
-      - name: Load /app secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
-        with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
-          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
-          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /app
-          export-type: env
-
-      - name: Load /cloudflare secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
-        with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
-          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
-          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /cloudflare
-          export-type: env
-
-      - name: Load /grafana secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
-        with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
-          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
-          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /grafana
-          export-type: env
 
       # --- 2. Проверка обязательных переменных из Infisical -------------------
       - name: Validate required Infisical secrets
@@ -132,27 +102,42 @@ jobs:
           for var in DB_PASSWORD JWT_SECRET ADMIN_PASSWORD MEDIA_S3_ACCESS_KEY MEDIA_S3_SECRET_KEY GRAFANA_PASSWORD; do
             : "${!var:?Добавь $var в Infisical (/app)}"
           done
-          if grep -Eq '^bots_compose_profile:[[:space:]]*"?server"?[[:space:]]*$' group_vars/prod.yml &&
-             grep -Eq '^max_enabled:[[:space:]]*"?true"?[[:space:]]*$' group_vars/prod.yml; then
-            for var in GATEWAY_DB_PASSWORD INTEGRATION_IDENTITY_TOKEN INTEGRATION_ORDER_EVENTS_TOKEN MAX_BOT_TOKEN MAX_WEBHOOK_SECRET; do
+
+          if grep -Eq '^bots_compose_profile:[[:space:]]*"?server"?[[:space:]]*$' group_vars/prod.yml; then
+            for var in GATEWAY_DB_PASSWORD INTEGRATION_IDENTITY_TOKEN INTEGRATION_ORDER_EVENTS_TOKEN; do
               : "${!var:?Добавь $var в Infisical (/app)}"
             done
+            if grep -Eq '^max_enabled:[[:space:]]*"?true"?[[:space:]]*$' group_vars/prod.yml; then
+              for var in MAX_BOT_TOKEN MAX_WEBHOOK_SECRET; do
+                : "${!var:?Добавь $var в Infisical (/app)}"
+              done
+            fi
+            if grep -Eq '^telegram_enabled:[[:space:]]*"?true"?[[:space:]]*$' group_vars/prod.yml; then
+              for var in TELEGRAM_BOT_TOKEN TELEGRAM_WEBHOOK_SECRET; do
+                : "${!var:?Добавь $var в Infisical (/app)}"
+              done
+            fi
           fi
+
           for var in TF_VAR_site_domain TF_VAR_grafana_domain; do
             : "${!var:?Добавь $var в Infisical (/cloudflare)}"
           done
 
-      # --- 3. Установка Ansible и подготовка SSH / inventory ------------------
-      - name: Install Ansible
-        run: |
-          pip install --quiet ansible-core
-          ansible-galaxy collection install community.general ansible.posix
-
+      # --- 3. Подготовка SSH / inventory ------------------
       - name: Configure SSH key and inventory
+        env:
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
+
+          if [[ -n "$SSH_KNOWN_HOSTS" ]]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            chmod 600 ~/.ssh/known_hosts
+            echo "ANSIBLE_HOST_KEY_CHECKING=True" >> "$GITHUB_ENV"
+            echo "ANSIBLE_SSH_COMMON_ARGS=-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts" >> "$GITHUB_ENV"
+          fi
 
           cat > inventory.ini <<EOF
           [prod]
@@ -162,13 +147,19 @@ jobs:
       # --- 4. Запуск плейбука -------------------------------------------------
       - name: Run Ansible Playbook
         run: |
-          if [[ "$ANSIBLE_MODE" == "apply" ]]; then
-            ansible-playbook playbook.yml
-          else
-            ansible-playbook playbook.yml --check --diff
+          args=(playbook.yml)
+          if [[ "$ANSIBLE_MODE" != "apply" ]]; then
+            args+=(--check --diff)
           fi
+          if [[ "$ANSIBLE_TAGS" != "all" ]]; then
+            args+=(--tags "$ANSIBLE_TAGS")
+          fi
+          if [[ -n "$DEPLOY_ENV_FILE" ]]; then
+            args+=(-e "deploy_env_file=$DEPLOY_ENV_FILE")
+          fi
+          ansible-playbook "${args[@]}"
 
       # --- 5. Очистка временных файлов ----------------------------------------
       - name: Cleanup SSH key and inventory
         if: always()
-        run: rm -f ~/.ssh/id_deploy inventory.ini
+        run: rm -f ~/.ssh/id_deploy ~/.ssh/known_hosts inventory.ini

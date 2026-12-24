@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "infra/terraform/**"
+      - ".github/workflows/tools.yaml"
       - ".github/workflows/terraform.yaml"
   push:
     branches: [main]
     paths:
       - "infra/terraform/**"
+      - ".github/workflows/tools.yaml"
       - ".github/workflows/terraform.yaml"
   workflow_dispatch:
     inputs:
@@ -22,25 +24,12 @@ permissions:
 
 jobs:
   validate:
-    name: Terraform checks without production secrets
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: infra/terraform
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "~1.17"
-          terraform_wrapper: false
-
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false -input=false -lockfile=readonly
-      - run: terraform validate
+    uses: ./.github/workflows/tools.yaml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tool: terraform
 
   terraform:
     needs: validate
@@ -48,19 +37,29 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     environment: production
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.validate.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     concurrency:
       group: terraform-prod
       cancel-in-progress: false
     name: Terraform Plan / Apply
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
+      TF_VAR_github_repository: ${{ github.repository }}
       TF_VAR_infisical_host: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
       TF_VAR_infisical_client_id: ${{ secrets.INFISICAL_CLIENT_ID }}
       TF_VAR_infisical_client_secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
       TF_VAR_infisical_project_slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
     defaults:
       run:
+        shell: bash
         working-directory: infra/terraform
 
     steps:
@@ -70,49 +69,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Load /beget secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
+      - name: Load secrets from Infisical
+        uses: ./.github/actions/load-secrets
         with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
           client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /beget
-          export-type: env
 
-      - name: Load /cloudflare secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
-        with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
-          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
-          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /cloudflare
-          export-type: env
-
-      - name: Load /grafana secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
-        with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
-          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
-          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /grafana
-          export-type: env
-
-      # === 2. Установка Terraform и инициализация R2 state backend ============
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "~1.17"
-          terraform_wrapper: false
-
+      # === 2. Инициализация R2 state backend ============
       - name: Configure R2 S3 backend credentials
         run: |
           : "${R2_ACCESS_KEY_ID:?Добавь R2_ACCESS_KEY_ID в Infisical (/cloudflare)}"
@@ -130,9 +93,9 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Terraform Init
-        run: terraform init -input=false -backend-config="bucket=$TF_STATE_BUCKET"
+        run: terraform init -plugin-dir=/opt/providers -input=false -lockfile=readonly -backend-config="bucket=$TF_STATE_BUCKET"
 
-      # === 3. Планирование в main ===
+      # === 3. Планирование в main =============================================
       - name: Terraform Plan
         run: |
           : "${TF_VAR_server_ip:?Добавь TF_VAR_server_ip в Infisical (/beget)}"

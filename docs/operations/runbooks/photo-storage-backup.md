@@ -33,7 +33,7 @@ if [[ "$gateway_db" = t ]]; then
   "${compose[@]}" exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d bots_gateway' > "$backup/bots_gateway.dump"
   files+=(bots_gateway.dump)
 fi
-docker run --rm --network none -v "$photo_volume:/data:ro" --entrypoint tar postgres:17-alpine \
+docker run --rm --network none -v "$photo_volume:/data:ro" --entrypoint tar postgres:17.12-alpine \
   -C /data -czf - . > "$backup/seaweedfs.tar.gz"
 (cd "$backup" && sha256sum "${files[@]}" > SHA256SUMS)
 "${compose[@]}" up -d --wait photo-storage app
@@ -60,9 +60,9 @@ storage_id=$("${compose[@]}" ps --all -q photo-storage)
 test -n "$storage_id"
 photo_volume=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$storage_id")
 test -n "$photo_volume"
-docker run --rm --network none -v "$photo_volume:/data:ro" --entrypoint sh postgres:17-alpine \
+docker run --rm --network none -v "$photo_volume:/data:ro" --entrypoint sh postgres:17.12-alpine \
   -c 'test -z "$(ls -A /data)"'
-docker run --rm -i --network none -v "$photo_volume:/data" --entrypoint tar postgres:17-alpine \
+docker run --rm -i --network none -v "$photo_volume:/data" --entrypoint tar postgres:17.12-alpine \
   -C /data -xzf - < "$backup/seaweedfs.tar.gz"
 
 "${compose[@]}" up -d --wait db photo-storage

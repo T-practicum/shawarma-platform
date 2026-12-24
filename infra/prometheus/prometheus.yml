@@ -31,7 +31,7 @@ scrape_configs:
   - job_name: bots-gateway
     metrics_path: /actuator/prometheus
     file_sd_configs:
-      - files: [/etc/prometheus/bots.json]
+      - files: [/tmp/bots.json]
     # Не подмешиваем вторую JVM к существующим графикам и алертам приложения.
     metric_relabel_configs:
       - source_labels: [__name__]
