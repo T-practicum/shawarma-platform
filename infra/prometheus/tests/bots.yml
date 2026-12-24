@@ -14,9 +14,12 @@ tests:
       - eval_time: 3m
         alertname: BotsGatewayDown
         exp_alerts:
-          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical}
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical, service: bots-gateway}
             exp_annotations:
               summary: "Bots Gateway недоступен для Prometheus более двух минут"
+              description: "Шлюз ботов не отвечает на /actuator/prometheus больше 2 минут."
+              dashboard_uid: "shawarma-application"
+              runbook_anchor: "botsgatewaydown"
   - interval: 1m
     input_series:
       - series: 'bots_delivery_paused{job="bots-gateway",instance="gateway"}'
@@ -32,9 +35,12 @@ tests:
       - eval_time: 7m
         alertname: BotsQueueStalled
         exp_alerts:
-          - exp_labels: {job: bots-gateway, instance: gateway, provider: MAX, severity: warning}
+          - exp_labels: {job: bots-gateway, instance: gateway, provider: MAX, severity: warning, service: bots-gateway}
             exp_annotations:
               summary: "Задержка доставки MAX превышает две минуты"
+              description: "Очередь сообщений провайдера MAX не разбирается более 2 минут."
+              dashboard_uid: "shawarma-application"
+              runbook_anchor: "botsqueuestalled"
       - eval_time: 7m
         alertname: BotsGatewayDown
         exp_alerts: []
@@ -59,24 +65,33 @@ tests:
       - eval_time: 2m
         alertname: MaxBotUnauthorized
         exp_alerts:
-          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical}
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical, service: bots-gateway}
             exp_annotations:
               summary: "MAX вернул HTTP 401 при отправке. Проверьте токен бота"
+              description: "Токен MAX отклонён сторонним API. Необходимо обновить секрет MAX_BOT_TOKEN."
+              dashboard_uid: "shawarma-application"
+              runbook_anchor: "maxbotunauthorized"
       - eval_time: 6m
         alertname: MaxBotUnauthorized
         exp_alerts: []
       - eval_time: 3m
         alertname: BotsFeedStale
         exp_alerts:
-          - exp_labels: {job: bots-gateway, instance: gateway, severity: warning}
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: warning, service: bots-gateway}
             exp_annotations:
               summary: "Gateway не успевает обработать ленту заказов. Проверьте платформу и доступ к ней"
+              description: "Лента событий заказов отстаёт более чем на 60 с или не готова к чтению."
+              dashboard_uid: "shawarma-application"
+              runbook_anchor: "botsfeedstale"
       - eval_time: 6m
         alertname: BotsDeliveryFailures
         exp_alerts:
-          - exp_labels: {job: bots-gateway, instance: gateway, provider: MAX, severity: warning}
+          - exp_labels: {job: bots-gateway, instance: gateway, provider: MAX, severity: warning, service: bots-gateway}
             exp_annotations:
               summary: "Более 10% отправок MAX завершаются ошибкой"
+              description: "Доля неудачных отправок через MAX за 10 минут: 20%."
+              dashboard_uid: "shawarma-application"
+              runbook_anchor: "botsdeliveryfailures"
   # 401 на 10-й секунде, первый опрос только на 15-й. После отключения MAX ряд исчезает.
   - interval: 15s
     input_series:
@@ -86,9 +101,12 @@ tests:
       - eval_time: 15s
         alertname: MaxBotUnauthorized
         exp_alerts:
-          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical}
+          - exp_labels: {job: bots-gateway, instance: gateway, severity: critical, service: bots-gateway}
             exp_annotations:
               summary: "MAX вернул HTTP 401 при отправке. Проверьте токен бота"
+              description: "Токен MAX отклонён сторонним API. Необходимо обновить секрет MAX_BOT_TOKEN."
+              dashboard_uid: "shawarma-application"
+              runbook_anchor: "maxbotunauthorized"
       - eval_time: 45s
         alertname: MaxBotUnauthorized
         exp_alerts: []

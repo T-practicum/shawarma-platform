@@ -2,22 +2,46 @@ groups:
   - name: infrastructure_use
     rules:
       - alert: HighHostCpuUsage
-        expr: (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.85
-        for: 5m
+        expr: (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.90
+        for: 15m
         labels:
           severity: warning
+          service: host
         annotations:
-          summary: "Высокая загрузка CPU хоста (> 85%)"
-          description: "Загрузка CPU сервера: {{ $value | humanizePercentage }}."
+          summary: "Высокая загрузка CPU хоста (> 90% за 15 мин)"
+          description: "Загрузка CPU сервера держится на уровне {{ $value | humanizePercentage }} более 15 минут."
+          dashboard_uid: "shawarma-infrastructure"
+          runbook_anchor: "highhostcpuusage"
 
       - alert: HighHostMemoryUsage
         expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 0.85
         for: 5m
         labels:
-          severity: warning
+          severity: critical
+          service: host
         annotations:
-          summary: "Занято более 85% оперативной памяти хоста"
-          description: "Использование RAM хоста: {{ $value | humanizePercentage }}."
+          summary: "Критически мало свободной RAM хоста (> 85%)"
+          description: "Использование RAM хоста: {{ $value | humanizePercentage }} — риск OOM Killer и потери транзакций."
+          dashboard_uid: "shawarma-infrastructure"
+          runbook_anchor: "highhostmemoryusage"
+
+      - alert: LowDiskSpaceWarning
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+            /
+            node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+          ) < 0.30
+        for: 10m
+        labels:
+          severity: warning
+          service: host
+          resource: root_disk
+        annotations:
+          summary: "Снижается свободное место на диске (< 30%)"
+          description: "На корневом разделе осталось {{ $value | humanizePercentage }} свободного места."
+          dashboard_uid: "shawarma-infrastructure"
+          runbook_anchor: "lowdiskspacewarning"
 
       - alert: LowDiskSpace
         expr: |
@@ -29,9 +53,13 @@ groups:
         for: 5m
         labels:
           severity: critical
+          service: host
+          resource: root_disk
         annotations:
-          summary: "Мало свободного места на диске (< 15%)"
+          summary: "Критически мало свободного места на диске (< 15%)"
           description: "На корневом разделе осталось {{ $value | humanizePercentage }} свободного места."
+          dashboard_uid: "shawarma-infrastructure"
+          runbook_anchor: "lowdiskspace"
 
       - alert: HighPostgresConnections
         expr: |
@@ -43,9 +71,12 @@ groups:
         for: 5m
         labels:
           severity: warning
+          service: postgres
         annotations:
           summary: "Занято более 80% лимита подключений PostgreSQL"
           description: "Использование подключений к БД: {{ $value | humanizePercentage }}."
+          dashboard_uid: "shawarma-infrastructure"
+          runbook_anchor: "highpostgresconnections"
 
       - alert: HighContainerMemoryUsage
         expr: |
@@ -58,6 +89,9 @@ groups:
         for: 5m
         labels:
           severity: warning
+          service: docker
         annotations:
           summary: "Контейнер {{ $labels.name }} использует > 85% лимита памяти"
           description: "Потребление памяти контейнером {{ $labels.name }}: {{ $value | humanizePercentage }}."
+          dashboard_uid: "shawarma-infrastructure"
+          runbook_anchor: "highcontainermemoryusage"

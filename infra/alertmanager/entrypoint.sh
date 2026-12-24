@@ -51,6 +51,9 @@ inhibit_rules:
   - source_matchers: [severity = "critical"]
     target_matchers: [severity = "warning"]
     equal: ['alertname']
+  - source_matchers: [alertname = "LowDiskSpace", severity = "critical"]
+    target_matchers: [alertname = "LowDiskSpaceWarning", severity = "warning"]
+    equal: ['resource']
 
 receivers:
   - name: 'null'${EXTRA_RECEIVERS}
