@@ -1,0 +1,72 @@
+name: Infrastructure tools
+
+on:
+  workflow_call:
+    inputs:
+      tool:
+        type: string
+        required: true
+    outputs:
+      image:
+        value: ${{ jobs.check.outputs.image }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.prepare.outputs.image }}
+    env:
+      TOOL: ${{ inputs.tool }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull cached image or build it
+        id: prepare
+        working-directory: infra/${{ inputs.tool }}
+        run: |
+          files=(Dockerfile .dockerignore)
+          if [[ "$TOOL" == terraform ]]; then
+            files+=(versions.tf .terraform.lock.hcl)
+          fi
+          tag=$(cat "${files[@]}" | sha256sum | cut -c1-16)
+          image=$(echo "ghcr.io/$GITHUB_REPOSITORY/$TOOL-tools:$tag" | tr '[:upper:]' '[:lower:]')
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          if docker pull "$image"; then
+            exit 0
+          fi
+          docker build -t "$image" .
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check Ansible playbook syntax
+        if: inputs.tool == 'ansible'
+        run: |
+          docker run --rm -v "$PWD/infra/ansible:/workspace/infra/ansible:ro" \
+            "${{ steps.prepare.outputs.image }}" ansible-playbook -i inventory.ini.example --syntax-check playbook.yml
+
+      - name: Validate Terraform
+        if: inputs.tool == 'terraform'
+        run: |
+          docker run --rm -v "$PWD/infra/terraform:/workspace/infra/terraform" \
+            "${{ steps.prepare.outputs.image }}" bash -ec '
+              terraform fmt -check -recursive
+              terraform init -plugin-dir=/opt/providers -backend=false -input=false -lockfile=readonly
+              terraform validate
+            '
+
+      - name: Publish new image to GHCR
+        if: env.PUBLISH == 'true' && steps.prepare.outputs.built == 'true'
+        run: docker push "${{ steps.prepare.outputs.image }}"

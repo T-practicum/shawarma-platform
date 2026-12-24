@@ -22,4 +22,5 @@ infisical_client_secret = ""
 # grafana_sm_url              = "https://synthetic-monitoring-api-eu-west-2.grafana.net"
 # grafana_resource_prefix     = "[TF1]"
 # synthetic_probes            = ["Frankfurt", "Amsterdam"]
-# grafana_telegram_channel_id = ""
+# grafana_telegram_channel_id         = ""
+# grafana_telegram_warning_channel_id = ""

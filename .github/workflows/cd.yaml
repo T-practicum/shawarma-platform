@@ -1,20 +1,27 @@
 name: CD
 
-# CI вызывает деплой после успешных проверок и провижининга сервера (Ansible) при push в main;
-# также workflow можно запустить вручную (в том числе для быстрого отката по ref).
+# Деплой предсобранных образов из GHCR на продакшн-сервер (без сборки Docker на VPS).
+# Вызывается из CI после успешных проверок, сборки образов и Ansible (deploy_prep),
+# а также вручную для повторного деплоя или отката на нужный image_tag.
 on:
   workflow_call:
+    inputs:
+      image_tag:
+        description: "Тег образов в GHCR (например sha-abc1234 или latest)"
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Полный SHA из истории main (пусто = текущий main)"
+      image_tag:
+        description: "Тег образов в GHCR для деплоя или отката (пусто = sha текущего main)"
         type: string
         default: ""
 
 permissions:
   contents: read
+  packages: read
 
-# Выкатываем весь стенд последовательно, даже если в main пришло несколько коммитов.
+# Выкатываем весь стенд последовательно, даже если в main пришло несколько коммитов подряд.
 concurrency:
   group: shawarma-production-${{ github.repository }}
   cancel-in-progress: false
@@ -23,49 +30,52 @@ jobs:
   deploy:
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
     environment: production
-    name: Deploy main to server
-    runs-on: ubuntu-latest
-    # Зависшая сборка не должна занимать runner бесконечно.
-    timeout-minutes: 25
+    name: Deploy GHCR Images to Production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
+      packages: read
     env:
       DEPLOY_USER: deploy
       DEPLOY_SRC_DIR: /home/deploy/shawarma/src
       DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE || '/home/deploy/shawarma/production.env' }}
     steps:
-      # === 1. Исходники и доступ к серверу (Infisical /beget) =================
+      # === 1. Исходники, тег образа и доступ к серверу (Infisical /beget) =====
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Allow rollback only to an ancestor of the selected main commit
-        if: inputs.ref != ''
+      - name: Resolve GHCR registry and image tag
         env:
-          REVISION: ${{ inputs.ref }}
+          INPUT_TAG: ${{ inputs.image_tag }}
         run: |
           set -eu
-          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
-          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
-          git checkout --detach "$REVISION"
+          REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_REGISTRY="ghcr.io/${REPO_LOWER}"
+          IMAGE_TAG="${INPUT_TAG:-sha-${GITHUB_SHA:0:7}}"
+          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Недопустимый формат image_tag: ${IMAGE_TAG}"
+            exit 1
+          fi
+          {
+            echo "IMAGE_REGISTRY=${IMAGE_REGISTRY}"
+            echo "IMAGE_TAG=${IMAGE_TAG}"
+          } >> "$GITHUB_ENV"
+          echo "Target release: ${IMAGE_REGISTRY}/*:${IMAGE_TAG}"
 
-      - name: Load /beget secrets from Infisical
-        uses: Infisical/secrets-action@v1.0.10
+      - name: Load secrets from Infisical
+        uses: ./.github/actions/load-secrets
         with:
-          method: universal
-          domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
           client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
-          env-slug: prod
-          secret-path: /beget
-          export-type: env
 
       - name: Configure SSH access to server
+        env:
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
         run: |
           : "${TF_VAR_server_ip:?Добавь TF_VAR_server_ip в Infisical (/beget)}"
           : "${SSH_PRIVATE_KEY:?Добавь SSH_PRIVATE_KEY в Infisical (/beget)}"
@@ -74,70 +84,95 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
 
+          if [[ -n "$SSH_KNOWN_HOSTS" ]]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            chmod 600 ~/.ssh/known_hosts
+            STRICT_CHECKING="yes"
+            KNOWN_HOSTS_FILE="$HOME/.ssh/known_hosts"
+          else
+            STRICT_CHECKING="no"
+            KNOWN_HOSTS_FILE="/dev/null"
+          fi
+
           cat > ~/.ssh/config <<EOF
           Host prod
             HostName ${TF_VAR_server_ip}
             User ${DEPLOY_USER}
             IdentityFile ~/.ssh/id_deploy
-            StrictHostKeyChecking no
-            UserKnownHostsFile /dev/null
+            StrictHostKeyChecking ${STRICT_CHECKING}
+            UserKnownHostsFile ${KNOWN_HOSTS_FILE}
             ConnectTimeout 15
           EOF
           chmod 600 ~/.ssh/config
 
-      # === 2. Доставка кода и проверка окружения ==============================
-      - name: Sync repository to server
+      # === 2. Доставка Compose и runtime-файлов на сервер =====================
+      - name: Deliver Compose and runtime files to server
         run: |
-          ssh prod "mkdir -p $(printf '%q' "$DEPLOY_SRC_DIR")"
-          rsync -az --delete --exclude='.git/' ./ "prod:${DEPLOY_SRC_DIR}/"
+          ssh prod "mkdir -p $(printf '%q' "$DEPLOY_SRC_DIR")/infra/storage $(printf '%q' "$DEPLOY_SRC_DIR")/infra/ci $(printf '%q' "$DEPLOY_SRC_DIR")/services/bots-gateway"
+          rsync -az compose.server.yaml "prod:${DEPLOY_SRC_DIR}/compose.server.yaml"
+          rsync -az infra/storage/start-photos.sh "prod:${DEPLOY_SRC_DIR}/infra/storage/start-photos.sh"
+          rsync -az services/bots-gateway/provision.sql "prod:${DEPLOY_SRC_DIR}/services/bots-gateway/provision.sql"
+          rsync -az infra/ci/check_gateway.py "prod:${DEPLOY_SRC_DIR}/infra/ci/check_gateway.py"
 
-      - name: Validate production.env and Compose config
+      - name: Validate production.env and Compose config on server
         run: |
-          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") bash -euo pipefail" <<'EOF'
-          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod"
+          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") IMAGE_REGISTRY=$(printf '%q' "$IMAGE_REGISTRY") IMAGE_TAG=$(printf '%q' "$IMAGE_TAG") bash -euo pipefail" <<'EOF'
+          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod" IMAGE_REGISTRY IMAGE_TAG
           if [[ ! -r "$COMPOSE_ENV_FILES" ]]; then
-            echo "::error::Файл $COMPOSE_ENV_FILES не найден или недоступен. Сначала прогони Ansible (mode: apply)."
+            echo "::error::Файл $COMPOSE_ENV_FILES не найден или недоступен. Сначала прогоните Ansible (mode: apply)."
             exit 1
           fi
           cd "$DEPLOY_SRC_DIR"
           docker compose config --quiet
-          # При откате на старый SHA может не быть ни gateway, ни его валидатора.
-          if [[ -f infra/ci/check_gateway.py ]]; then
-            docker compose --profile '*' config --format json | python3 infra/ci/check_gateway.py
-          fi
+          docker compose --profile '*' config --format json | python3 infra/ci/check_gateway.py
           EOF
 
-      # === 3. Сборка образов и выкатка стенда =================================
-      - name: Build Docker images
+      # === 3. Pull образов из GHCR и запуск контейнеров без сборки ============
+      - name: Pull GHCR images and roll out containers
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") bash -euo pipefail" <<'EOF'
-          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod"
+          printf '%s\n' "$GITHUB_TOKEN" | ssh prod "docker login ghcr.io -u $(printf '%q' "${GITHUB_ACTOR}") --password-stdin"
+
+          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") IMAGE_REGISTRY=$(printf '%q' "$IMAGE_REGISTRY") IMAGE_TAG=$(printf '%q' "$IMAGE_TAG") bash -euo pipefail" <<'EOF'
+          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod" IMAGE_REGISTRY IMAGE_TAG
           cd "$DEPLOY_SRC_DIR"
-          docker compose build
+          docker compose pull
           EOF
 
-      - name: Roll out containers and wait for healthchecks
-        run: |
-          # Операция остановки относится к текущему workflow, даже при откате на SHA без gateway.
-          git show "$GITHUB_SHA:infra/ci/stop_disabled_gateway.py" > "$RUNNER_TEMP/stop_disabled_gateway.py"
-          ssh prod "cd $(printf '%q' "$DEPLOY_SRC_DIR") && COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") COMPOSE_FILE=compose.server.yaml COMPOSE_PROFILES=server SPRING_PROFILES_ACTIVE=prod python3 -" < "$RUNNER_TEMP/stop_disabled_gateway.py"
-          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") bash -euo pipefail" <<'EOF'
-          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod"
+          # Останавливаем отключённый bots-gateway до запуска обновлённого стенда.
+          ssh prod "cd $(printf '%q' "$DEPLOY_SRC_DIR") && COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") COMPOSE_FILE=compose.server.yaml COMPOSE_PROFILES=server SPRING_PROFILES_ACTIVE=prod IMAGE_REGISTRY=$(printf '%q' "$IMAGE_REGISTRY") IMAGE_TAG=$(printf '%q' "$IMAGE_TAG") python3 -" < infra/ci/stop_disabled_gateway.py
+
+          ssh prod "DEPLOY_SRC_DIR=$(printf '%q' "$DEPLOY_SRC_DIR") COMPOSE_ENV_FILES=$(printf '%q' "$DEPLOY_ENV_FILE") IMAGE_REGISTRY=$(printf '%q' "$IMAGE_REGISTRY") IMAGE_TAG=$(printf '%q' "$IMAGE_TAG") bash -euo pipefail" <<'EOF'
+          export COMPOSE_ENV_FILES COMPOSE_FILE="compose.server.yaml" COMPOSE_PROFILES="server" SPRING_PROFILES_ACTIVE="prod" IMAGE_REGISTRY IMAGE_TAG
           cd "$DEPLOY_SRC_DIR"
           if ! docker compose up -d --no-build --wait --wait-timeout 180; then
             docker compose ps --all
             exit 1
           fi
+          printf '%s\n' "$IMAGE_TAG" > /home/deploy/shawarma/.deployed-tag
+          docker compose ps
           EOF
 
-      # === 4. Очистка ресурсов Docker и временных SSH-файлов ==================
-      - name: Prune unused Docker resources
+      - name: Publish deploy summary
+        if: success()
+        run: |
+          {
+            echo "### Production Deploy Complete"
+            echo "- **Registry:** \`${IMAGE_REGISTRY}\`"
+            echo "- **Deployed tag:** \`${IMAGE_TAG}\`"
+            echo ""
+            echo "Для отката запустите **CD** вручную на \`main\` и укажите прежний \`image_tag\` (например \`sha-abc1234\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # === 4. Очистка сессии GHCR, старых образов и временных SSH-файлов ======
+      - name: Cleanup remote registry login and unused images
         if: always()
         run: |
           if [[ -f ~/.ssh/config ]]; then
-            ssh prod 'docker image prune -f && docker builder prune -a -f --filter "until=168h"' || true
+            ssh prod 'docker logout ghcr.io >/dev/null 2>&1 || true; docker image prune -f >/dev/null 2>&1 || true' || true
           fi
 
       - name: Remove temporary SSH files
         if: always()
-        run: rm -f ~/.ssh/id_deploy ~/.ssh/config
+        run: rm -rf ~/.ssh/id_deploy ~/.ssh/config ~/.ssh/known_hosts

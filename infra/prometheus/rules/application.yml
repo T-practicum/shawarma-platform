@@ -12,9 +12,30 @@ groups:
         for: 5m
         labels:
           severity: critical
+          service: backend
         annotations:
           summary: "Высокая доля HTTP 5xx ошибок (> 5%)"
           description: "Доля серверных ошибок за 5 минут: {{ $value | humanizePercentage }}."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "highhttp5xxrate"
+
+      - alert: HttpAvailabilitySloBreach
+        expr: |
+          (
+            sum(increase(http_server_requests_seconds_count{outcome="SERVER_ERROR",uri!~"/actuator.*"}[3h]))
+            /
+            clamp_min(sum(increase(http_server_requests_seconds_count{outcome!="CLIENT_ERROR",uri!~"/actuator.*"}[3h])), 1)
+          ) > 0.01
+          and sum(increase(http_server_requests_seconds_count{outcome!="CLIENT_ERROR",uri!~"/actuator.*"}[3h])) >= 100
+        for: 5m
+        labels:
+          severity: critical
+          service: backend
+        annotations:
+          summary: "Нарушен request-based SLO доступности API (< 99% за 3ч)"
+          description: "Доля 5xx ошибок (без учёта 4xx) за 3 часа: {{ $value | humanizePercentage }} (порог 1%)."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "httpavailabilityslobreach"
 
       - alert: HighHttpLatencyP95
         expr: |
@@ -25,18 +46,24 @@ groups:
         for: 5m
         labels:
           severity: warning
+          service: backend
         annotations:
           summary: "Высокая задержка API (p95 > 1s)"
           description: "95-й перцентиль времени ответа API составляет {{ $value | humanizeDuration }}."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "highhttplatencyp95"
 
       - alert: HikariPoolExhausted
         expr: max(hikaricp_connections_pending) > 0
         for: 2m
         labels:
           severity: warning
+          service: backend
         annotations:
           summary: "Очередь ожидания соединений в HikariCP"
           description: "Потоки ожидают свободное соединение с БД (pending={{ $value }})."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "hikaripoolexhausted"
 
   - name: bots_gateway
     rules:
@@ -45,22 +72,37 @@ groups:
         expr: bots_max_last_auth_error_timestamp_seconds > 0 and (time() - bots_max_last_auth_error_timestamp_seconds < 300)
         labels:
           severity: critical
+          service: bots-gateway
         annotations:
           summary: "MAX вернул HTTP 401 при отправке. Проверьте токен бота"
+          description: "Токен MAX отклонён сторонним API. Необходимо обновить секрет MAX_BOT_TOKEN."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "maxbotunauthorized"
+
       - alert: BotsFeedStale
         expr: bots_feed_age_seconds > 60 or bots_feed_ready == 0
         for: 2m
         labels:
           severity: warning
+          service: bots-gateway
         annotations:
           summary: "Gateway не успевает обработать ленту заказов. Проверьте платформу и доступ к ней"
+          description: "Лента событий заказов отстаёт более чем на 60 с или не готова к чтению."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "botsfeedstale"
+
       - alert: BotsQueueStalled
         expr: bots_provider_queue_age_seconds > 120 and on (job, instance) bots_delivery_paused == 0
         for: 2m
         labels:
           severity: warning
+          service: bots-gateway
         annotations:
           summary: "Задержка доставки {{ $labels.provider }} превышает две минуты"
+          description: "Очередь сообщений провайдера {{ $labels.provider }} не разбирается более 2 минут."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "botsqueuestalled"
+
       - alert: BotsDeliveryFailures
         expr: |
           (
@@ -73,5 +115,9 @@ groups:
         for: 2m
         labels:
           severity: warning
+          service: bots-gateway
         annotations:
           summary: "Более 10% отправок {{ $labels.provider }} завершаются ошибкой"
+          description: "Доля неудачных отправок через {{ $labels.provider }} за 10 минут: {{ $value | humanizePercentage }}."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "botsdeliveryfailures"

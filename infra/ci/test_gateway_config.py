@@ -46,7 +46,7 @@ class GatewayConfigTest(unittest.TestCase):
                         settings[channel + "_" + key] = value
                 result = services(**settings)
                 validate(result)
-                self.assertEqual(result["client"]["build"]["args"]["VITE_MAX_BOT_NAME"],
+                self.assertEqual(result["client"]["environment"]["MAX_BOT_NAME"],
                                  settings.get("MAX_BOT_NAME", ""))
                 for channel in channels:
                     with self.assertRaises(ConfigError):
@@ -73,7 +73,7 @@ class GatewayRollbackTest(unittest.TestCase):
             command = [*COMPOSE, "--env-file", os.devnull, "-p", project, "-f", str(path)]
             server = [*command, "--profile", "server"]
             # Контейнеры без сети, портов, реквизитов и внешних томов.
-            base = dict(image="postgres:17-alpine", network_mode="none", entrypoint=["sleep", "180"],
+            base = dict(image="postgres:17.12-alpine", network_mode="none", entrypoint=["sleep", "180"],
                         init=True, stop_signal="SIGTERM", restart="unless-stopped")
 
             def configure(profile):

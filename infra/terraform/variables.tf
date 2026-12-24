@@ -66,9 +66,22 @@ variable "synthetic_probes" {
 }
 
 variable "grafana_telegram_channel_id" {
-  description = "ID Telegram-канала в Grafana IRM (если пусто — маршрут не создаётся)"
+  description = "ID Telegram-канала в Grafana IRM для critical-алертов и Synthetics (если пусто — маршрут не создаётся)"
   type        = string
   default     = ""
+}
+
+variable "grafana_telegram_warning_channel_id" {
+  description = "ID второго Telegram-канала в Grafana IRM для warning-алертов (если пусто — warning идут в основной канал)"
+  type        = string
+  default     = ""
+}
+
+# --- Репозиторий GitHub (автоматически передаётся из github.repository в CI) ---
+variable "github_repository" {
+  description = "Репозиторий GitHub в формате owner/repo для ссылок на runbook в алертах"
+  type        = string
+  default     = "T-practicum/shawarma-platform"
 }
 
 # --- Infisical (автосинхронизация outputs обратно в Infisical для Ansible) ---

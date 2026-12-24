@@ -3,9 +3,10 @@
 
 provider "registry.terraform.io/cloudflare/cloudflare" {
   version     = "5.30.0"
-  constraints = "~> 5.0"
+  constraints = "~> 5.30"
   hashes = [
     "h1:NxMn7OFjTtzHfywm9ApG7ihXGUWTvHyYUlE7TfSDHbs=",
+    "h1:QoLyxQOiprZ4GNtzcQ8uIQBH7KqGZh/qBuHZ4ZmJcPg=",
     "h1:vSJ8bXDo/TK1f7h+KN9rJ3E8drnKezOM0OQdgu17mkc=",
     "zh:12d72091aaa841671b1a9a5ef243ff444d8a4676e9bdaaca72e968db46030483",
     "zh:84755faf99bb35c55081f570d80abd737aa6ebdadc9ee98d509c7bf61b405a78",
@@ -21,8 +22,9 @@ provider "registry.terraform.io/cloudflare/cloudflare" {
 
 provider "registry.terraform.io/grafana/grafana" {
   version     = "3.25.9"
-  constraints = "~> 3.0"
+  constraints = "~> 3.25"
   hashes = [
+    "h1:5fXaauPL+gsUJAtGiPebhvPors/QNB1NYKK5wiLDGjM=",
     "h1:Mr94xUwSKxLJxWxd/zed2K2xb57zE/+18uhIuo5/k44=",
     "h1:m19AUS7s6DUOawfYD4OSEXVqxjp7OG/i8ArjcxCDIW0=",
     "zh:052dd83cbf794d6a0c41ef6262286063d64c7b2107f3a6b1b81e679303072759",
@@ -52,6 +54,7 @@ provider "registry.terraform.io/infisical/infisical" {
   version     = "0.20.31"
   constraints = "~> 0.20"
   hashes = [
+    "h1:02LHxl1s+uI8aeVFr6xXMo/bBwRrYbjT7dIE8TyTdNw=",
     "h1:axC662PTfPbdX+PYvHPp8tTlgK2yx8M1Oii+T4pgvtE=",
     "h1:yQVvke/jwPLnpmosXGZ4t4pxZcjvhV1npOueZRZly9Y=",
     "zh:0829f7071f3d5086e8f4c47ecaf1207f10bb9c7471965061028ae40fa89355aa",

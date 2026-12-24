@@ -42,19 +42,21 @@ UPDATE delivery_control SET paused = true WHERE singleton;
 
 ## Сертификат MAX
 
-При сборке с `MAX_ENABLED=true` в стандартный набор доверенных корней JVM внутри образа
-gateway добавляется [Russian Trusted Root CA](https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt).
-Копия `max-root.pem` содержит только публичный сертификат. SHA-256 сертификата в DER
-`d26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31`.
+При сборке образа gateway создаётся отдельный truststore `/app/max-cacerts` с добавленным
+[Russian Trusted Root CA](https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt),
+при этом штатный `cacerts` JVM не меняется. При запуске с `MAX_ENABLED=true` entrypoint
+передаёт JVM `-Djavax.net.ssl.trustStore=/app/max-cacerts`, при `MAX_ENABLED=false` используется
+стандартный набор корней. Копия `max-root.pem` содержит только публичный сертификат. SHA-256
+сертификата в DER `d26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31`.
 Dockerfile проверяет SHA-256 самого PEM с окончаниями строк LF. При ротации сверьте
 отпечаток из доверенного источника, обновите файл и контрольную сумму в одном PR.
-После изменения флага пересоберите образ. Хост и JVM основного приложения не меняются.
+Хост и JVM основного приложения не меняются.
 
 ## Мониторинг
 
 Сбор доступен во внутренней сети на `/actuator/prometheus`. Состав целей Prometheus
-выбирается при сборке по `BOTS_COMPOSE_PROFILE`. По умолчанию список пуст.
-Для остановки MAX с сохранением Telegram отключите только MAX и пересоберите gateway.
+выбирается при запуске контейнера по переменной `BOTS_COMPOSE_PROFILE`. По умолчанию список пуст.
+Для остановки MAX с сохранением Telegram отключите только MAX в конфигурации и примените Compose.
 Воркер отключённого канала не захватывает задания. Общая очередь включает отложенные задания
 этого канала, но алерт задержки использует только очереди включённых каналов.
 

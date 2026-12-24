@@ -10,7 +10,11 @@ type Bridge = {
   expand?: () => void
   requestWriteAccess?: (done: (allowed: boolean) => void) => void
 }
-type HostWindow = Window & { Telegram?: { WebApp?: Bridge }; WebApp?: Bridge }
+type HostWindow = Window & {
+  Telegram?: { WebApp?: Bridge }
+  WebApp?: Bridge
+  __APP_CONFIG__?: { maxBotName?: string }
+}
 export const channelName = { TELEGRAM: 'Telegram', MAX: 'MAX' }
 
 export function destination(payload: string) {
@@ -41,7 +45,11 @@ export function maxChatUrl(name: string | undefined) {
   return username && /^[a-zA-Z0-9_]+$/.test(username) ? `https://max.ru/${username}` : ''
 }
 
-export const maxBotUrl = maxChatUrl(import.meta.env.VITE_MAX_BOT_NAME)
+const runtimeMaxBotName = typeof window !== 'undefined'
+  ? (window as HostWindow).__APP_CONFIG__?.maxBotName
+  : undefined
+
+export const maxBotUrl = maxChatUrl(runtimeMaxBotName || import.meta.env.VITE_MAX_BOT_NAME)
 
 // Вызов Bridge должен быть синхронным с нажатием. Обычная ссылка остаётся запасным вариантом.
 export function openMessenger(event: MouseEvent, url: string) {

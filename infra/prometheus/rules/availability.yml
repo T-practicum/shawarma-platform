@@ -6,6 +6,7 @@ groups:
         expr: vector(1)
         labels:
           severity: none
+          service: monitoring
         annotations:
           summary: "Dead Man's Switch: Prometheus и Alertmanager работают"
           description: "Этот алерт активен всегда и подтверждает, что цепочка алертинга жива."
@@ -17,32 +18,45 @@ groups:
         for: 1m
         labels:
           severity: critical
+          service: backend
         annotations:
-          summary: "Backend-приложение недоступно для Prometheus"
-          description: "Цель {{ $labels.instance }} не отвечает на /actuator/prometheus больше 1 минуты."
+          summary: "Backend-приложение недоступно"
+          description: "Сервис app не отвечает на /actuator/prometheus больше 1 минуты."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "applicationdown"
 
       - alert: PostgresDown
         expr: pg_up == 0 or up{job="postgres"} == 0
         for: 1m
         labels:
           severity: critical
+          service: postgres
         annotations:
-          summary: "PostgreSQL или postgres_exporter недоступны"
-          description: "БД или экспортер {{ $labels.instance }} не отвечают больше 1 минуты."
+          summary: "PostgreSQL недоступен"
+          description: "БД PostgreSQL или postgres-exporter не отвечают больше 1 минуты."
+          dashboard_uid: "shawarma-infrastructure"
+          runbook_anchor: "postgresdown"
 
       - alert: TargetScrapeDown
         expr: up{job!~"app|postgres|bots-gateway"} == 0
         for: 2m
         labels:
           severity: warning
+          service: monitoring
         annotations:
-          summary: "Недоступен источник метрик {{ $labels.job }}"
-          description: "Экспортер {{ $labels.job }} ({{ $labels.instance }}) не отвечает больше 2 минут."
+          summary: "Недоступен сбор метрик {{ $labels.job }}"
+          description: "Источник метрик {{ $labels.job }} не отвечает больше 2 минут."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "targetscrapedown"
 
       - alert: BotsGatewayDown
         expr: up{job="bots-gateway"} == 0
         for: 2m
         labels:
           severity: critical
+          service: bots-gateway
         annotations:
           summary: "Bots Gateway недоступен для Prometheus более двух минут"
+          description: "Шлюз ботов не отвечает на /actuator/prometheus больше 2 минут."
+          dashboard_uid: "shawarma-application"
+          runbook_anchor: "botsgatewaydown"

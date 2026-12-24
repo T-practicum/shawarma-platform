@@ -1,0 +1,60 @@
+name: Load Infisical secrets
+description: Export production secrets for the current job
+inputs:
+  client-id:
+    description: Infisical Universal Auth client ID
+    required: true
+  client-secret:
+    description: Infisical Universal Auth client secret
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Load /beget
+      uses: Infisical/secrets-action@v1.0.10
+      with:
+        method: universal
+        domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+        client-id: ${{ inputs.client-id }}
+        client-secret: ${{ inputs.client-secret }}
+        project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+        env-slug: prod
+        secret-path: /beget
+        export-type: env
+
+    - name: Load /app
+      uses: Infisical/secrets-action@v1.0.10
+      with:
+        method: universal
+        domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+        client-id: ${{ inputs.client-id }}
+        client-secret: ${{ inputs.client-secret }}
+        project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+        env-slug: prod
+        secret-path: /app
+        export-type: env
+
+    - name: Load /cloudflare
+      uses: Infisical/secrets-action@v1.0.10
+      with:
+        method: universal
+        domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+        client-id: ${{ inputs.client-id }}
+        client-secret: ${{ inputs.client-secret }}
+        project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+        env-slug: prod
+        secret-path: /cloudflare
+        export-type: env
+
+    - name: Load /grafana
+      uses: Infisical/secrets-action@v1.0.10
+      with:
+        method: universal
+        domain: ${{ vars.INFISICAL_DOMAIN || 'https://app.infisical.com' }}
+        client-id: ${{ inputs.client-id }}
+        client-secret: ${{ inputs.client-secret }}
+        project-slug: ${{ vars.INFISICAL_PROJECT_SLUG || 'shawarma-platform' }}
+        env-slug: prod
+        secret-path: /grafana
+        export-type: env

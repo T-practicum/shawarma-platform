@@ -30,13 +30,13 @@
 - [x] Подготовить графики: uptime, четыре золотых сигнала, RED и USE.
 - [x] Настроить алерты по метрикам.
 - [x] Проверить доставку уведомлений об отказе и восстановлении.
-- [ ] Настроить полезное логирование приложения, сбор и просмотр логов.
-- [x] Написать runbook.
+- [x] Настроить полезное логирование приложения, сбор и просмотр логов.
+- [x] Написать runbook ([алерты](runbooks/alerts.md), [доставка уведомлений](grafana.md), [развёртывание](runbooks/first-deploy.md)).
 
 ## Дедлайн 3
 
 - [ ] Подготовить стабильный стенд для демонстрации.
-- [ ] Актуализировать документацию по сборке, запуску и развёртыванию.
+- [x] Актуализировать документацию по сборке, запуску и развёртыванию.
 
 ## Дополнительные задачи
 
@@ -54,8 +54,8 @@
 ## Локальная схема
 
 `make dev` запускает Spring Boot и Vite на хосте, а PostgreSQL и SeaweedFS (`photo-storage`) — в Docker.
-`make up` запускает все сервисы в Docker из `compose.server.yaml` с профилем `local` (включая хранилище фотографий и стек мониторинга).
-Локальный Caddy принимает запросы на `http://127.0.0.1:8088` и направляет их в клиентский сайт, админку и API; локальная Grafana доступна на `http://127.0.0.1:8089`.
+`make up` запускает все сервисы в Docker из `compose.server.yaml` с профилем `local` (включая хранилище фотографий, стек мониторинга и сбор логов в Loki через Alloy).
+Локальный Caddy принимает запросы на `http://127.0.0.1:8088` и направляет их в клиентский сайт, админку и API; локальная Grafana (4 дашборда в папке **Shawarma**) доступна на `http://127.0.0.1:8089`.
 
 ```mermaid
 flowchart LR
@@ -100,9 +100,9 @@ flowchart TD
 
 ## Схема серверного развёртывания
 
-Внешняя инфраструктура описывается декларативно через **Terraform** (`infra/terraform/`, state в Cloudflare R2): он управляет `A`-записями в Cloudflare DNS, интеграцией Alertmanager / Telegram и 4 проверками Synthetic Monitoring в Grafana Cloud, а выходные вебхуки (`GRAFANA_IRM_WEBHOOK_URL`, `DMS_WEBHOOK_URL`) автоматически сохраняет в **Infisical** (`/grafana`).
+Внешняя инфраструктура описывается декларативно через **Terraform** (`infra/terraform/`, state в Cloudflare R2): он управляет `A`-записями в Cloudflare DNS, интеграциями Alertmanager и Synthetic Monitoring в Grafana Cloud (с Jinja2-шаблонами Telegram и раздельными каналами `critical` / `warning` — см. [схему доставки уведомлений](grafana.md)) и 4 внешними Uptime-проверками, а выходные вебхуки (`GRAFANA_IRM_WEBHOOK_URL`, `DMS_WEBHOOK_URL`) автоматически сохраняет в **Infisical** (`/grafana`).
 
-После прохождения CI в `main` GitHub Actions запускает **Ansible** (`mode: apply`), который готовит VPS (пользователь `deploy`, UFW, Fail2ban, swap, Docker) и рендерит `/home/deploy/shawarma/production.env` из `group_vars/prod.yml` и секретов **Infisical** (`/beget`, `/app`, `/cloudflare`, `/grafana`). Затем workflow **CD** по SSH (`ubuntu-latest`) доставляет код через `rsync` и поднимает профиль `server` из единого `compose.server.yaml` (приложение, БД, SeaweedFS, фронтенды, Caddy и стек мониторинга).
+При первом запуске **Ansible** настраивает VPS вручную (`tags: all`). При push в `main` после тестов **CI** собирает все 10 Docker-образов на GitHub Runner и пушит их в GHCR (`sha-<короткий SHA>` и `latest`), затем запускает джобу **Ansible** (`--tags deploy_prep`) для обновления `production.env` и джобу **CD**, которая доставляет файлы запуска по SSH и поднимает профиль `server` из GHCR без сборки на VPS. Инфраструктурные workflow (`Terraform`, `Ansible`) используют кэшируемые tool-образы из [tools.yaml](../../.github/workflows/tools.yaml) и общую загрузку секретов [load-secrets](../../.github/actions/load-secrets/action.yml).
 Адреса и порядок проверки внешнего доступа описаны в [разделе CI/CD](../../README.md#cicd).
 
 ```mermaid
@@ -117,10 +117,13 @@ flowchart TD
     end
 
     main["Push в main<br/>бэкенд + оба импорта frontend"] --> ci["GitHub Actions CI<br/>Infra, Java, миграции и два фронтенда"]
-    ci -->|"Все проверки прошли"| ansible["Ansible (mode: apply)<br/>провижининг VPS + production.env"]
+    ci -->|"Проверки прошли"| build["CI · Build & Push образов"]
+    build --> registry[("GHCR · sha-коммита / latest")]
+    build --> ansible["CI · Ansible (deploy_prep)"]
     infisical -->|"секреты"| ansible
     ansible -->|"SSH / синхронизация"| deployenv["/home/deploy/shawarma/production.env"]
-    ansible --> runner["CD по SSH (ubuntu-latest)"]
+    ansible --> runner["CD по SSH (ubuntu-24.04)"]
+    registry -->|"docker compose pull"| runner
     infisical -->|"/beget SSH"| runner
 
     browser["Браузер / curl"] -->|"HTTPS shawarma.liexer.tech"| caddy
@@ -129,7 +132,7 @@ flowchart TD
     ext -.->|"Synthetic Monitoring (HTTPS)"| caddy
 
     subgraph server["Сервер — пользователь deploy, Docker"]
-        runner -->|"rsync → compose build → compose up --wait"| stack
+        runner -->|"rsync → compose pull → compose up --no-build --wait"| stack
         deployenv -->|"COMPOSE_ENV_FILES"| stack
         subgraph stack["compose.server.yaml · профиль server"]
             caddy["Caddy · публичные :80 и :443"] -->|"/api/v1/*, Swagger, health"| app["Spring Boot · app:8080"]
@@ -142,6 +145,8 @@ flowchart TD
             caddy -->|"Остальные маршруты сайта"| client["Клиентский сайт · client:80"]
             caddy -->|"shawarma-grafana.liexer.tech"| grafana["Grafana · grafana:3000"]
             grafana --> prom["Prometheus · prometheus:9090"]
+            grafana -->|"LogQL"| loki["Loki · loki:3100"]
+            alloy["Alloy · сбор логов через docker.sock"] -->|"Логи контейнеров"| loki
             prom -->|"/actuator/prometheus"| app
             prom -->|":9187"| pgexp["postgres-exporter"]
             pgexp -->|"SQL"| db

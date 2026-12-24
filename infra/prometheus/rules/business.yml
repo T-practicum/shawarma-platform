@@ -1,14 +1,20 @@
 groups:
   - name: business_metrics
     rules:
+      # Оставляем только бизнес-индикаторы, которые могут указывать на технический сбой
+      # (отказ платёжного шлюза, ошибки API или атаку на авторизацию).
+      # Операционные метрики кухни (очередь и время готовки, стоп-лист) анализируются на дашборде за 24ч.
       - alert: TechnicalOrderCancellations
         expr: sum(increase(shawarma_orders_cancelled_total{reason="TECHNICAL_FAILURE"}[15m])) >= 1
         for: 0m
         labels:
           severity: critical
+          service: orders
         annotations:
           summary: "Есть отмены заказов по технической причине"
           description: "За последние 15 минут зафиксировано {{ $value | humanize }} отмен с причиной TECHNICAL_FAILURE."
+          dashboard_uid: "shawarma-business"
+          runbook_anchor: "technicalordercancellations"
 
       - alert: HighOrderCancellationRatio
         expr: |
@@ -21,50 +27,21 @@ groups:
         for: 5m
         labels:
           severity: warning
+          service: orders
         annotations:
           summary: "Высокая доля отмен заказов (> 15% за 30 минут)"
-          description: "Доля отменённых заказов: {{ $value | humanizePercentage }}."
-
-      - alert: HighOrderRejectionSpike
-        expr: sum(increase(shawarma_orders_rejected_total{reason=~"ITEM_UNAVAILABLE|PLACE_NOT_ACCEPTING_ORDERS"}[15m])) >= 10
-        for: 0m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Массовые отказы при оформлении заказов"
-          description: "За 15 минут отклонено {{ $value | humanize }} заказов из-за стоп-листа или недоступности точки."
-
-      - alert: SlowKitchenQueueWait
-        expr: |
-          histogram_quantile(
-            0.95,
-            sum by (le) (rate(shawarma_orders_queue_wait_seconds_bucket[15m]))
-          ) > 600
-        for: 15m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Заказы долго ждут начала готовки (p95 > 10 мин)"
-          description: "95-й перцентиль ожидания в очереди кухни: {{ $value | humanizeDuration }}."
-
-      - alert: SlowCookingDuration
-        expr: |
-          histogram_quantile(
-            0.95,
-            sum by (le) (rate(shawarma_orders_cooking_duration_seconds_bucket[15m]))
-          ) > 1200
-        for: 15m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Долгое приготовление заказов (p95 > 20 мин)"
-          description: "95-й перцентиль времени готовки: {{ $value | humanizeDuration }}."
+          description: "Доля отменённых заказов: {{ $value | humanizePercentage }} — проверьте платёжный шлюз и логи API."
+          dashboard_uid: "shawarma-business"
+          runbook_anchor: "highordercancellationratio"
 
       - alert: AuthLoginFailureSpike
         expr: sum(increase(shawarma_auth_logins_total{result="failure"}[5m])) >= 20
         for: 0m
         labels:
           severity: warning
+          service: auth
         annotations:
           summary: "Всплеск неудачных попыток входа"
           description: "За последние 5 минут зафиксировано {{ $value | humanize }} неудачных входов."
+          dashboard_uid: "shawarma-business"
+          runbook_anchor: "authloginfailurespike"
