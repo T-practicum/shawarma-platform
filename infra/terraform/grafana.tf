@@ -1,4 +1,68 @@
-# --- Grafana IRM (Alertmanager -> эскалация -> Telegram) ---------------------
+# --- Grafana IRM (Alertmanager -> эскалация -> Telegram: critical & warning) ---
+
+locals {
+  alertmanager_telegram_title = <<-EOT
+    {%- set labels = payload.get("commonLabels", {}) -%}
+    {%- set sev = labels.get("severity", "info") | upper -%}
+    {%- set svc = labels.get("service", labels.get("job", "platform")) -%}
+    {%- set icons = {"postgres": "🐘", "backend": "⚙️", "bots-gateway": "🤖", "orders": "🌯", "auth": "🔐", "host": "🖥️", "docker": "🐳", "monitoring": "📡"} -%}
+    {%- set icon = icons.get(svc, "🔔") -%}
+    {%- set state = "🔴" if payload.get("status", "firing") == "firing" else "✅" -%}
+    {{ state }} {{ icon }} [{{ sev }}] {{ labels.get("alertname", "Alert") }}
+  EOT
+
+  alertmanager_telegram_message = <<-EOT
+    {%- set labels = payload.get("commonLabels", {}) -%}
+    {%- set ann = payload.get("commonAnnotations", {}) -%}
+    {%- set svc = labels.get("service", labels.get("job", "platform")) -%}
+    {%- set names = {"postgres": "🐘 Postgres", "backend": "⚙️ Backend", "bots-gateway": "🤖 Bots Gateway", "orders": "🌯 Orders", "auth": "🔐 Auth", "host": "🖥️ Host", "docker": "🐳 Docker", "monitoring": "📡 Monitoring"} -%}
+    Сервис: {{ names.get(svc, "🔔 " ~ svc) }}
+    {%- if ann.get("summary") %}
+    Причина: {{ ann.summary }}
+    {%- endif %}
+    {%- if ann.get("description") %}
+    Детали: {{ ann.description }}
+    {%- endif %}
+    {%- if payload.get("alerts") and payload.alerts | length > 1 %}
+    Активных событий: {{ payload.alerts | length }}
+    {%- endif %}
+    {%- if ann.get("dashboard_uid") %}
+    📊 Grafana: https://${var.grafana_domain}/d/{{ ann.dashboard_uid }}
+    {%- elif ann.get("dashboard_url") %}
+    📊 Grafana: {{ ann.dashboard_url }}
+    {%- endif %}
+    {%- if ann.get("runbook_anchor") %}
+    📘 Runbook: https://github.com/${var.github_repository}/blob/main/docs/operations/runbooks/alerts.md#{{ ann.runbook_anchor }}
+    {%- elif ann.get("runbook_url") %}
+    📘 Runbook: {{ ann.runbook_url }}
+    {%- endif %}
+  EOT
+
+  synthetics_telegram_title = <<-EOT
+    {%- set labels = payload.get("commonLabels", {}) -%}
+    {%- set state = "🔴" if payload.get("status", "firing") == "firing" else "✅" -%}
+    {{ state }} 🌐 [CRITICAL] {{ labels.get("alertname", "Synthetic Uptime") }}
+  EOT
+
+  synthetics_telegram_message = <<-EOT
+    {%- set labels = payload.get("commonLabels", {}) -%}
+    {%- set ann = payload.get("commonAnnotations", {}) -%}
+    {%- set alertname = labels.get("alertname", "") -%}
+    {%- set runbook_anchor = "tlstargetcertificateclosetoexpiring" if "TLS" in alertname else "probefailedexecutionstoohigh" -%}
+    Сервис: 🌐 {{ labels.get("job", "External Uptime") }}
+    {%- if labels.get("instance") %}
+    Адрес: {{ labels.instance }}
+    {%- endif %}
+    {%- if ann.get("summary") %}
+    Причина: {{ ann.summary }}
+    {%- endif %}
+    {%- if ann.get("description") %}
+    Детали: {{ ann.description }}
+    {%- endif %}
+    📊 Grafana: https://${var.grafana_domain}/d/shawarma-application
+    📘 Runbook: https://github.com/${var.github_repository}/blob/main/docs/operations/runbooks/alerts.md#{{ runbook_anchor }}
+  EOT
+}
 
 resource "grafana_oncall_escalation_chain" "default" {
   name = "${var.grafana_resource_prefix} Shawarma Default"
@@ -8,20 +72,45 @@ resource "grafana_oncall_integration" "alertmanager" {
   name = "${var.grafana_resource_prefix} Shawarma Production"
   type = "alertmanager"
 
+  templates {
+    telegram {
+      title   = trimspace(local.alertmanager_telegram_title)
+      message = trimspace(local.alertmanager_telegram_message)
+    }
+  }
+
   default_route {
     escalation_chain_id = grafana_oncall_escalation_chain.default.id
   }
 }
 
-# Если есть tg channel ID из Grafana, то кол-во ресурсов будет 1, иначе 0 (ничего не создаём) в декларативном стиле.
-# при count > 0 заменяет default_route в grafana_oncall_integration.alertmanager на route с Telegram и эскалацией.
+# Маршрут 0: warning-алерты уходят в отдельный Telegram-канал (если задан TF_VAR_grafana_telegram_warning_channel_id).
+# перехватывает только warning уведомления в payload
+resource "grafana_oncall_route" "telegram_warning" {
+  count = var.grafana_telegram_warning_channel_id != "" ? 1 : 0
+
+  integration_id      = grafana_oncall_integration.alertmanager.id
+  escalation_chain_id = grafana_oncall_escalation_chain.default.id
+  routing_type        = "jinja2"
+  routing_regex       = "{{ payload.get('commonLabels', {}).get('severity') == 'warning' }}"
+  position            = 0
+
+  telegram {
+    enabled = true
+    id      = var.grafana_telegram_warning_channel_id
+  }
+}
+
+# Маршрут 1: critical (и остальные) алерты уходят в основной боевой Telegram-канал.
+# перехватывает все уведомления, которые не были ранее перехвачены
 resource "grafana_oncall_route" "telegram" {
   count = var.grafana_telegram_channel_id != "" ? 1 : 0
 
   integration_id      = grafana_oncall_integration.alertmanager.id
   escalation_chain_id = grafana_oncall_escalation_chain.default.id
+  routing_type        = "regex"
   routing_regex       = ".*"
-  position            = 0
+  position            = var.grafana_telegram_warning_channel_id != "" ? 1 : 0
 
   telegram {
     enabled = true
@@ -36,12 +125,19 @@ resource "grafana_oncall_integration" "synthetics" {
   name = "${var.grafana_resource_prefix} Shawarma Synthetics"
   type = "grafana_alerting"
 
+  templates {
+    telegram {
+      title   = trimspace(local.synthetics_telegram_title)
+      message = trimspace(local.synthetics_telegram_message)
+    }
+  }
+
   default_route {
     escalation_chain_id = grafana_oncall_escalation_chain.default.id
   }
 }
 
-# привязываем к IRM точке отправку в Телеграм
+# Привязываем к IRM точке отправку внешних сбоев в критичный Telegram-канал
 resource "grafana_oncall_route" "synthetics_telegram" {
   count = var.grafana_telegram_channel_id != "" ? 1 : 0
 
@@ -66,7 +162,7 @@ resource "grafana_contact_point" "synthetics" {
   }
 }
 
-# настраиваем политику: уведомления Grafana Alerting группирует алерты и направляет в IRM
+# Настраиваем политику: уведомления Grafana Alerting группирует алерты и направляет в IRM
 resource "grafana_notification_policy" "default" {
   contact_point   = grafana_contact_point.synthetics.name
   group_by        = ["grafana_folder", "alertname"]
