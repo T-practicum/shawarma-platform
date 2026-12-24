@@ -1,6 +1,4 @@
 # Спецификация базы данных (Database Specification)
-
-> Актуализация ER-диаграммы и статуса функций: 24.12.2026, `main` (`27c8147`). Схема относится к БД платформы; отдельная БД `bots_gateway` описана в [README сервиса](../../services/bots-gateway/README.md) и [SQL-схеме](../../services/bots-gateway/src/main/resources/db/gateway.sql).
  
 **СУБД:** PostgreSQL 17  
 **Архитектурный контекст:** [Общая спецификация предметной области и интеграционный контракт](../requirements/shared/platform_specification.md)
@@ -187,8 +185,8 @@
   * `CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED'))` — допустимые значения `PaymentStatus` (п. 1.5).
   * `CHECK (payment_method IN ('SBP', 'CARD', 'CASH'))` — допустимые значения `PaymentMethod` (п. 1.9).
 
-#### Таблица `reviews` (Отзывы)
-> Функция реализована после первоначального MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.4). К1 сохраняет отзывы клиентов на заказы в статусе `COMPLETED` и показывает отзывы о точке авторизованным клиентам. К2 читает отзывы для менеджера своей точки.
+#### Таблица `reviews` (Отзывы) — Post-MVP
+> Функция Post-MVP ([общая спецификация](../requirements/shared/platform_specification.md), п. 2.1). К1 сохраняет отзывы клиентов на заказы в статусе `COMPLETED` и показывает отзывы о точке авторизованным клиентам. К2 читает отзывы для менеджера своей точки.
 
 | Поле | Тип данных | Nullable | Описание |
 |---|---|---|---|
@@ -208,7 +206,7 @@
   * `UNIQUE (order_id)` — не более одного отзыва на заказ.
   * `CHECK (rating BETWEEN 1 AND 5)` — допустимый рейтинг от 1 до 5 звезд (`rating BETWEEN 1 AND 5`).
 
-#### Таблица `favorites` (Избранные точки)
+#### Таблица `favorites` (Избранные точки) — Post-MVP
 К1 использует таблицу для [операций с избранным](../api/client_api.yaml#/paths/~1favorites).
 
 | Поле | Тип данных | Nullable | Описание |
@@ -237,7 +235,7 @@
 | `latitude` | `NUMERIC(9,6)` | YES | Широта точки WGS 84 в десятичных градусах, от −90 до 90. |
 | `longitude` | `NUMERIC(9,6)` | YES | Долгота точки WGS 84 в десятичных градусах, от −180 до 180. |
 | `status` | `VARCHAR(30)` | NO | Текущий статус работы (`PlaceStatus`). |
-| `rating` | `NUMERIC(2,1)`| YES | Базовый рейтинг; поле хранится в БД, в публичной карточке не возвращается. Автоматический расчёт среднего рейтинга не реализован. |
+| `rating` | `NUMERIC(2,1)`| YES | Базовый рейтинг (например 4.8). |
 | `paused_until` | `TIMESTAMPTZ` | YES | До какого времени точка на паузе (если `PAUSED`). |
 | `pause_started_at` | `TIMESTAMPTZ` | YES | Начало текущей паузы; определяет её рабочий день. Вне `PAUSED` — `null`. |
 | `opening_time` | `TIME` | NO | Время планового открытия (например, `10:00`). |
@@ -262,7 +260,7 @@
 | `category` | `VARCHAR(50)` | NO | Категория (`MenuCategory`: `SHAWARMA`, `DRINKS`, `SNACKS`). |
 | `is_available` | `BOOLEAN` | NO | Флаг доступности (стоп-лист). По умолчанию `true`. |
 | `is_archived` | `BOOLEAN` | NO | Мягкое удаление (архивация): блюда больше нет в меню. По умолчанию `false`. См. п. 3.3. |
-| `cooking_time` | `INT` | NO | Нормативное время приготовления в минутах; динамический прогноз очереди не реализован. |
+| `cooking_time` | `INT` | NO | Базовое время приготовления в минутах (для расчета очереди). |
 | `photo_id` | `UUID` | YES | Текущая обложка блюда в `media_assets`. При архивации сохраняется. |
 
 * **Индексы и ограничения:**
@@ -429,21 +427,20 @@
 | `order_status_event_cursor` | К2 | — | SELECT, UPDATE |
 | `carts` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
 | `cart_items` | К1 | SELECT, INSERT, UPDATE, DELETE | — |
-| `payments` | К1 (резерв) | Операции оплаты не реализованы | — |
-| `promo_codes` | Общая | SELECT, UPDATE `used_count` | SELECT, INSERT для своей точки, UPDATE `disabled_at` для своей точки; глобальные коды — оператор платформы через административный API |
-| `refresh_sessions`, `refresh_session_tokens` | Общие технические таблицы | Собственные клиентские сессии | Сессии сотрудников |
-| `reviews` | К1 | SELECT, INSERT | SELECT для менеджера своей точки |
-| `favorites` | К1 | SELECT, INSERT, DELETE | — |
+| `payments` | К1 | SELECT, INSERT, UPDATE | — |
+| `promo_codes` | Общая | SELECT, UPDATE `used_count` | SELECT, INSERT для своей точки, UPDATE `disabled_at` для своей точки |
+| `reviews` (Post-MVP) | К1 | SELECT, INSERT | SELECT для менеджера своей точки |
+| `favorites` (Post-MVP) | К1 | SELECT, INSERT, DELETE | — |
 | `places` | К2 | SELECT | SELECT, INSERT, UPDATE |
 | `menu_items` | К2 | SELECT | SELECT, INSERT, UPDATE |
-| `media_assets` | К2 | — | SELECT, INSERT, UPDATE, DELETE (очистка снятых обложек) |
+| `media_assets` | К2 | — | SELECT, INSERT, UPDATE |
 | `modifiers` | К2 | SELECT | SELECT, INSERT, UPDATE, DELETE |
 | `employees` | К2 | — | SELECT, INSERT, UPDATE |
 | `orders` | Сквозная | SELECT, INSERT | SELECT, UPDATE |
 | `order_items` | Сквозная | SELECT, INSERT | SELECT |
 
 **Пояснения:**
-1. **`orders`:** К1 создаёт заказ (`INSERT`) в статусе `ACCEPTED`. К2 ведёт его жизненный цикл (`UPDATE`) и меняет только `status`, `cancellation_reason`, `cancellation_comment`, `cooking_started_at`, `ready_at`, `completed_at`, `cancelled_at`, `no_show_date` по правилам переходов статуса. Остальные поля, включая `customer_name` и `total_amount`, после создания заказа не изменяются. Физическое удаление заказов (`DELETE`) не выполняет ни один контур. Статусы MVP описаны в п. 1.1.
+1. **`orders`:** К1 создаёт заказ (`INSERT`) в статусе `ACCEPTED`. К2 ведёт его жизненный цикл (`UPDATE`) и меняет только `status`, `cancellation_reason`, `cancellation_comment`, `cooking_started_at`, `ready_at`, `completed_at`, `cancelled_at` по правилам переходов статуса. Остальные поля, включая `customer_name` и `total_amount`, после создания заказа не изменяются. Физическое удаление заказов (`DELETE`) не выполняет ни один контур. Статусы MVP описаны в п. 1.1.
 2. **`order_items`:** К1 сохраняет весь состав в одной транзакции с заказом. После создания заказа ни один контур не добавляет, не меняет и не удаляет его позиции. Единственное исключение — обнуление `menu_item_id` ссылочным действием `ON DELETE SET NULL` при физическом удалении блюда (п. 3.2); в штатной работе блюда не удаляются, а архивируются (п. 3.3), так что это лишь страховка.
 3. **Ограничение чтения по строкам** для `orders` и `order_items`: К1 видит только заказы своего клиента (`orders.user_id`), сотрудники К2 — только заказы своей точки (`orders.place_id`). Для восстановления подписок служебный API К2 сверяет статусы по парам `(order_id, user_id)` без ограничения по точке и возвращает только совпавшие заказы.
 4. **К1 только читает `places`, `menu_items` и `modifiers`** (каталог, стоп-лист, статус точки; интеграционные точки 1–2 общей спецификации). Доступа к `employees` у К1 нет. Данные читаются напрямую из общей БД. Межконтурных вызовов API нет.
@@ -476,7 +473,7 @@ erDiagram
     %% ==========================================
     %% КОМАНДА 2: Бизнес-контур
     %% ==========================================
-    PLACES ||--o{ MENU_ITEMS : "содержит"
+    PLACES ||--|{ MENU_ITEMS : "содержит"
     PLACES ||--o{ ORDERS : "принимает"
     PLACES ||--o{ CARTS : "привязана к"
     PLACES ||--o{ REVIEWS : "получает"
@@ -493,16 +490,6 @@ erDiagram
     ORDERS ||--|{ ORDER_ITEMS : "состоит из"
     ORDERS ||--o| PAYMENTS : "оплачивается через"
     ORDERS ||--o| REVIEWS : "оценивается в"
-    PLACES |o--o{ PROMO_CODES : "локальная акция"
-    USERS |o--o{ PROMO_CODES : "персональная акция"
-    EMPLOYEES |o--o{ PROMO_CODES : "создаёт"
-    PROMO_CODES |o--o{ ORDERS : "применён в"
-    PLACES ||--o{ MEDIA_ASSETS : "владеет"
-    MENU_ITEMS |o--o{ MEDIA_ASSETS : "фото блюда"
-    EMPLOYEES ||--o{ MEDIA_ASSETS : "загрузил"
-    USERS |o--o{ REFRESH_SESSIONS : "клиентская сессия"
-    EMPLOYEES |o--o{ REFRESH_SESSIONS : "сессия сотрудника"
-    REFRESH_SESSIONS ||--o{ REFRESH_SESSION_TOKENS : "история ротации"
 
     %% ------------------------------------------
     %% Описание полей сущностей
@@ -535,9 +522,6 @@ erDiagram
         bigint id PK
         varchar name "Название точки"
         varchar address "Адрес павильона"
-        numeric latitude "NULL или координата"
-        numeric longitude "NULL или координата"
-        uuid photo_id FK "Текущая обложка"
         varchar status "OPEN | PAUSED | CLOSING_SOON | CLOSED"
         numeric rating "Базовый рейтинг (например 4.8)"
         time opening_time "Время открытия"
@@ -567,8 +551,7 @@ erDiagram
         varchar category "SHAWARMA | DRINKS | SNACKS"
         boolean is_available "Флаг стоп-листа"
         boolean is_archived "Мягкое удаление, DEFAULT false"
-        int cooking_time "Нормативное время, мин"
-        uuid photo_id FK "Текущая обложка"
+        int cooking_time "Время готовки, мин"
     }
 
     MODIFIERS {
@@ -614,14 +597,11 @@ erDiagram
         bigint user_id FK "Ссылка на клиента"
         bigint place_id FK "Ссылка на точку"
         varchar customer_name "Имя для выдачи"
-        numeric total_amount "Итог к оплате"
-        numeric discount_amount "Скидка"
-        bigint promo_code_id FK "NULL без промокода"
+        numeric total_amount "Итоговая сумма чека"
         varchar status "CREATED | ACCEPTED | COOKING | READY | COMPLETED | CANCELLED"
         varchar order_type "NOT NULL, DEFAULT 'PICKUP'"
         varchar cancellation_reason "OUT_OF_STOCK | KITCHEN_OVERLOADED | etc"
         text cancellation_comment "Комментарий кухни"
-        date no_show_date "Дата готовности по Уфе при неявке"
         timestamptz created_at "Время оформления"
         timestamptz cooking_started_at "Взятие в работу"
         timestamptz ready_at "Готов к выдаче"
@@ -642,7 +622,7 @@ erDiagram
 
     PAYMENTS {
         bigint id PK
-        bigint order_id FK "Уникальный заказ, резерв"
+        bigint order_id FK "Уникальный заказ"
         numeric amount "Сумма списания"
         varchar status "PENDING | SUCCEEDED | FAILED | REFUNDED"
         varchar payment_method "CARD | SBP | CASH"
@@ -652,7 +632,7 @@ erDiagram
 
     REVIEWS {
         bigint id PK
-        bigint order_id FK "Максимум 1 отзыв на заказ"
+        bigint order_id FK "1 заказ = 1 отзыв (Post-MVP)"
         bigint user_id FK
         bigint place_id FK
         int rating "Оценка 1-5"
@@ -662,73 +642,21 @@ erDiagram
 
     FAVORITES {
         bigint id PK
-        bigint user_id FK
+        bigint user_id FK "(Post-MVP)"
         bigint place_id FK
         timestamptz created_at
-    }
-
-    PROMO_CODES {
-        bigint id PK
-        varchar code UK
-        bigint place_id FK "NULL для глобального"
-        bigint user_id FK "NULL без персонального ограничения"
-        varchar discount_type "FIXED | PERCENT"
-        numeric discount_value
-        timestamptz starts_at
-        timestamptz expires_at
-        bigint max_uses
-        bigint used_count
-        boolean once_per_user
-        timestamptz created_at
-        bigint created_by_employee_id FK "NULL для глобального"
-        timestamptz disabled_at
-    }
-
-    MEDIA_ASSETS {
-        uuid id PK
-        bigint place_id FK
-        bigint menu_item_id FK "NULL для фото точки"
-        bigint cover_place_id "Вычисляемое поле"
-        bigint uploaded_by_employee_id FK
-        varchar object_key UK
-        varchar content_type
-        bigint size_bytes
-        int width
-        int height
-        varchar status "PENDING | READY | DELETE_PENDING"
-        timestamptz created_at
-        timestamptz updated_at
-    }
-
-    REFRESH_SESSIONS {
-        uuid id PK
-        bigint user_id FK "NULL для сотрудника"
-        bigint employee_id FK "NULL для клиента"
-        varchar current_token_hash
-        timestamptz expires_at
-        timestamptz absolute_expires_at
-        timestamptz revoked_at
-    }
-
-    REFRESH_SESSION_TOKENS {
-        varchar token_hash PK
-        uuid session_id FK
     }
 ```
 
 ### 3.1. Кратности связей и реляционные правила (Кардинальность)
 1. **`USERS` $\rightarrow$ `CARTS` (1 : 0..1):** У одного клиента в каждый момент времени может существовать не более одной активной корзины.
 2. **`PLACES` $\rightarrow$ `CARTS` (1 : 0..N):** Корзина жестко привязана к одной точке. Добавление блюда из другого заведения требует очистки корзины.
-3. **`PLACES` $\rightarrow$ `MENU_ITEMS` (1 : 0..N):** Каждое блюдо принадлежит ровно одной конкретной точке (изоляция каталогов). Новая точка может пока не иметь блюд.
+3. **`PLACES` $\rightarrow$ `MENU_ITEMS` (1 : 1..N):** Каждое блюдо принадлежит ровно одной конкретной точке (изоляция каталогов).
 4. **`MENU_ITEMS` $\rightarrow$ `MODIFIERS` (1 : 0..N):** К блюду может быть привязано несколько опций и добавок (или ни одной, например, для бутилированных напитков).
 5. **`ORDERS` $\rightarrow$ `ORDER_ITEMS` (1 : 1..N):** В заказе обязана присутствовать хотя бы одна позиция.
-6. **`ORDERS` $\rightarrow$ `PAYMENTS` (1 : 0..1):** Схема допускает до одной платежной транзакции. В текущей реализации таблица зарезервирована и запись при оформлении не создаётся.
+6. **`ORDERS` $\rightarrow$ `PAYMENTS` (1 : 0..1):** Заказ связан с одной платежной транзакцией (оплата всей суммы целиком).
 7. **`ORDERS` $\rightarrow$ `ORDER_ITEMS` (Изоляция через Snapshot):** Состав заказа (`dish_name`, `base_price`, `quantity`, `subtotal`, `modifiers_snapshot`) сохраняется неизменяемым снимком на момент оформления. Наличие опционального поля `menu_item_id` (`BIGINT, NULL`, `ON DELETE SET NULL`) связывает позицию с блюдом для аналитики и отчетов продаж без нарушения неизменяемости исторических финансовых данных.
 8. **`PLACES` $\rightarrow$ `EMPLOYEES` (1 : 0..N):** К одной точке питания может быть привязано несколько сотрудников (повара, менеджеры). Каждый сотрудник привязан строго к одной точке (`place_id NOT NULL`, `ON DELETE RESTRICT`), что обеспечивает жесткую изоляцию прав и заказов между заведениями.
-
-9. **`PROMO_CODES` $\rightarrow$ `ORDERS` (1 : 0..N):** Заказ может ссылаться не более чем на один промокод. Глобальный код не привязан к точке и сотруднику, персональный — привязан к клиенту.
-10. **`MEDIA_ASSETS`:** Объект относится к точке и опционально к блюду; актуальная обложка определяется `places.photo_id` или `menu_items.photo_id`. Составные FK гарантируют принадлежность объекта нужной точке/блюду.
-11. **`REFRESH_SESSIONS`:** Владелец сессии — либо клиент, либо сотрудник (ровно один FK заполнен). Сессии могут иметь несколько хешей выданных токенов.
 
 ### 3.2. Правила внешних ключей (`ON DELETE`)
 1. **Каскадное удаление (`ON DELETE CASCADE`) для дочерних позиций:**
@@ -745,7 +673,7 @@ erDiagram
 
 ### 3.3. Мягкое удаление (архивация) блюд
 1. Блюдо убирается из меню установкой `menu_items.is_archived = true` (действие менеджера, п. 1.6). Физически блюда приложением не удаляются — у К2 нет `DELETE` на `menu_items` (п. 2.4).
-2. `is_available` и `is_archived` — независимые флаги: `is_available = false` — блюдо временно в стоп-листе (его включает и выключает повар или менеджер через API), `is_archived = true` — блюда в меню больше нет.
+2. `is_available` и `is_archived` — независимые флаги: `is_available = false` — блюдо временно в стоп-листе (его включает и выключает повар), `is_archived = true` — блюда в меню больше нет.
 3. Архивные блюда не показываются в каталоге: запросы меню для К1 фильтруют `is_archived = false`. Если блюдо заархивировали, пока оно лежало в корзине, при валидации заказа ([общая спецификация](../requirements/shared/platform_specification.md), п. 4, событие 2) оно считается недоступным — так же, как позиция в стоп-листе.
 4. Архивация не влияет на историю: снимки в `order_items` не меняются, `menu_item_id` в них остаётся заполненным.
 5. Модификаторы можно удалять физически (`modifiers` — `DELETE` у К2). Корзина и заказ хранят модификаторы в JSONB без внешнего ключа, поэтому при валидации отсутствующий модификатор считается недоступным.

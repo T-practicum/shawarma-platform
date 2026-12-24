@@ -1,30 +1,46 @@
-# Жизненный цикл и отмена заказа
-
-Актуализация: 24.12.2026, `main` (`27c8147`).
-
-Заказ создаётся сразу в `ACCEPTED`. Статус `CREATED` зарезервирован, не участвует в текущем потоке. Оплата — на кассе при выдаче; платёжная запись и автоматический возврат не создаются.
-
 ```mermaid
-stateDiagram-v2
-    [*] --> ACCEPTED: Клиент оформил заказ
-    ACCEPTED --> COOKING: Сотрудник начал готовку
-    COOKING --> READY: Сотрудник отметил готовность
-    READY --> COMPLETED: Сотрудник выдал заказ
-    ACCEPTED --> CANCELLED: Допустимая причина / просьба клиента
-    COOKING --> CANCELLED: Допустимая причина
-    READY --> CANCELLED: Допустимая причина / неявка спустя 30 мин
-    COMPLETED --> [*]
-    CANCELLED --> [*]
+flowchart TD
+    %% Определение стилей
+    classDef startEnd fill:#333,stroke:#000,color:#fff
+    classDef active fill:#2196F3,stroke:#1565C0,color:#fff,rx:5,ry:5,stroke-width:2px
+    classDef success fill:#4CAF50,stroke:#2E7D32,color:#fff,rx:5,ry:5,stroke-width:2px
+    classDef error fill:#F44336,stroke:#C62828,color:#fff,rx:5,ry:5,stroke-width:2px
+
+    Start((Начало)):::startEnd --> CREATED
+
+    %% Блоки статусов
+    CREATED("CREATED<br/>(Ожидает оплаты)"):::active
+    PAID("ACCEPTED<br/>(В очереди кухни)"):::active
+    COOKING("COOKING<br/>(В процессе готовки)"):::active
+    READY("READY<br/>(Ожидает выдачи у окна)"):::active
+    
+    COMPLETED("COMPLETED<br/>(Выдан клиенту)"):::success
+    CANCELLED("CANCELLED<br/>(Заказ отменен)"):::error
+
+    End((Конец)):::startEnd
+
+    %% ==========================================
+    %% ПОЗИТИВНЫЙ СЦЕНАРИЙ (Сплошные стрелки)
+    %% ==========================================
+    CREATED -- "Команда Клиента: Оплата прошла" --> PAID
+    PAID -- "Повар: Взять в работу" --> COOKING
+    COOKING -- "Повар: Готов к выдаче" --> READY
+    READY -- "Повар: Выдан" --> COMPLETED
+    
+    COMPLETED --> End
+    CANCELLED --> End
+
+    %% ==========================================
+    %% СЦЕНАРИИ ОТМЕНЫ (Пунктирные стрелки)
+    %% ==========================================
+    CREATED -. "Система: Таймаут оплаты / Отказ банка" .-> CANCELLED
+    
+    PAID -. "Повар: Нет заготовок / Кухня перегружена" .-> CANCELLED
+    
+    COOKING -. "Повар: Форс-мажор (уронил, сломался гриль)" .-> CANCELLED
+    
+    READY -. "Система: Клиент не пришел" .-> CANCELLED
+
+    %% Стилизация связей отмены (делаем их красными для наглядности)
+    linkStyle 6,7,8,9,10 stroke:#F44336,stroke-width:2px,stroke-dasharray: 5 5
 ```
-
-| Причина отмены | Из ACCEPTED | Из COOKING | Из READY |
-|---|---|---|---|
-| OUT_OF_STOCK | Да | Да | Да |
-| KITCHEN_OVERLOADED | Да | Да | Да |
-| TECHNICAL_FAILURE | Да | Да | Да |
-| CLIENT_CANCELLED | Да | Нет | Нет |
-| CLIENT_NO_SHOW | Нет | Нет | Да, не ранее чем через 30 минут после ready_at |
-
-Команду выполняет `COOK` или `MANAGER` своей точки. Причину указывают обязательно, комментарий — по желанию. Самостоятельной отмены клиентом, отмены по таймеру или по результату онлайн-платежа нет. Финальные состояния неизменяемы.
-
-Источники: [правила переходов в коде](../../src/main/java/shawarma/business/kitchen/domain/OrderStatusRules.java), [общая спецификация](../requirements/shared/platform_specification.md), [спецификация БД](../db/database_specification.md#12-причины-отмены-заказа-cancellationreason).

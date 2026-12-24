@@ -1,57 +1,38 @@
-# C4 — контейнерная диаграмма платформы
-
-Актуализация: 24.12.2026, `main` (`27c8147`).
-
-Уровень контейнеров: приложения, хранилища и внешние интеграции. К1 и К2 — модули одного Spring Boot-приложения, а не два независимых сервиса.
+# Архитектура платформы (C4)
 
 ```mermaid
 flowchart TD
-    Client["Клиент"]
-    Staff["Повар / менеджер"]
-    Operator["Оператор платформы"]
-    Messenger["Telegram / MAX"]
+    %% Стилизация под стандарт C4 Model
+    classDef person fill:#08427b,stroke:#052e56,color:#fff,stroke-width:2px
+    classDef container fill:#438dd5,stroke:#2e6295,color:#fff,stroke-width:2px,rx:10,ry:10
+    classDef database fill:#438dd5,stroke:#2e6295,color:#fff,stroke-width:2px
+    classDef boundary fill:transparent,stroke:#666,stroke-width:2px,stroke-dasharray: 5 5
+    classDef monolith fill:#eef3f8,stroke:#438dd5,stroke-width:2px,color:#333,rx:5,ry:5
 
-    subgraph Platform["Shawarma Platform"]
-        Proxy["Caddy — HTTPS, маршрутизация"]
-        Web["Клиентский SPA / Mini App"]
-        Admin["Бизнесовый SPA / администрация"]
-        subgraph Core["Spring Boot — модульный монолит"]
-            C1["К1 — клиент, корзина, оформление"]
-            C2["К2 — кухня, точка, меню, персонал"]
+    %% Внешние пользователи (встанут на один уровень)
+    Client(["Клиент<br/>Студент или сотрудник"]):::person
+    Staff(["Сотрудник<br/>Повар или менеджер"]):::person
+
+    %% Граница всей системы
+    subgraph System ["Платформа предзаказа (Shawarma Project)"]
+        
+        %% Единое приложение
+        subgraph Monolith ["Монолитное приложение (Spring Boot)"]
+            ClientModule("Клиентский контур<br/>(Команда 1)"):::container
+            BusinessModule("Бизнес-контур<br/>(Команда 2)"):::container
         end
-        Gateway["Bots Gateway"]
-        subgraph Postgres["PostgreSQL — один сервер, разные БД"]
-            DB[("БД платформы")]
-            GDB[("bots_gateway")]
-        end
-        Media[("SeaweedFS — фото")]
+        class Monolith monolith
+        
+        %% Общая база данных
+        DB[("Общая база данных<br/>[PostgreSQL]<br/>Единый источник истины: orders, menu")]:::database
+        
     end
+    class System boundary
 
-    Client -->|Браузер| Proxy
-    Staff -->|Бизнесовый интерфейс| Proxy
-    Operator -->|Административный интерфейс| Proxy
-    Client -->|QR / бот| Messenger
-    Messenger -->|Webhook| Proxy
-    Messenger -->|Запуск Mini App| Proxy
-    Proxy -->|Статика| Web
-    Proxy -->|Статика| Admin
-    Web -->|HTTPS REST через Caddy| Proxy
-    Admin -->|HTTPS REST через Caddy| Proxy
-    Proxy -->|Публичный API| Core
-    Proxy -->|integrations/v1| Gateway
-    C1 -->|Чтение / запись| DB
-    C2 -->|Чтение / запись| DB
-    Core -->|Объекты фото| Media
-    Gateway -->|Внутренний HTTP API| Core
-    Gateway -->|API отправки сообщений| Messenger
-    Gateway -->|Подписки и доставка| GDB
+    %% Связи (Mermaid сам выровняет схему благодаря симметрии стрелок)
+    Client -- "Оформляет заказы<br/>[HTTPS/REST]" --> ClientModule
+    Staff -- "Управляет очередью и меню<br/>[HTTPS/REST]" --> BusinessModule
+
+    ClientModule -- "Создание / Чтение<br/>[JDBC/JPA]" --> DB
+    BusinessModule -- "Чтение / Запись<br/>[JDBC/JPA]" --> DB
 ```
-
-**Границы ответственности**
-
-- К1 и К2 согласуют данные через общую БД платформы. Межконтурной HTTP-передачи заказа нет.
-- Публичные запросы маршрутизируются Caddy. Служебный API `/internal/v1` не доступен через публичный прокси.
-- Gateway проверяет данные внешней идентичности, использует внутренний API и читает курсорную ленту статусов. Он хранит собственные технические данные в отдельной БД и обращается к API мессенджеров для доставки сообщений.
-- Фото хранятся в S3-совместимом хранилище; метаданные и привязки — в БД платформы.
-
-Развёртывание, наблюдаемость и зависимости сервисов см. [SRE](../operations/README.md), [Compose](../../compose.server.yaml). Контракты: [клиентский](../api/client_api.yaml), [бизнесовый](../api/backend_api.yaml), [служебный](../api/integration_api.yaml), [Gateway](../api/bots_gateway.yaml).
