@@ -9,6 +9,7 @@ x-logging: &logging
 
 # Оба режима используют один Caddyfile и хранят состояние в тех же томах.
 x-caddy: &caddy
+  image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/caddy:${IMAGE_TAG:-latest}
   build: ./infra/proxy
   restart: unless-stopped
   volumes:
@@ -26,8 +27,7 @@ services:
   # --- Приложение и хранилища ------------------------------------------------
   db:
     logging: *logging
-    image: postgres:17-alpine
-    pull_policy: always
+    image: postgres:17.12-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-shawarma}
@@ -65,6 +65,7 @@ services:
 
   app:
     logging: *logging
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/app:${IMAGE_TAG:-latest}
     build: .
     restart: unless-stopped
     environment:
@@ -100,7 +101,7 @@ services:
 
   bots-db-init:
     logging: *logging
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     profiles: ["${BOTS_COMPOSE_PROFILE:-bots}"]
     depends_on:
       db:
@@ -118,11 +119,10 @@ services:
   bots-gateway:
     logging: *logging
     profiles: ["${BOTS_COMPOSE_PROFILE:-bots}"]
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/bots-gateway:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: services/bots-gateway/Dockerfile
-      args:
-        MAX_ENABLED: ${MAX_ENABLED:-false}
     restart: unless-stopped
     depends_on:
       bots-db-init:
@@ -152,18 +152,18 @@ services:
 
   admin:
     logging: *logging
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/admin:${IMAGE_TAG:-latest}
     build: ./frontend/admin
     restart: unless-stopped
 
   client:
     logging: *logging
-    build:
-      context: ./frontend/client
-      args:
-        VITE_MAX_BOT_NAME: ${MAX_BOT_NAME:-}
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/client:${IMAGE_TAG:-latest}
+    build: ./frontend/client
     restart: unless-stopped
     environment:
       API_UPSTREAM: app:8080
+      MAX_BOT_NAME: ${MAX_BOT_NAME:-}
     depends_on:
       app: { condition: service_healthy }
 
@@ -244,6 +244,7 @@ services:
 
   alertmanager:
     logging: *logging
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/alertmanager:${IMAGE_TAG:-latest}
     build: ./infra/alertmanager
     restart: unless-stopped
     environment:
@@ -259,11 +260,11 @@ services:
 
   prometheus:
     logging: *logging
-    build:
-      context: ./infra/prometheus
-      args:
-        BOTS_COMPOSE_PROFILE: ${BOTS_COMPOSE_PROFILE:-bots}
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/prometheus:${IMAGE_TAG:-latest}
+    build: ./infra/prometheus
     restart: unless-stopped
+    environment:
+      BOTS_COMPOSE_PROFILE: ${BOTS_COMPOSE_PROFILE:-bots}
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -282,6 +283,7 @@ services:
   # Loki доступен только Grafana и Alloy внутри отдельной сети.
   loki:
     logging: *logging
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/loki:${IMAGE_TAG:-latest}
     build: ./infra/logging/loki
     restart: unless-stopped
     networks: [logging]
@@ -294,6 +296,7 @@ services:
 
   alloy:
     logging: *logging
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/alloy:${IMAGE_TAG:-latest}
     build: ./infra/logging/alloy
     restart: unless-stopped
     networks: [logging]
@@ -310,6 +313,7 @@ services:
   grafana:
     logging: *logging
     networks: [default, logging]
+    image: ${IMAGE_REGISTRY:-ghcr.io/t-practicum/shawarma-platform}/grafana:${IMAGE_TAG:-latest}
     build: ./infra/grafana
     restart: unless-stopped
     environment:
