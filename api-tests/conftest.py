@@ -98,6 +98,7 @@ def db_sql(sql):
             input=sql,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=True,
         )
     except subprocess.CalledProcessError as error:
