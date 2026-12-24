@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - "infra/terraform/**"
+      - ".github/actions/load-secrets/**"
       - ".github/workflows/tools.yaml"
       - ".github/workflows/terraform.yaml"
   push:
     branches: [main]
     paths:
       - "infra/terraform/**"
+      - ".github/actions/load-secrets/**"
       - ".github/workflows/tools.yaml"
       - ".github/workflows/terraform.yaml"
   workflow_dispatch:
@@ -74,6 +76,8 @@ jobs:
         with:
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
           client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          domain: ${{ vars.INFISICAL_DOMAIN }}
+          project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}
 
       # === 2. Инициализация R2 state backend ============
       - name: Configure R2 S3 backend credentials
