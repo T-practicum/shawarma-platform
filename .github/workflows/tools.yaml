@@ -1,4 +1,4 @@
-name: Infrastructure tools
+name: Infrastructure & CI tools
 
 on:
   workflow_call:
@@ -9,6 +9,8 @@ on:
     outputs:
       image:
         value: ${{ jobs.check.outputs.image }}
+      in_registry:
+        value: ${{ jobs.check.outputs.in_registry }}
 
 jobs:
   check:
@@ -19,13 +21,41 @@ jobs:
       packages: write
     outputs:
       image: ${{ steps.prepare.outputs.image }}
+      in_registry: ${{ steps.prepare.outputs.in_registry == 'true' || steps.publish.outputs.pushed == 'true' }}
     env:
       TOOL: ${{ inputs.tool }}
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || (inputs.tool == 'playwright' && github.ref == 'refs/heads/develop')) }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Verify Playwright tool versions match frontends
+        if: inputs.tool == 'playwright'
+        run: |
+          python3 - <<'EOF'
+          import json, re
+          from pathlib import Path
+
+          dockerfile = Path("infra/playwright/Dockerfile").read_text(encoding="utf-8")
+          node_match = re.search(r"^FROM\s+node:([0-9.]+)-", dockerfile, re.MULTILINE)
+          pw_match = re.search(r"^ARG\s+PLAYWRIGHT_VERSION=([0-9.]+)", dockerfile, re.MULTILINE)
+          if not node_match or not pw_match:
+              raise SystemExit("infra/playwright/Dockerfile must pin node version and PLAYWRIGHT_VERSION")
+          df_node, df_pw = node_match.group(1), pw_match.group(1)
+
+          for path in ("frontend/admin/.nvmrc", "frontend/client/.node-version"):
+              expected = Path(path).read_text(encoding="utf-8").strip()
+              if expected != df_node:
+                  raise SystemExit(f"Node version mismatch: {path}={expected}, infra/playwright/Dockerfile={df_node}")
+
+          for path in ("frontend/admin/package-lock.json", "frontend/client/package-lock.json"):
+              expected = json.loads(Path(path).read_text(encoding="utf-8"))["packages"]["node_modules/@playwright/test"]["version"]
+              if expected != df_pw:
+                  raise SystemExit(f"Playwright version mismatch: {path}={expected}, infra/playwright/Dockerfile={df_pw}")
+
+          print(f"PASS: playwright-tools matches Node {df_node} and Playwright {df_pw}")
+          EOF
 
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -45,11 +75,18 @@ jobs:
           tag=$(cat "${files[@]}" | sha256sum | cut -c1-16)
           image=$(echo "ghcr.io/$GITHUB_REPOSITORY/$TOOL-tools:$tag" | tr '[:upper:]' '[:lower:]')
           echo "image=$image" >> "$GITHUB_OUTPUT"
-          if docker pull "$image"; then
+          if [[ "$TOOL" == playwright ]]; then
+            if docker manifest inspect "$image" >/dev/null 2>&1; then
+              echo "in_registry=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif docker pull "$image"; then
+            echo "in_registry=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           docker build -t "$image" .
           echo "built=true" >> "$GITHUB_OUTPUT"
+          echo "in_registry=false" >> "$GITHUB_OUTPUT"
 
       - name: Check Ansible playbook syntax
         if: inputs.tool == 'ansible'
@@ -67,6 +104,19 @@ jobs:
               terraform validate
             '
 
+      - name: Smoke-check Playwright image
+        if: inputs.tool == 'playwright' && steps.prepare.outputs.built == 'true'
+        run: |
+          docker run --rm "${{ steps.prepare.outputs.image }}" bash -ec '
+            node -v
+            playwright --version
+            ls -1 /ms-playwright | grep -q "^chromium-"
+            ls -1 /ms-playwright | grep -q "^webkit-"
+          '
+
       - name: Publish new image to GHCR
+        id: publish
         if: env.PUBLISH == 'true' && steps.prepare.outputs.built == 'true'
-        run: docker push "${{ steps.prepare.outputs.image }}"
+        run: |
+          docker push "${{ steps.prepare.outputs.image }}"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"

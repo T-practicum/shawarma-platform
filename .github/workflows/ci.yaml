@@ -73,13 +73,26 @@ jobs:
         run: make check-grafana
 
   # ============================================================================
-  # 2. Бэкенд: CI-скрипты, миграции, линт, тесты, smoke и восстановление БД
+  # 2. Кэшируемый образ Playwright для E2E обоих фронтендов
   # ============================================================================
 
-  backend:
-    name: Backend (CI Scripts, Migrations, Lint, Tests, Smoke)
+  playwright-tools:
+    name: Playwright Tool Image
+    uses: ./.github/workflows/tools.yaml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tool: playwright
+
+  # ============================================================================
+  # 3. Бэкенд (независимые параллельные проверки): Lint/Migrations, Tests, Runtime
+  # ============================================================================
+
+  backend-lint:
+    name: Backend — Lint & Migrations
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -100,11 +113,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Run Spotless, PMD and SpotBugs
         run: >-
-          ./gradlew --no-daemon --continue
+          ./gradlew --continue
           spotlessCheck :services:bots-gateway:spotlessCheck
           pmdMain pmdTest spotbugsMain spotbugsTest
 
@@ -119,9 +134,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  backend-tests:
+    name: Backend — Unit & Integration Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Run JUnit tests with Testcontainers and Liquibase
         id: junit
-        run: ./gradlew --no-daemon --continue test :services:bots-gateway:test
+        run: ./gradlew --continue test :services:bots-gateway:test
 
       - name: Save Java test reports
         if: always() && steps.junit.outcome != 'skipped'
@@ -135,15 +169,83 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Build gateway and verify MAX truststore in runtime image
+  backend-runtime:
+    name: Backend — Runtime & DB Recovery Smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Compute GHCR cache parameters
+        id: cache
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          docker build -t shawarma-gateway:ci -f services/bots-gateway/Dockerfile .
+          REGISTRY="ghcr.io/$(echo "${REPO}" | tr '[:upper:]' '[:lower:]')"
+          CAN_READ="false"
+          CAN_WRITE="false"
+          if [[ "$EVENT_NAME" != "pull_request" || "$HEAD_REPO" == "$REPO" ]]; then
+            CAN_READ="true"
+          fi
+          if [[ "$EVENT_NAME" == "push" && ("$REF" == "refs/heads/main" || "$REF" == "refs/heads/develop") ]]; then
+            CAN_WRITE="true"
+          fi
+          {
+            echo "can_read=${CAN_READ}"
+            echo "gateway_from=$([[ "$CAN_READ" == "true" ]] && echo "type=registry,ref=${REGISTRY}/bots-gateway:buildcache" || echo "")"
+            echo "gateway_to=$([[ "$CAN_WRITE" == "true" ]] && echo "type=registry,ref=${REGISTRY}/bots-gateway:buildcache,mode=max" || echo "")"
+            echo "app_from=$([[ "$CAN_READ" == "true" ]] && echo "type=registry,ref=${REGISTRY}/app:buildcache" || echo "")"
+            echo "app_to=$([[ "$CAN_WRITE" == "true" ]] && echo "type=registry,ref=${REGISTRY}/app:buildcache,mode=max" || echo "")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: steps.cache.outputs.can_read == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build bots-gateway image with GHCR cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/bots-gateway/Dockerfile
+          load: true
+          tags: shawarma-gateway:ci
+          cache-from: ${{ steps.cache.outputs.gateway_from }}
+          cache-to: ${{ steps.cache.outputs.gateway_to }}
+
+      - name: Verify MAX truststore in gateway image
+        run: |
           docker run --rm --network none --entrypoint keytool shawarma-gateway:ci \
             -list -keystore /app/max-cacerts -storepass changeit -alias max-russian-trusted-root
 
+      - name: Build app runtime image with GHCR cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: shawarma-app:ci
+          cache-from: ${{ steps.cache.outputs.app_from }}
+          cache-to: ${{ steps.cache.outputs.app_to }}
+
       - name: Verify runtime image, schema & DB recovery
         id: runtime
-        run: python3 infra/ci/checks.py --runtime-only
+        run: python3 infra/ci/checks.py --runtime-only --app-image shawarma-app:ci
 
       - name: Save runtime smoke logs
         if: always() && steps.runtime.outcome != 'skipped'
@@ -155,73 +257,148 @@ jobs:
           retention-days: 7
 
   # ============================================================================
-  # 3. Фронтенды: Admin & Client (контракты, линт, тесты, сборка, Docker, E2E)
+  # 4. Фронтенды (независимые параллельные проверки): Admin & Client (Checks / E2E)
   # ============================================================================
 
-  frontend:
-    name: Frontend (Admin & Client)
+  frontend-admin-checks:
+    name: Frontend Admin — Lint, Unit & Build
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Compare Node.js versions
-        id: node
-        run: |
-          if [[ "$(cat frontend/admin/.nvmrc)" != "$(cat frontend/client/.node-version)" ]]; then
-            echo "switch=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/setup-node@v4
         with:
           node-version-file: frontend/admin/.nvmrc
           cache: npm
-          cache-dependency-path: |
-            frontend/admin/package-lock.json
-            frontend/client/package-lock.json
+          cache-dependency-path: frontend/admin/package-lock.json
 
-      # Репозиторий Microsoft периодически отвечает 403 при установке зависимостей Playwright.
-      - name: Prepare apt for Playwright
-        id: prepare_apt
-        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-
-      - name: Admin — Install dependencies
+      - name: Install dependencies
         working-directory: frontend/admin
         run: npm ci
 
-      - name: Admin — API contract
+      - name: API contract
         working-directory: frontend/admin
         run: |
           npm run api:test
           npm run api:lint
           npm run api:check
 
-      - name: Admin — Lint and typecheck
+      - name: Lint
         working-directory: frontend/admin
-        run: |
-          npm run lint
-          npm run typecheck
+        run: npm run lint
 
-      - name: Admin — Unit tests
+      - name: Unit tests
         working-directory: frontend/admin
         run: npm test
 
-      - name: Admin — Build
+      # Скрипт build уже включает vue-tsc --noEmit (typecheck), отдельным шагом не дублируем.
+      - name: Typecheck & Build
         working-directory: frontend/admin
         env:
           VITE_API_BASE_URL: /api/v1
         run: npm run build -- --base=/admin/
 
-      - name: Admin — Docker image
-        run: docker build frontend/admin
-
-      - name: Admin — Playwright E2E
-        working-directory: frontend/admin
+      - name: Compute GHCR cache parameters
+        id: cache
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          npx playwright install --with-deps chromium
-          npm run test:e2e
+          REGISTRY="ghcr.io/$(echo "${REPO}" | tr '[:upper:]' '[:lower:]')"
+          CAN_READ="false"
+          CAN_WRITE="false"
+          if [[ "$EVENT_NAME" != "pull_request" || "$HEAD_REPO" == "$REPO" ]]; then
+            CAN_READ="true"
+          fi
+          if [[ "$EVENT_NAME" == "push" && ("$REF" == "refs/heads/main" || "$REF" == "refs/heads/develop") ]]; then
+            CAN_WRITE="true"
+          fi
+          {
+            echo "can_read=${CAN_READ}"
+            echo "cache_from=$([[ "$CAN_READ" == "true" ]] && echo "type=registry,ref=${REGISTRY}/admin:buildcache" || echo "")"
+            echo "cache_to=$([[ "$CAN_WRITE" == "true" ]] && echo "type=registry,ref=${REGISTRY}/admin:buildcache,mode=max" || echo "")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: steps.cache.outputs.can_read == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Docker image & warm GHCR cache
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend/admin
+          file: frontend/admin/Dockerfile
+          load: false
+          cache-from: ${{ steps.cache.outputs.cache_from }}
+          cache-to: ${{ steps.cache.outputs.cache_to }}
+
+  frontend-admin-e2e:
+    name: Frontend Admin — Playwright E2E
+    needs: [playwright-tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/admin/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/admin/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend/admin
+        run: npm ci
+
+      - name: Log in to GHCR
+        if: >-
+          needs.playwright-tools.outputs.in_registry == 'true' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Playwright E2E
+        env:
+          PLAYWRIGHT_IMAGE: ${{ needs.playwright-tools.outputs.image }}
+          PLAYWRIGHT_IN_REGISTRY: ${{ needs.playwright-tools.outputs.in_registry }}
+        run: |
+          if [[ "$PLAYWRIGHT_IN_REGISTRY" == "true" ]]; then
+            docker pull "$PLAYWRIGHT_IMAGE"
+          else
+            docker build -t "$PLAYWRIGHT_IMAGE" infra/playwright
+          fi
+          docker run --rm --ipc=host \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e HOME=/tmp \
+            -e npm_config_cache=/tmp/.npm \
+            -v "$PWD:/workspace" \
+            -w /workspace/frontend/admin \
+            "$PLAYWRIGHT_IMAGE" \
+            npm run test:e2e
 
       - name: Save admin browser test reports
         if: failure()
@@ -234,58 +411,150 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Switch Node.js version for client
-        id: switch
-        if: "!cancelled() && steps.prepare_apt.outcome == 'success' && steps.node.outputs.switch == 'true'"
-        uses: actions/setup-node@v4
+  frontend-client-checks:
+    name: Frontend Client — Lint, Unit & Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
         with:
           node-version-file: frontend/client/.node-version
+          cache: npm
+          cache-dependency-path: frontend/client/package-lock.json
 
-      - name: Client — Install dependencies
-        id: client_install
-        if: "!cancelled() && steps.prepare_apt.outcome == 'success' && steps.switch.outcome != 'failure'"
+      - name: Install dependencies
         working-directory: frontend/client
         run: npm ci
 
-      - name: Client — API contract
-        id: client_api
-        if: "!cancelled() && steps.client_install.outcome == 'success'"
+      - name: API contract
         working-directory: frontend/client
         run: |
           npm run api:lint
           npm run api:check
 
-      - name: Client — Lint and typecheck
-        id: client_lint
-        if: "!cancelled() && steps.client_api.outcome == 'success'"
+      - name: Lint
         working-directory: frontend/client
-        run: |
-          npm run lint
-          npm run typecheck
+        run: npm run lint
 
-      - name: Client — Unit tests
-        id: client_tests
-        if: "!cancelled() && steps.client_lint.outcome == 'success'"
+      - name: Unit tests
         working-directory: frontend/client
         run: npm test
 
-      - name: Client — Build
-        id: client_build
-        if: "!cancelled() && steps.client_tests.outcome == 'success'"
+      # Скрипт build уже включает vue-tsc --noEmit (typecheck), отдельным шагом не дублируем.
+      - name: Typecheck & Build
         working-directory: frontend/client
         run: npm run build
 
-      - name: Client — Docker image
-        id: client_docker
-        if: "!cancelled() && steps.client_build.outcome == 'success'"
-        run: docker build frontend/client
+      - name: Save client build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-dist
+          path: frontend/client/dist/
+          if-no-files-found: ignore
 
-      - name: Client — Playwright E2E
-        if: "!cancelled() && steps.client_docker.outcome == 'success'"
-        working-directory: frontend/client
+      - name: Compute GHCR cache parameters
+        id: cache
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          npx playwright install --with-deps chromium webkit
-          npm run test:e2e
+          REGISTRY="ghcr.io/$(echo "${REPO}" | tr '[:upper:]' '[:lower:]')"
+          CAN_READ="false"
+          CAN_WRITE="false"
+          if [[ "$EVENT_NAME" != "pull_request" || "$HEAD_REPO" == "$REPO" ]]; then
+            CAN_READ="true"
+          fi
+          if [[ "$EVENT_NAME" == "push" && ("$REF" == "refs/heads/main" || "$REF" == "refs/heads/develop") ]]; then
+            CAN_WRITE="true"
+          fi
+          {
+            echo "can_read=${CAN_READ}"
+            echo "cache_from=$([[ "$CAN_READ" == "true" ]] && echo "type=registry,ref=${REGISTRY}/client:buildcache" || echo "")"
+            echo "cache_to=$([[ "$CAN_WRITE" == "true" ]] && echo "type=registry,ref=${REGISTRY}/client:buildcache,mode=max" || echo "")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: steps.cache.outputs.can_read == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Docker image & warm GHCR cache
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend/client
+          file: frontend/client/Dockerfile
+          load: false
+          cache-from: ${{ steps.cache.outputs.cache_from }}
+          cache-to: ${{ steps.cache.outputs.cache_to }}
+
+  frontend-client-e2e:
+    name: Frontend Client — Playwright E2E
+    needs: [playwright-tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/client/.node-version
+          cache: npm
+          cache-dependency-path: frontend/client/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend/client
+        run: npm ci
+
+      - name: Log in to GHCR
+        if: >-
+          needs.playwright-tools.outputs.in_registry == 'true' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Playwright E2E
+        env:
+          PLAYWRIGHT_IMAGE: ${{ needs.playwright-tools.outputs.image }}
+          PLAYWRIGHT_IN_REGISTRY: ${{ needs.playwright-tools.outputs.in_registry }}
+        run: |
+          if [[ "$PLAYWRIGHT_IN_REGISTRY" == "true" ]]; then
+            docker pull "$PLAYWRIGHT_IMAGE"
+          else
+            docker build -t "$PLAYWRIGHT_IMAGE" infra/playwright
+          fi
+          docker run --rm --ipc=host \
+            --user "$(id -u):$(id -g)" \
+            -e CI=true \
+            -e HOME=/tmp \
+            -e npm_config_cache=/tmp/.npm \
+            -v "$PWD:/workspace" \
+            -w /workspace/frontend/client \
+            "$PLAYWRIGHT_IMAGE" \
+            npm run test:e2e
 
       - name: Save client browser test reports
         if: always()
@@ -298,21 +567,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Save client build
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: client-dist
-          path: frontend/client/dist/
-          if-no-files-found: ignore
-
   # ============================================================================
-  # 4. Сборка и публикация всех 10 Docker-образов в GHCR (только push в main)
+  # 5. Сборка и публикация всех 10 Docker-образов в GHCR (только push в main)
   # ============================================================================
 
   build-images:
     name: Build & Push Image (${{ matrix.service }})
-    needs: [infra-lint, backend, frontend]
+    needs:
+      - infra-lint
+      - backend-lint
+      - backend-tests
+      - backend-runtime
+      - frontend-admin-checks
+      - frontend-admin-e2e
+      - frontend-client-checks
+      - frontend-client-e2e
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -378,11 +647,11 @@ jobs:
           tags: |
             ${{ needs.infra-lint.outputs.image_registry }}/${{ matrix.service }}:${{ needs.infra-lint.outputs.image_tag }}
             ${{ needs.infra-lint.outputs.image_registry }}/${{ matrix.service }}:latest
-          cache-from: type=gha,scope=img-${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=img-${{ matrix.service }}
+          cache-from: type=registry,ref=${{ needs.infra-lint.outputs.image_registry }}/${{ matrix.service }}:buildcache
+          cache-to: type=registry,ref=${{ needs.infra-lint.outputs.image_registry }}/${{ matrix.service }}:buildcache,mode=max
 
   # ============================================================================
-  # 5. Прод-контур: синхронизация env (Ansible) → деплой образов из GHCR (CD)
+  # 6. Прод-контур: синхронизация env (Ansible) → деплой образов из GHCR (CD)
   # ============================================================================
 
   provision:
