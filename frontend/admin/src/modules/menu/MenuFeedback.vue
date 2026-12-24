@@ -29,11 +29,11 @@ const canAllowRetry = computed(() => {
 
 <template>
   <div class="menu-feedback" aria-live="polite">
-    <p v-if="actions.state.failure" class="notice danger" role="alert">
-      {{ actions.state.failure }}
+    <p v-if="actions.feedback.failure" class="notice danger" role="alert">
+      {{ actions.feedback.failure }}
     </p>
-    <p v-if="actions.state.message" class="notice info" role="status">
-      {{ actions.state.message }}
+    <p v-if="actions.feedback.message" class="notice info" role="status">
+      {{ actions.feedback.message }}
     </p>
     <div v-if="command" class="notice warning">
       <strong>Результат сохранения требует проверки</strong>

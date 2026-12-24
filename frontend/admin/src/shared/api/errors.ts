@@ -65,6 +65,7 @@ export function errorMessage(
     | 'password'
     | 'login'
     | 'menu'
+    | 'stop-list'
     | 'photo'
     | 'promo'
     | 'admin',
@@ -81,6 +82,8 @@ export function errorMessage(
       return 'Не удалось подтвердить сохранение. Проверим актуальные данные сотрудника.'
     if (context === 'menu')
       return 'Не удалось подтвердить сохранение. Проверим актуальное меню точки.'
+    if (context === 'stop-list')
+      return 'Не удалось подтвердить изменение доступности. Проверим стоп-лист.'
     if (context === 'promo')
       return 'Не удалось подтвердить действие с промокодом. Проверим актуальный список промокодов.'
     if (context === 'photo')
@@ -105,6 +108,10 @@ export function errorMessage(
       return 'Эта операция пока не разрешена на сервере.'
   }
   if (error.status === 401 && context !== 'login') return 'Сессия завершилась. Войдите снова.'
+  if (context === 'stop-list') {
+    if (error.status === 403) return 'У вас нет доступа к стоп-листу этой точки.'
+    if (error.status === 404) return 'Точка или позиция меню не найдена. Обновите стоп-лист.'
+  }
   const knownMessage = error.code ? codeMessages[error.code] : undefined
   if (knownMessage) return knownMessage
   if (error.status === 401) return 'Сессия завершилась. Войдите снова.'

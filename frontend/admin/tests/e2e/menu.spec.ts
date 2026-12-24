@@ -106,6 +106,14 @@ async function fixture(page: Page, options: { loseCreate?: boolean } = {}) {
       return json(item, 201)
     }
 
+    const itemMatch = path.match(/\/menu\/(\d+)$/)
+    if (itemMatch && method === 'PATCH') {
+      const item = menu.find((entry) => entry.id === Number(itemMatch[1]))
+      if (!item) return error(404, 'RESOURCE_NOT_FOUND')
+      if (typeof body.is_archived === 'boolean') item.is_archived = body.is_archived
+      return json(item)
+    }
+
     const modifierMatch = path.match(/\/menu\/(\d+)\/modifiers$/)
     if (modifierMatch && method === 'POST') {
       const parent = menu.find((entry) => entry.id === Number(modifierMatch[1]))
@@ -163,6 +171,7 @@ test('manager creates a new dish and adds addon and exclusion modifiers', async 
 
   await expect(page).toHaveURL(/\/menu\/51/)
   await expect(page.getByRole('heading', { name: 'Шаурма Барбекю XL' })).toBeVisible()
+  await expect(page.getByText('Блюдо создано и доступно клиентам.', { exact: false })).toBeVisible()
 
   // Add paid addon
   await page.getByLabel('Название модификатора').fill('Халапеньо')
@@ -197,5 +206,40 @@ test('lost create response checks menu without duplicating POST', async ({ page 
 
   await expect(page.getByText('Результат сохранения требует проверки')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Открыть найденное блюдо' })).toBeVisible()
+
+  await page.getByRole('link', { name: 'К меню', exact: true }).click()
+  await page.getByRole('button', { name: 'Выйти без сохранения' }).click()
+  await expect(page.getByRole('heading', { name: 'Меню', exact: true })).toBeVisible()
+  await expect(page.getByText('В меню уже есть блюдо', { exact: false })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Проверить создание блюда «Шаурма Неизвестная»' }).click()
+  await expect(page.getByText('Результат сохранения требует проверки')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть найденное блюдо' })).toBeVisible()
   expect(getCreatePosts()).toBe(1)
+})
+
+test('archive confirmation stays in the editor and does not follow menu navigation', async ({
+  page,
+}) => {
+  await fixture(page)
+  await login(page)
+  await page.getByRole('link', { name: 'Меню', exact: true }).click()
+  await page.getByRole('link', { name: 'Редактировать: Шаурма классическая' }).click()
+
+  const notice = page.getByText('Блюдо перенесено в архив.', { exact: true })
+  await page.getByRole('button', { name: 'Убрать в архив', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Убрать в архив', exact: true }).click()
+  await expect(notice).toBeVisible()
+
+  await page.getByRole('link', { name: 'К меню', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Меню', exact: true })).toBeVisible()
+  await expect(notice).toHaveCount(0)
+  await page.getByRole('link', { name: 'Редактировать: Шаурма сырная' }).click()
+  await expect(page.getByRole('heading', { name: 'Шаурма сырная', exact: true })).toBeVisible()
+  await expect(notice).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'К меню', exact: true }).click()
+  await page.getByRole('tab', { name: /Архив/ }).click()
+  await page.getByRole('link', { name: 'Редактировать: Шаурма классическая' }).click()
+  await expect(page.getByRole('button', { name: 'Восстановить из архива' })).toBeVisible()
+  await expect(notice).toHaveCount(0)
 })

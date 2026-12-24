@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupServer } from 'msw/node'
+import * as fixtures from '../../src/mocks/fixtures'
 import { createMockApi } from '../../src/mocks/handlers'
 import type { components } from '../../src/shared/api/generated/business'
 
@@ -8,6 +9,7 @@ type KitchenOrder = components['schemas']['KitchenOrder']
 type TokenResponse = components['schemas']['TokenResponse']
 type Employee = components['schemas']['EmployeeDTO']
 type ManagedPlace = components['schemas']['ManagedPlaceResponse']
+type MenuItem = components['schemas']['MenuItem']
 
 const initialTime = Date.UTC(2026, 10, 11, 9, 0)
 let serverTime = initialTime
@@ -170,6 +172,142 @@ describe('updated business demo contract', () => {
     serverTime += 60_000
     expect((await getPlace()).status).toBe('OPEN')
     expect(await (await request('/kitchen/orders/107', manager)).json()).toEqual(before)
+  })
+})
+
+describe('demo stop list', () => {
+  const path = '/business/places/1/stop-list'
+  const menuPath = '/business/places/1/menu'
+  const dish = { type: 'MENU_ITEM', id: 1, is_available: false }
+  const modifier = { type: 'MODIFIER', id: 101, is_available: false }
+  const read = async (access: string, url = path) => {
+    const response = await request(url, access)
+    expect(response.status).toBe(200)
+    return (await response.json()) as MenuItem[]
+  }
+
+  it('shares the menu across roles and updates dish and modifier flags independently', async () => {
+    const cook = await token()
+    const manager = await token('manager')
+    const before = await read(cook)
+    expect(before.map((item) => item.id)).toEqual([1, 2, 3, 6, 7])
+    expect(before.at(-1)).toMatchObject({
+      is_available: false,
+      modifiers: [{ is_available: true }],
+    })
+    const order = await (await request('/kitchen/orders/107', cook)).json()
+    const body = { items: [modifier, dish] }
+    const saved = await request(path, cook, body, 'POST')
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toEqual({
+      place_id: 1,
+      updated_at: new Date(serverTime).toISOString(),
+      ...body,
+    })
+    const menu = await read(manager, menuPath)
+    expect(menu).toEqual(await read(cook))
+    expect(menu[0]).toMatchObject({
+      is_available: false,
+      modifiers: [{ is_available: false }, { is_available: true }, { is_available: true }],
+    })
+    const restoreDish = { items: [{ ...dish, is_available: true }] }
+    const restored = await request(path, manager, restoreDish, 'POST')
+    expect(restored.status).toBe(200)
+    const [item] = await read(cook)
+    expect(item?.is_available).toBe(true)
+    expect(item?.modifiers[0]?.is_available).toBe(false)
+    expect(await (await request('/kitchen/orders/107', cook)).json()).toEqual(order)
+  })
+
+  it('sorts both levels and distinguishes a dish and modifier with the same id', async () => {
+    const menu = fixtures.createDemoMenu()
+    const item = menu[0]!
+    item.modifiers[0]!.id = item.id
+    item.modifiers.reverse()
+    vi.spyOn(fixtures, 'createDemoMenu').mockReturnValueOnce(menu.reverse())
+    api.reset()
+    const cook = await token()
+    const items = [dish, { ...modifier, id: dish.id, is_available: true }]
+    expect((await request(path, cook, { items }, 'POST')).status).toBe(200)
+    const result = await read(cook)
+    expect(result.map((entry) => entry.id)).toEqual([1, 2, 3, 6, 7])
+    expect(result[0]?.is_available).toBe(false)
+    expect(result[0]?.modifiers.map((entry) => entry.id)).toEqual([1, 102, 103])
+    expect(result[0]?.modifiers[0]?.is_available).toBe(true)
+  })
+
+  it('hides archived dishes and keeps their availability independent of archiving', async () => {
+    const manager = await token('manager_2')
+    const cook = await token('cook_2')
+    const stopList = '/business/places/2/stop-list'
+    const menu = '/business/places/2/menu'
+    await request(`${menu}/11`, manager, { is_archived: true })
+    expect(await read(cook, stopList)).toEqual([])
+    const items = [{ ...dish, id: 11 }, { ...modifier, id: 201 }]
+    expect((await request(stopList, cook, { items }, 'POST')).status).toBe(200)
+    expect(await read(cook, stopList)).toEqual([])
+    expect(await read(manager, menu)).toMatchObject([
+      { is_archived: true, is_available: false, modifiers: [{ is_available: false }] },
+    ])
+    await request(`${menu}/11`, manager, { is_archived: false })
+    expect(await read(cook, stopList)).toMatchObject([
+      { is_archived: false, is_available: false, modifiers: [{ is_available: false }] },
+    ])
+  })
+
+  it('checks active staff and place access and restricts menu management to managers', async () => {
+    const cook = await token()
+    const manager = await token('manager')
+    expect((await request(menuPath, cook)).status).toBe(403)
+    expect((await request('/business/places/1e0/stop-list', cook)).status).toBe(400)
+    for (const body of [undefined, { items: [dish] }]) {
+      const method = body ? 'POST' : 'GET'
+      expect((await request(path, undefined, body, method)).status).toBe(401)
+      for (const access of [cook, manager]) {
+        const foreign = await request('/business/places/999/stop-list', access, body, method)
+        expect(foreign.status).toBe(403)
+      }
+    }
+    await request('/business/places/1/employees/1', manager, { is_active: false })
+    expect((await request(path, cook)).status).toBe(401)
+    expect((await request(path, cook, { items: [dish] }, 'POST')).status).toBe(401)
+  })
+
+  it('rejects invalid batches and never saves only part of a change', async () => {
+    const cook = await token()
+    const initial = await read(cook)
+    for (const items of [
+      [],
+      [dish, null],
+      [dish, { ...dish, is_available: true }],
+      [dish, { ...modifier, id: 0 }],
+      [dish, { ...modifier, id: 1.5 }],
+      [dish, { ...modifier, id: '101' }],
+      [dish, { ...modifier, type: 'ADDON' }],
+      [dish, { ...modifier, is_available: 'false' }],
+    ]) {
+      const response = await request(path, cook, { items }, 'POST')
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'VALIDATION_ERROR' })
+    }
+    for (const [invalidItem, status, code] of [
+      [{ ...dish, id: 11 }, 403, 'ACCESS_DENIED'],
+      [{ ...modifier, id: 201 }, 403, 'ACCESS_DENIED'],
+      [{ ...dish, id: 999 }, 404, 'RESOURCE_NOT_FOUND'],
+      [{ ...modifier, id: 999 }, 404, 'RESOURCE_NOT_FOUND'],
+    ] as const) {
+      const response = await request(path, cook, { items: [dish, modifier, invalidItem] }, 'POST')
+      expect(response.status).toBe(status)
+      expect(await response.json()).toMatchObject({ code })
+    }
+    expect(await read(cook)).toEqual(initial)
+  })
+
+  it('preserves a committed change when the response is lost', async () => {
+    const cook = await token()
+    api.failNext('lost-response')
+    await expect(request(path, cook, { items: [dish] }, 'POST')).rejects.toThrow()
+    expect((await read(cook))[0]?.is_available).toBe(false)
   })
 })
 

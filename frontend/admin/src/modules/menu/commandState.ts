@@ -84,8 +84,6 @@ export const useMenuCommandState = defineStore('menu-commands', () => {
     Record<string, { at: number; matchedItemId: number | null; matchedModifierId: number | null }>
   >({})
   const retryAllowed = ref<string | null>(null)
-  const message = ref('')
-  const failure = ref('')
   const listScroll = ref(0)
 
   function persist() {
@@ -128,8 +126,6 @@ export const useMenuCommandState = defineStore('menu-commands', () => {
     checkingKey.value = null
     verified.value = {}
     retryAllowed.value = null
-    message.value = ''
-    failure.value = ''
     listScroll.value = 0
     persist()
   }
@@ -190,8 +186,6 @@ export const useMenuCommandState = defineStore('menu-commands', () => {
     checkingKey,
     verified,
     retryAllowed,
-    message,
-    failure,
     listScroll,
     remember,
     clear,

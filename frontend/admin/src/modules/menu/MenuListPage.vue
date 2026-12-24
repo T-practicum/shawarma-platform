@@ -8,16 +8,15 @@ import { errorMessage } from '../../shared/api/errors'
 import { formatMoney } from '../../shared/lib/format'
 import type { MenuCategory, MenuItem } from '../../shared/api/models'
 import CategoryIcon from './CategoryIcon.vue'
-import MenuFeedback from './MenuFeedback.vue'
+import { useMenuCommandState } from './commandState'
 import { MENU_CATEGORIES, categoryLabel } from './menuForm'
 import { useMenu } from './useMenu'
-import { useMenuActions } from './useMenuActions'
 
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
 const menu = useMenu()
-const actions = useMenuActions()
+const commands = useMenuCommandState()
 const { now, online } = useClock()
 
 const search = computed({
@@ -92,12 +91,12 @@ function modifierSummary(item: MenuItem): string {
 }
 
 onBeforeRouteLeave(() => {
-  actions.state.listScroll = window.scrollY
+  commands.listScroll = window.scrollY
 })
 
 onMounted(async () => {
   await nextTick()
-  requestAnimationFrame(() => window.scrollTo({ top: actions.state.listScroll }))
+  requestAnimationFrame(() => window.scrollTo({ top: commands.listScroll }))
 })
 </script>
 
@@ -112,12 +111,10 @@ onMounted(async () => {
       >
     </header>
 
-    <MenuFeedback :actions="actions" />
-
-    <div v-if="actions.state.pending.length" class="notice warning pending-list">
+    <div v-if="commands.pending.length" class="notice warning pending-list">
       <strong>Есть действия с неподтверждённым результатом</strong>
       <RouterLink
-        v-for="command in actions.state.pending"
+        v-for="command in commands.pending"
         :key="command.key"
         :to="{
           path: command.kind === 'create-item' ? '/menu/new' : `/menu/${command.itemId}`,

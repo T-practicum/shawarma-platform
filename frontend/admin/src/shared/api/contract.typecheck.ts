@@ -39,6 +39,16 @@ export async function typecheckFutureOperations(client: Client<StaffPaths>) {
     params: { path: { placeId: 1 } },
     body: {},
   })
+  await client.GET('/business/places/{placeId}/stop-list', { params: { path: { placeId: 1 } } })
+  await client.POST('/business/places/{placeId}/stop-list', {
+    params: { path: { placeId: 1 } },
+    body: {
+      items: [
+        { id: 12, type: 'MENU_ITEM', is_available: false },
+        { id: 12, type: 'MODIFIER', is_available: true },
+      ],
+    },
+  })
 
   await client.POST('/business/places/{placeId}/menu/{itemId}/modifiers', {
     params: { path: { placeId: 1, itemId: 12 } },
