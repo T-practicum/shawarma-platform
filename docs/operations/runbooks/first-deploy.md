@@ -1,6 +1,6 @@
 # Runbook: Первое размещение Shawarma Platform (Terraform + Ansible + Infisical)
 
-Основной автоматизированный сценарий развёртывания стенда с нуля с помощью **Terraform** (внешняя инфраструктура: Cloudflare DNS, Grafana Cloud IRM и Synthetic Monitoring, state в Cloudflare R2), **Infisical** (единое хранилище секретов), **Ansible** (провижининг VPS и генерация `production.env`) и **GitHub Actions CD** (деплой по SSH с `ubuntu-latest`).
+Основной автоматизированный сценарий развёртывания стенда с нуля с помощью **Terraform** (внешняя инфраструктура: Cloudflare DNS, Grafana Cloud IRM и Synthetic Monitoring, state в Cloudflare R2), **Infisical** (единое хранилище секретов), **Ansible** (провижининг VPS и генерация `production.env`) и **GitHub Actions CD** (деплой по SSH с `ubuntu-24.04`).
 
 > [!NOTE]
 > **Связанные runbook’и:**
@@ -11,13 +11,14 @@
 
 ## Состав серверного стенда
 
-Из [compose.server.yaml](../../../compose.server.yaml) с профилем `server` и именем проекта `shawarma-platform` поднимаются **12 сервисов**:
+Из [compose.server.yaml](../../../compose.server.yaml) с профилем `server` и именем проекта `shawarma-platform` поднимаются **14 базовых сервисов** (плюс `bots-gateway` и одноразовый `bots-db-init` при `BOTS_COMPOSE_PROFILE=server`, включённом по умолчанию в `group_vars/prod.yml`):
 
 | Контур | Сервисы | Порты на хосте |
 | --- | --- | --- |
 | Публичный вход (TLS / ACME) | `caddy` | `80/tcp`, `443/tcp` (наружу) |
-| Приложение, БД и S3 | `app` (Spring Boot), `db` (PostgreSQL 17), `photo-storage` (SeaweedFS), `admin`, `client` | `127.0.0.1:8080`, `127.0.0.1:5432`, `127.0.0.1:8333` |
+| Приложение, БД, S3 и боты | `app` (Spring Boot), `db` (PostgreSQL 17), `photo-storage` (SeaweedFS), `admin`, `client`, опционально `bots-gateway` + `bots-db-init` | `127.0.0.1:8080`, `127.0.0.1:5432`, `127.0.0.1:8333` |
 | Мониторинг и алерты | `prometheus`, `alertmanager`, `grafana`, `postgres-exporter`, `node-exporter`, `cadvisor` | `127.0.0.1:9090`, `127.0.0.1:9093`, `127.0.0.1:3000` |
+| Централизованные логи | `loki`, `alloy` | Внутренняя сеть `logging` (наружу не публикуются) |
 
 ## Требования до начала работ
 
@@ -32,8 +33,8 @@
 1. Заполнить секреты в **Infisical** (`/beget`, `/app`, `/cloudflare`, `/grafana`), сгенерировав пароли приложения по [generate-secrets.md](generate-secrets.md).
 2. Добавить учётные данные Infisical в **Environment secrets** окружения `production`.
 3. Применить **Terraform** (`Actions → Terraform (GitOps)`) — создать DNS-записи, Grafana Cloud IRM, Synthetic Monitoring и автоматически записать вебхуки в Infisical.
-4. Запустить **Ansible** (`Actions → Ansible (Server Provisioning)`) — подготовить VPS и сгенерировать `/home/deploy/shawarma/production.env`.
-5. Выполнить первый деплой через **CD** (`Actions → CD` или push в `main`).
+4. Запустить **Ansible** (`Actions → Ansible`) — подготовить VPS и сгенерировать `/home/deploy/shawarma/production.env`.
+5. Выполнить первый деплой через **CD** (push в `main`).
 6. Проверить стенд, TLS, мониторинг и доставку алертов.
 
 ---
@@ -45,12 +46,12 @@
 | Путь в Infisical | Ключи | Кто использует |
 | --- | --- | --- |
 | `/beget` | `TF_VAR_server_ip`, `SSH_PRIVATE_KEY`, опционально `ANSIBLE_USER` (по умолчанию `root`) | Terraform (IP), Ansible и CD (SSH к серверу) |
-| `/app` | `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `MEDIA_S3_ACCESS_KEY`, `MEDIA_S3_SECRET_KEY`, `GRAFANA_PASSWORD` | Ansible (`production.env.j2`) |
+| `/app` | `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `MEDIA_S3_ACCESS_KEY`, `MEDIA_S3_SECRET_KEY`, `GRAFANA_PASSWORD`; при `bots_compose_profile: "server"` дополнительно `GATEWAY_DB_PASSWORD`, `INTEGRATION_IDENTITY_TOKEN`, `INTEGRATION_ORDER_EVENTS_TOKEN` и реквизиты активных ботов (`MAX_BOT_TOKEN`, `MAX_WEBHOOK_SECRET` / `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`) | Ansible (`production.env.j2`) |
 | `/cloudflare` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `TF_STATE_BUCKET`, `TF_VAR_cloudflare_api_token`, `TF_VAR_cloudflare_zone_id`, `TF_VAR_site_domain`, `TF_VAR_grafana_domain` | Terraform (R2 state + DNS), Ansible (домены) |
-| `/grafana` | `TF_VAR_grafana_url`, `TF_VAR_grafana_auth_token`, `TF_VAR_grafana_sm_access_token`, опционально `TF_VAR_grafana_sm_url`, `TF_VAR_grafana_telegram_channel_id` | Terraform (IRM + Synthetics); сюда же Terraform **сам запишет** `GRAFANA_IRM_WEBHOOK_URL` и `DMS_WEBHOOK_URL` |
+| `/grafana` | `TF_VAR_grafana_url`, `TF_VAR_grafana_auth_token`, `TF_VAR_grafana_sm_access_token`, опционально `TF_VAR_grafana_sm_url`, `TF_VAR_grafana_telegram_channel_id` (critical и Synthetics), `TF_VAR_grafana_telegram_warning_channel_id` (warning) | Terraform (IRM + Synthetics); сюда же Terraform **сам запишет** `GRAFANA_IRM_WEBHOOK_URL` и `DMS_WEBHOOK_URL` |
 
 > [!TIP]
-> Для генерации всех 6 криптостойких секретов раздела `/app` без спецсимволов, ломающих `.env` и JDBC/S3, используйте готовый скрипт из [runbooks/generate-secrets.md](generate-secrets.md).
+> Для генерации криптостойких секретов раздела `/app` (включая секреты Bots Gateway) без спецсимволов, ломающих `.env` и JDBC/S3, используйте готовый скрипт из [runbooks/generate-secrets.md](generate-secrets.md).
 
 Несекретные параметры приложения (`app_port`, `db_name`, `db_user`, `media_s3_bucket`, `acme_email`, `grafana_user` и т.д.) хранятся в Git в [infra/ansible/group_vars/prod.yml](../../../infra/ansible/group_vars/prod.yml).
 
@@ -63,7 +64,8 @@
 1. В разделе **Environment secrets** добавьте два обязательных секрета Machine Identity из Infisical:
    - `INFISICAL_CLIENT_ID`
    - `INFISICAL_CLIENT_SECRET`
-2. Уберите дубли этих секретов из **Repository secrets**. В **Settings → Secrets and variables → Actions → Variables** при необходимости переопределите значения по умолчанию (обычно не требуется):
+2. В **Environment variables** задайте `SSH_KNOWN_HOSTS`. Через доверенную консоль VPS прочитайте `cat /etc/ssh/ssh_host_ed25519_key.pub`. Соберите строку вида `203.0.113.10 ssh-ed25519 AAAA…`, подставив IP из `TF_VAR_server_ip` и полный публичный ключ. При смене сервера перепроверьте ключ через консоль. Приватный ключ сюда не помещайте.
+3. Уберите дубли этих секретов из **Repository secrets**. В **Settings → Secrets and variables → Actions → Variables** при необходимости переопределите значения по умолчанию (обычно не требуется):
    - `INFISICAL_DOMAIN` (по умолчанию `https://app.infisical.com`)
    - `INFISICAL_PROJECT_SLUG` (по умолчанию `shawarma-platform`)
    - `DEPLOY_ENV_FILE` (по умолчанию `/home/deploy/shawarma/production.env`)
@@ -81,10 +83,10 @@
 1. Откройте **Actions → Terraform (GitOps) → Run workflow** на ветке `main` с параметром `apply = false`.
 2. Дождитесь завершения и просмотрите **Terraform Plan** в **Job Summary**:
    - `cloudflare_dns_record.site` и `cloudflare_dns_record.grafana` (`proxied = false`, чтобы Caddy мог выпустить сертификаты Let's Encrypt по HTTP-01);
-   - `grafana_oncall_escalation_chain.default`, `grafana_oncall_integration.alertmanager`, опционально `grafana_oncall_route.telegram`;
-   - 4 проверки `grafana_synthetic_monitoring_check.uptime` (`Client Frontend`, `Admin Frontend`, `Backend Readiness`, `Grafana UI`);
+   - `grafana_oncall_escalation_chain.default`, `grafana_oncall_integration.alertmanager`, опционально `grafana_oncall_route.telegram` (critical) и `grafana_oncall_route.telegram_warning` (warning), а также `grafana_oncall_integration.synthetics`, `grafana_contact_point.synthetics` и `grafana_notification_policy.default` (подробная схема — в [docs/operations/grafana.md](../grafana.md));
+   - 4 проверки `grafana_synthetic_monitoring_check.uptime` (`Client Frontend`, `Admin Frontend`, `Backend Readiness`, `Grafana UI`) и их алерты `grafana_synthetic_monitoring_check_alerts.uptime`;
    - синхронизация `GRAFANA_IRM_WEBHOOK_URL` и `DMS_WEBHOOK_URL` в Infisical (`/grafana`).
-3. Запустите **Run workflow** повторно с `apply = true`.
+3. Запустите **Run workflow** повторно с `apply = true`. После первого `apply` один раз вручную включите тумблер **Heartbeat (15 min)** в Grafana Cloud UI (интеграция `Shawarma Production` → Heartbeat Settings).
 4. Проверьте, что DNS-записи распространились, а в Infisical (`/grafana`) появились `GRAFANA_IRM_WEBHOOK_URL` и `DMS_WEBHOOK_URL`:
    ```bash
    dig +short shawarma.liexer.tech
@@ -102,24 +104,24 @@
 - `docker` — установка официального Docker Engine и Docker Compose plugin, добавление `deploy` в группу `docker`.
 - `deploy_prep` — создание `/home/deploy/shawarma` и генерация `/home/deploy/shawarma/production.env` (`0600`) из `group_vars/prod.yml` и секретов Infisical (`/app`, `/cloudflare`, `/grafana`).
 
-Порядок запуска:
-1. Откройте **Actions → Ansible (Server Provisioning) → Run workflow** на ветке `main` с `mode = check` (сухой прогон `--check --diff`) и убедитесь, что секреты из Infisical валидируются, а подключение к серверу работает.
-2. Запустите **Run workflow** повторно с `mode = apply`.
+Порядок запуска (workflow принимает параметры `mode` (`check` / `apply`) и `tags` (`all`, `base`, `docker`, `deploy_prep`) и выполняется в кэшируемом образе `ansible-tools` из [.github/workflows/tools.yaml](../../../.github/workflows/tools.yaml)):
+1. Откройте **Actions → Ansible → Run workflow** на ветке `main` с `mode = check` и `tags = all` (сухой прогон `--check --diff`) и убедитесь, что секреты из Infisical валидируются, а подключение к серверу работает.
+2. Запустите **Run workflow** повторно с `mode = apply` и `tags = all`. В дальнейшем для обновления одного только `production.env` достаточно запускать с `tags = deploy_prep`.
 
 ---
 
 ## Шаг 5. Первый деплой стенда через CD
 
-Деплой выполняется workflow [.github/workflows/cd.yaml](../../../.github/workflows/cd.yaml) с GitHub-hosted runner (`ubuntu-latest`) по SSH под пользователем `deploy`: `rsync` в `/home/deploy/shawarma/src` → `docker compose config --quiet` → `docker compose build` → `docker compose up -d --no-build --wait --wait-timeout 180` → очистка неиспользуемых образов и кеша сборки старше 7 дней.
+1. После push в `main` [CI](../../../.github/workflows/ci.yaml) проверяет проект и собирает все 10 Docker-образов параллельно, публикуя их в GHCR под тегами `sha-<короткий SHA>` и `latest`. У репозитория должен быть доступ к пакетам GHCR.
+2. Отдельная джоба `provision` в `CI` вызывает [Ansible](../../../.github/workflows/ansible.yaml) (`--tags deploy_prep`) и обновляет `/home/deploy/shawarma/production.env` из Infisical.
+3. Джоба `deploy` вызывает [CD](../../../.github/workflows/cd.yaml): доставляет `compose.server.yaml` и вспомогательные файлы в `/home/deploy/shawarma/src`, проверяет Compose, скачивает образы из GHCR и выполняет `docker compose up -d --no-build --wait --wait-timeout 180`.
+4. Для повторного деплоя или отката на предыдущий образ откройте **Actions → CD → Run workflow** на `main` и укажите нужный `image_tag` (например `sha-abc1234` из Summary деплоя). При исправлении кода проведите обычный PR в `main` (Roll Forward).
 
-- **Штатный путь:** при каждом `push` в `main` (после merge релизного PR) workflow `CI` автоматически выполняет проверки, затем вызывает `Ansible (mode: apply)` и после него `CD`.
-- **Ручной запуск (или откат на конкретный коммит):** откройте **Actions → CD → Run workflow** и оставьте `ref` пустым (для текущего `main`) либо укажите полный 40-символьный SHA коммита из истории `main`.
-
-### Перед откатом на версию без `once_per_user`
+### Совместимость при ручном восстановлении версии без `once_per_user`
 
 Старый бэкенд проверяет общий лимит промокода и игнорирует ограничение на аккаунт. Если такие акции нужно сохранить, выберите для отката версию с поддержкой `once_per_user`.
 
-1. До запуска CD приостановите выпуск промокодов у администраторов и менеджеров. Проверьте общие акции и акции каждой точки. При проверке через API прочитайте все страницы `GET /api/v1/admin/promo-codes` и `GET /api/v1/business/places/{placeId}/promo-codes` до `next_cursor = null`.
+1. До восстановления приостановите выпуск промокодов у администраторов и менеджеров. Проверьте общие акции и акции каждой точки. При проверке через API прочитайте все страницы `GET /api/v1/admin/promo-codes` и `GET /api/v1/business/places/{placeId}/promo-codes` до `next_cursor = null`.
 2. Найдите коды с `once_per_user = true` и `disabled_at = null`, у которых срок ещё не истёк и общий лимит допускает повторное применение (`max_uses = null` либо `max_uses > 1` и `used_count < max_uses`). Включите будущие акции и персональные коды со статусом «Исчерпан». Старая версия может снова принять такой код.
 3. Согласуйте отключение этих акций с владельцами. Отключение необратимо, повторно выпустить код с тем же именем нельзя. Скидки в оформленных заказах сохраняются.
 4. В текущей админке выберите «Отключить» для каждого согласованного кода. Повторно проверьте списки и убедитесь, что у всех таких кодов заполнено `disabled_at`. Если остались доступные коды или проверить все точки не удалось, используйте для отката совместимую версию.
@@ -136,7 +138,7 @@
 docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 ```
 
-Ожидаются запущенные (`Up`, для сервисов с healthcheck — `(healthy)`) все 12 контейнеров: `db`, `photo-storage`, `app`, `admin`, `client`, `caddy`, `postgres-exporter`, `node-exporter`, `cadvisor`, `alertmanager`, `prometheus`, `grafana`.
+Ожидаются запущенные (`Up`, для сервисов с healthcheck — `(healthy)`) все 14 базовых контейнеров: `db`, `photo-storage`, `app`, `admin`, `client`, `caddy`, `postgres-exporter`, `node-exporter`, `cadvisor`, `alertmanager`, `prometheus`, `loki`, `alloy`, `grafana` (плюс `bots-gateway` при `BOTS_COMPOSE_PROFILE=server`; одноразовый `bots-db-init` завершается с кодом 0).
 
 ### 6.2. Внешняя проверка HTTPS, TLS и сервисов
 
@@ -153,7 +155,7 @@ curl --fail --show-error --max-time 10 https://shawarma.liexer.tech/actuator/hea
 | Клиентский сайт | `https://shawarma.liexer.tech/` | Загружается список точек и меню, отображаются фото |
 | Админка | `https://shawarma.liexer.tech/admin/` | Загружается экран входа сотрудников |
 | Swagger UI | `https://shawarma.liexer.tech/swagger-ui/index.html` | Открывается OpenAPI UI, работает **Try it out** |
-| Grafana | `https://shawarma-grafana.liexer.tech/` | Вход с `GRAFANA_USER` / `GRAFANA_PASSWORD` (из Infisical `/app`), видны 3 дашборда в папке **Shawarma** |
+| Grafana | `https://shawarma-grafana.liexer.tech/` | Вход с `GRAFANA_USER` / `GRAFANA_PASSWORD` (из Infisical `/app`), видны 4 дашборда в папке **Shawarma** (включая `04 · Shawarma — Logs`) |
 
 ### 6.3. Безопасность и мониторинг
 
@@ -185,7 +187,7 @@ curl --fail --show-error --max-time 10 https://shawarma.liexer.tech/actuator/hea
 | --- | --- | --- |
 | Ошибка `Добавь <VAR> в Infisical (...)` в Terraform / Ansible / CD | Отсутствует секрет в нужном пути Infisical или у Machine Identity нет прав доступа | Проверьте наличие ключа в `/beget`, `/app`, `/cloudflare` или `/grafana` (окружение `prod`) и права Machine Identity |
 | Terraform падает при записи `GRAFANA_IRM_WEBHOOK_URL` в Infisical | У Machine Identity есть только права на чтение | Выдайте права **Create / Edit** на путь `/grafana` в Infisical |
-| `Файл /home/deploy/shawarma/production.env не найден` в джобе CD | На сервере ещё не прогонялся Ansible | Запустите workflow **Ansible (Server Provisioning)** с `mode = apply` |
+| `Файл /home/deploy/shawarma/production.env не найден` в джобе CD | На сервере ещё не прогонялся Ansible | Запустите workflow **Ansible** с `mode = apply` |
 | Caddy не выпускает TLS-сертификат | DNS в Cloudflare проксируется (`proxied = true`) или порт `80/tcp` закрыт в облачном firewall | Убедитесь, что в Cloudflare «серое облако», порт `80/tcp` открыт, и проверьте `docker logs shawarma-platform-caddy-1` |
 | `app` падает с `password authentication failed for user "shawarma"` | `DB_PASSWORD` изменили в Infisical после инициализации тома `postgres_data` | Смените пароль внутри PostgreSQL согласно [runbooks/update-env.md](update-env.md) и пересоздайте контейнеры |
 | `Heartbeat` в Grafana IRM не переходит в `Receiving` | `DMS_WEBHOOK_URL` пуст в `/grafana` или `alertmanager` не пересоздался после обновления `.env` | Примените Terraform (`apply = true`), затем `Ansible (mode: apply)` и `CD`, проверьте `docker logs shawarma-platform-alertmanager-1` |
@@ -228,9 +230,9 @@ Gateway обращается к служебным ручкам по `http://app
    Для MAX без Telegram задайте `TELEGRAM_ENABLED=false`. В этом случае шаги подключения Telegram пропустите.
    На время тестирования на сервере оставьте этого бота только за сервером.
    Проверьте его имя через `GET /me` и текущие URL через `GET /subscriptions`. Не удаляйте чужие подписки.
-   Примените Ansible и CD. При изменении флагов и имени нужна пересборка образов.
-   Проверьте, что клиент после штатного импорта поддерживает аргумент сборки `VITE_MAX_BOT_NAME`.
-   В него передаётся только публичное имя. Токен и секрет вебхука нужны исключительно шлюзу.
+   Примените Ansible и CD. Переменные `MAX_ENABLED`, `MAX_BOT_NAME` и `BOTS_COMPOSE_PROFILE`
+   подхватываются контейнерами при запуске без пересборки образов.
+   В клиент передаётся только публичное имя `MAX_BOT_NAME`. Токен и секрет вебхука нужны исключительно шлюзу.
    Настройте тот же HTTPS-адрес в кабинете MAX. Проверьте доверие JVM к цепочке сертификатов
    `platform-api2.max.ru`. Через `POST /subscriptions` зарегистрируйте
    `https://<домен>/integrations/v1/webhooks/max` с `secret` и `update_types`
@@ -267,7 +269,7 @@ Gateway обращается к служебным ручкам по `http://app
    могут потребовать повторного взаимодействия с пользователем.
 4. Если MAX единственный канал, снимите подписку и верните `bots_compose_profile: "bots"`,
    `integration_gateway_upstream: "disabled"` и `max_enabled: "false"` через Ansible и CD.
-   После сборки и до запуска нового стека CD остановит шлюз этого проекта и проверит остановку.
+   После скачивания образов (`docker compose pull`) и до запуска нового стека CD остановит шлюз этого проекта и проверит остановку.
    Если нужно прекратить отправку сразу или выкатываете вручную, заранее выполните
    `docker compose --profile '*' stop bots-gateway` с текущими серверными настройками.
    Убедитесь, что шлюз остановлен и публичный путь интеграций отвечает 404. Сохраните БД и тома.

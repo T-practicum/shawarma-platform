@@ -76,6 +76,7 @@ Micrometer регистрирует счётчики при первом соб�
 | Правило | Условие | for | Уровень |
 |---|---|---|---|
 | [HighHttp5xxRate](runbooks/alerts.md#highhttp5xxrate) | 5xx > 5% за 5 мин при общем RPS > 0,1 | 5m | critical |
+| [HttpAvailabilitySloBreach](runbooks/alerts.md#httpavailabilityslobreach) | Request-based SLO: 5xx > 1% (без 4xx и Actuator) за 3 ч при ≥ 100 запросов | 5m | critical |
 | [HighHttpLatencyP95](runbooks/alerts.md#highhttplatencyp95) | p95 без Actuator > 1 с за 5 мин | 5m | warning |
 | [HikariPoolExhausted](runbooks/alerts.md#hikaripoolexhausted) | Максимум pending > 0 | 2m | warning |
 | [MaxBotUnauthorized](runbooks/alerts.md#maxbotunauthorized) | MAX вернул 401 менее 300 с назад | — | critical |
@@ -89,24 +90,24 @@ Micrometer регистрирует счётчики при первом соб�
 |---|---|---|---|
 | [TechnicalOrderCancellations](runbooks/alerts.md#technicalordercancellations) | ≥ 1 TECHNICAL_FAILURE за 15 мин | — | critical |
 | [HighOrderCancellationRatio](runbooks/alerts.md#highordercancellationratio) | Отмены / созданные > 15% за 30 мин при ≥ 5 созданных | 5m | warning |
-| [HighOrderRejectionSpike](runbooks/alerts.md#highorderrejectionspike) | ≥ 10 ITEM_UNAVAILABLE или PLACE_NOT_ACCEPTING_ORDERS за 15 мин | — | warning |
-| [SlowKitchenQueueWait](runbooks/alerts.md#slowkitchenqueuewait) | p95 ожидания > 10 мин за 15 мин | 15m | warning |
-| [SlowCookingDuration](runbooks/alerts.md#slowcookingduration) | p95 приготовления > 20 мин за 15 мин | 15m | warning |
 | [AuthLoginFailureSpike](runbooks/alerts.md#authloginfailurespike) | ≥ 20 неудачных входов за 5 мин | — | warning |
+
+Операционные метрики кухни (время ожидания в очереди, длительность готовки, отказы по стоп-листу/паузе точки) не будят дежурного алертами, а анализируются менеджером на дашборде за 24 часа.
 
 ## Алерты [infrastructure](../../infra/prometheus/rules/infrastructure.yml)
 
 | Правило | Условие | for | Уровень |
 |---|---|---|---|
-| [HighHostCpuUsage](runbooks/alerts.md#highhostcpuusage) | Загрузка CPU > 85% за 5 мин | 5m | warning |
-| [HighHostMemoryUsage](runbooks/alerts.md#highhostmemoryusage) | Занято RAM > 85% | 5m | warning |
+| [HighHostCpuUsage](runbooks/alerts.md#highhostcpuusage) | Загрузка CPU > 90% | 15m | warning |
+| [HighHostMemoryUsage](runbooks/alerts.md#highhostmemoryusage) | Занято RAM > 85% | 5m | critical |
+| [LowDiskSpaceWarning](runbooks/alerts.md#lowdiskspacewarning) | На корневом разделе свободно < 30% | 10m | warning |
 | [LowDiskSpace](runbooks/alerts.md#lowdiskspace) | На корневом разделе свободно < 15% | 5m | critical |
 | [HighPostgresConnections](runbooks/alerts.md#highpostgresconnections) | Сессии > 80% max_connections | 5m | warning |
 | [HighContainerMemoryUsage](runbooks/alerts.md#highcontainermemoryusage) | Working set > 85% положительного лимита | 5m | warning |
 
 ## Доставка и внешние проверки
 
-Alertmanager группирует по имени и уровню. Первое ожидание 30 с, интервал группы 5 мин, повтор 4 ч. При настроенном `GRAFANA_IRM_WEBHOOK_URL` события и восстановления отправляются в IRM, маршрут Telegram опционален. Без вебхука уведомления этого маршрута отбрасываются.
+Alertmanager группирует по имени и уровню. Первое ожидание 30 с, интервал группы 5 мин, повтор 4 ч. Настроены правила подавления (inhibition): `critical` подавляет `warning` с тем же `alertname`, а `LowDiskSpace` подавляет `LowDiskSpaceWarning` для того же `resource`. При настроенном `GRAFANA_IRM_WEBHOOK_URL` события и восстановления отправляются в IRM, где `critical` и внешние Synthetics идут в основной Telegram-канал (`grafana_telegram_channel_id`), а `warning` — в отдельный канал (`grafana_telegram_warning_channel_id`, при пустом значении — в основной канал). Уведомления форматируются лаконичными Jinja2-шаблонами с едиными эмодзи сервисов и прямыми ссылками на Grafana и Runbook — подробная схема в [grafana.md](grafana.md). Без вебхука уведомления этого маршрута отбрасываются.
 
 Watchdog идёт отдельно каждые 5 минут. Внешний Heartbeat ожидает пульс в течение 15 минут по [инструкции настройки](runbooks/first-deploy-manual.md). Проверки сайта, админки, readiness и Grafana выполняет [Grafana Cloud](../../infra/terraform/grafana.tf). Их состояние проверяют отдельно от локальных правил.
 
@@ -123,5 +124,7 @@ Watchdog идёт отдельно каждые 5 минут. Внешний Hea
 Дашборды разделены по слоям в папке **Shawarma** (`infra/grafana/dashboards/`) и связаны общей панелью переходов:
 
 1. **`01 · Shawarma — Business & Kitchen`** (`shawarma-business.json`) — только продуктовые и кухонные метрики (KPI за 24ч, средний чек, воронка статусов, SLA очереди и готовки, отмены/отказы, паузы точек, стоп-лист, аутентификация) с фильтром по `place_id`.
-2. **`02 · Shawarma — Application (Uptime, Golden Signals & RED)`** (`shawarma-application.json`) — технические метрики Spring Boot: uptime таргетов и активные алерты, HTTP RED (RPS, 4xx/5xx, доля 5xx %, latency p50/p95/p99 и p95 по маршрутам), HikariCP и JVM (Heap, потоки, GC, CPU процесса), лента и доставка Bots Gateway.
+2. **`02 · Shawarma — Application (Uptime, Golden Signals & RED)`** (`shawarma-application.json`) — технические метрики Spring Boot: состояние сервисов, доступность источников метрик и активные алерты, HTTP RED (RPS, 4xx/5xx, доля 5xx %, latency p50/p95/p99 и p95 по маршрутам), HikariCP и JVM (Heap, потоки, GC, CPU процесса), лента и доставка Bots Gateway.
+   На панели «Состояние сервисов» PostgreSQL показывает `UP` при `pg_up = 1` и `DOWN` при `pg_up = 0`. Если Prometheus не получил метрику, отображается «НЕТ ДАННЫХ». В этом случае проверьте `postgres-exporter` на панели «Мониторинг — доступность источников метрик». Статус `UP` на этой панели означает успешный сбор метрик. Процент доступности PostgreSQL за сутки учитывает только полученные значения `pg_up`.
 3. **`03 · Shawarma — Infrastructure (USE: Host, Docker & PostgreSQL)`** (`shawarma-infrastructure.json`) — инфраструктурный уровень: хост (CPU, RAM, диск `/`, Load Average раздельно), контейнеры Docker (cAdvisor) и PostgreSQL (подключения, транзакции/deadlocks, Cache Hit Ratio).
+4. **`04 · Shawarma — Logs`** (`shawarma-logs.json`) — централизованный просмотр логов всех контейнеров проекта из **Loki** (`loki:3100`, срок хранения `168h` / 7 дней; локальная ротация Docker `json-file` ограничена `10m × 3`). Сбор выполняется **Grafana Alloy** через Docker socket с фильтрацией по проекту, исключением `alloy`/`loki` и маскированием токенов, паролей и секретов (`[REDACTED]`). Доступны фильтры по сервису и уровню в тексте (`ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE`), счётчики строк и `ERROR`, график активности по сервисам и поток последних записей.

@@ -29,13 +29,15 @@
 ![SeaweedFS](https://img.shields.io/badge/SeaweedFS-S3_Storage-2E7D32?logo=amazons3&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI%2FCD-2088FF?logo=githubactions&logoColor=white)
 
-**Monitoring & Alerting:**
+**Monitoring, Logging & Alerting:**
 ![Prometheus 3.4.1](https://img.shields.io/badge/Prometheus-3.4.1-E6522C?logo=prometheus&logoColor=white)
 ![Grafana 11.6.1](https://img.shields.io/badge/Grafana-11.6.1-F46800?logo=grafana&logoColor=white)
+![Grafana Loki 3.7.3](https://img.shields.io/badge/Grafana_Loki-3.7.3-F46800?logo=grafana&logoColor=white)
+![Grafana Alloy 1.21.0](https://img.shields.io/badge/Grafana_Alloy-1.21.0-F46800?logo=grafana&logoColor=white)
 ![Alertmanager 0.28.1](https://img.shields.io/badge/Alertmanager-0.28.1-FF6600?logo=prometheus&logoColor=white)
 ![Node Exporter 1.9.1](https://img.shields.io/badge/Node_Exporter-1.9.1-6DB33F?logo=prometheus&logoColor=white)
 ![Postgres Exporter 0.17.1](https://img.shields.io/badge/Postgres_Exporter-0.17.1-4169E1?logo=postgresql&logoColor=white)
-![cAdvisor 0.52.1](https://img.shields.io/badge/cAdvisor-0.52.1-2496ED?logo=docker&logoColor=white)
+![cAdvisor 0.57.0](https://img.shields.io/badge/cAdvisor-0.57.0-2496ED?logo=docker&logoColor=white)
 ![Grafana Cloud IRM](https://img.shields.io/badge/Grafana_Cloud-IRM-FF6600?logo=grafana&logoColor=white)
 ![Telegram Alerts](https://img.shields.io/badge/Telegram-Alerts-0088CC?logo=telegram&logoColor=white)
 
@@ -77,7 +79,7 @@
 Все команды выполняются из корня проекта (на Windows — через WSL).
 
 **Требования:**
-- для `init` и всех команд: GNU Make, Python 3.10+, Node.js 24 (от 24.15) с npm;
+- для `init` и всех команд: GNU Make, Python 3.10+, Node.js 24 (24.22.1) с npm;
 - для `up`, `backend`, `dev`, `build`, `test` и `ci`: Docker с Compose 2.24.4+;
 - для `backend`, `dev`, сборки Gradle (`build`, `run`) и проверок (`test`, `ci`): JDK 25.
 
@@ -120,11 +122,14 @@ make init
 | `make test` | Запускает Java-тесты с Testcontainers (нужны JDK 25 и Docker). |
 | `make lint` | Проверяет формат Java через Spotless и запускает PMD и SpotBugs для основного кода и тестов. |
 | `make format` | Применяет форматирование Java через Spotless. |
-| `make ci` | Проверяет миграции, Java, схему, health и восстановление после отказа БД в изолированном стенде (нужны JDK 25 и Docker). |
+| `make check-infra` | Проверяет окружение, Compose, маршрутизацию, Caddy и мониторинг. |
+| `make check-backend` | Проверяет скрипты CI, миграции, Java, образы, схему и восстановление после отказа БД. |
+| `make check-frontend` | Для admin и client выполняет npm ci, проверки API, линт, тесты, сборку и E2E с установкой браузеров Playwright. |
+| `make ci` | Последовательно запускает check-infra, check-backend и check-frontend. Нужны Python 3 с PyYAML, Docker, JDK 25, Node.js и npm. |
 
 В PowerShell анализ можно запустить командой `.\gradlew.bat --continue spotlessCheck pmdMain pmdTest spotbugsMain spotbugsTest`.
 PMD и SpotBugs сохраняют HTML и XML в `build/reports/pmd/` и `build/reports/spotbugs/`.
-`./gradlew check` включает обязательные Spotless, PMD и SpotBugs. В CI отчёты PMD и SpotBugs доступны в артефакте `ci-reports`.
+`./gradlew check` включает обязательные Spotless, PMD и SpotBugs. В CI отчёты PMD и SpotBugs доступны в артефакте `backend-static-analysis-reports`, результаты JUnit — в `backend-test-reports`, а логи runtime-проверок — в `backend-runtime-smoke-logs`.
 Общие правила PMD находятся в `config/pmd/ruleset.xml`, настройки для приложения и тестов — в `main.xml` и `test.xml` в том же каталоге.
 
 Подробное описание проверок — в [документации SRE](docs/operations/README.md#схема-проверки-миграций-в-ci).
@@ -158,18 +163,18 @@ git subtree pull --prefix=frontend/client --squash https://github.com/T-practicu
 ## CI/CD
 
 - PR в `develop` и `main`, push в эти ветки и ручной запуск запускают CI.
-- Infra CI (`infra`) проверяет контракт переменных окружения (`infra/ci/env_contract.py`), оба профиля Compose, оба варианта Caddyfile, конфигурацию и правила Prometheus, генерацию конфига Alertmanager и сборку образа Grafana.
-- Backend CI проверяет Java, миграции, схему PostgreSQL, health и восстановление после отказа БД.
-- Frontend CI запускается отдельно для админки и клиента. Он проверяет контракты, lint, модульные и браузерные тесты, production-сборку и сборку Docker-образов.
+- Infra CI (`infra-lint`) проверяет контракт переменных окружения (`infra/ci/env_contract.py`), оба профиля Compose, настройки шлюза ботов (`check_gateway.py`, `test_bots.py`), все варианты Caddyfile, конфигурацию и правила Prometheus, генерацию конфига Alertmanager, конфиги Loki и Alloy, JSON дашборда логов и сборку образа Grafana.
+- Backend CI проверяет скрипты CI (`infra/ci`), историю SQL-миграций, форматирование и статический анализ Java (Spotless, PMD, SpotBugs), JUnit-тесты приложения и `bots-gateway`, truststore MAX в runtime-образе шлюза, схему PostgreSQL, health и восстановление после отказа БД.
+- Frontend CI последовательно проверяет админку и клиента на одном раннере. Он проверяет контракты, lint, модульные и браузерные тесты, production-сборку и сборку Docker-образов.
 - Перед merge в `main` изменения вручную проверяет `Radma123` или `YaiiFaii`.
-- После успешного CI в `main` автоматически запускается Ansible (`mode: apply`) для синхронизации конфигурации сервера и `/home/deploy/shawarma/production.env` из Infisical, а затем CD по SSH (`ubuntu-latest` → `rsync` → Docker Compose) выкатывает обновление на сервер.
-- Секреты хранятся в Infisical и генерируются на сервере вне репозитория (`/home/deploy/shawarma/production.env`). Данные PostgreSQL сохраняются между обновлениями.
-- В GitHub Environment `production` с доступом только из ветки `main` нужны `INFISICAL_CLIENT_ID` и `INFISICAL_CLIENT_SECRET`; путь `/home/deploy/shawarma/production.env` и slug проекта заданы дефолтами в workflow. Для аварийного отката у `CD` есть ручной запуск (`workflow_dispatch`) с выбором коммита (`ref`).
-- Перед откатом на версию без `once_per_user` [проверьте промокоды с ограничением на аккаунт](docs/operations/runbooks/first-deploy.md#перед-откатом-на-версию-без-once_per_user).
+- При push в `main` после проверок [CI](.github/workflows/ci.yaml) собирает и публикует в GHCR все 10 Docker-образов с тегами `sha-<короткий SHA>` и `latest`, затем вызывает [Ansible](.github/workflows/ansible.yaml) (`--tags deploy_prep`) для синхронизации `/home/deploy/shawarma/production.env` и [CD](.github/workflows/cd.yaml) для выкатки контейнеров. PR, push в `develop` и ручной CI ничего не выкатывают.
+- [Tools](.github/workflows/tools.yaml) берёт из GHCR готовые образы Ansible с коллекциями и Terraform с провайдерами. Тег зависит от Dockerfile и .dockerignore, для Terraform также от versions.tf и .terraform.lock.hcl. Если образ недоступен, workflow собирает его локально. Только на `main` после проверки он публикует новый образ.
+- [Ansible](.github/workflows/ansible.yaml) настраивает VPS вручную (`mode: check/apply`, `tags: all/base/docker/deploy_prep`). В автоматическом деплое из `CI` запускается только роль `deploy_prep`: она собирает `/home/deploy/shawarma/production.env` из Infisical и настроек Git. Данные PostgreSQL сохраняются между обновлениями.
+- В Environment `production` разрешите только `main` и задайте секреты `INFISICAL_CLIENT_ID` и `INFISICAL_CLIENT_SECRET` (опционально переменную `SSH_KNOWN_HOSTS` с проверенным ключом сервера). См. [первый запуск](docs/operations/runbooks/first-deploy.md).
+- Для повторного деплоя или отката на предыдущую версию откройте [CD](.github/workflows/cd.yaml) (`Run workflow` на `main`) и укажите нужный `image_tag` из GHCR (например `sha-abc1234`). При ошибке приложения в коде внесите исправление через новый PR в `main` (Roll Forward).
 - CD запускает серверный профиль Spring `prod`; Liquibase применит подключённую prod-миграцию демонстрационных данных при следующем деплое. Она выполнится один раз. Учётные данные из миграции публичны (`dev_vuz_cook`, `dev_vuz_manager`, `dev_hub_cook`, `dev_hub_manager`, клиент `+79000000001`; пароль `shawarma-dev`) — после проверки смените или отключите их.
 - Имя проекта берётся из `name: shawarma-platform` в `compose.server.yaml`. Не переопределяйте его в окружении runner или файле секретов: другое имя создаст отдельные ресурсы, включая том БД. Если стенд уже запущен с другим именем, перед переходом нужно согласовать имя с существующим стендом.
-- CD включает профиль `server` единого `compose.server.yaml`, собирает Spring Boot, Caddy и оба фронтенда из одного checkout, затем обновляет контейнеры. Compose ждёт готовности PostgreSQL, Spring и обоих фронтендов по healthcheck. Внешний HTTPS проверяется отдельно. Автоматического отката нет.
-- После деплоя, в том числе при ошибке, отдельный шаг удаляет неиспользуемые образы без тегов и неиспользуемый кеш сборки старше семи дней. Контейнеры и тома БД не удаляются; при принудительной остановке runner очистка не гарантируется.
+- CD доставляет `compose.server.yaml` и вспомогательные runtime-файлы, проверяет профиль `server`, выполняет `docker compose pull` и `up -d --no-build --wait`. Внешний HTTPS проверяется отдельно. После выкатки выполняется `docker logout ghcr.io` и очистка неиспользуемых образов.
 - Caddyfile входит в образ. При изменении конфига прокси пересоздаётся, возможен короткий перерыв запросов. Тома сертификатов сохраняются между обновлениями.
 - [Запуск на develop от 15.11.2026](https://github.com/T-practicum/shawarma-platform/actions/runs/43729685151) подтвердил тогдашние проверки миграций, Java, runtime-схемы, health и восстановления БД. Серверный стенд развёрнут.
 
@@ -227,7 +232,9 @@ CI проверяет конфиг с тестовыми значениями; �
 │   ├── diagrams/                           # ER и архитектурные схемы
 │   ├── qa/                                 # Тест-план, кейсы, шаблон баг-репорта
 │   └── operations/                         # Документация SRE
-├── infra/                                  # Проверки CI, локальный запуск, Caddy и мониторинг
+├── infra/                                  # Проверки CI, локальный запуск, Caddy, мониторинг, логирование, Terraform и Ansible
+├── services/
+│   └── bots-gateway/                       # Интеграционный шлюз Telegram и MAX (отдельный Spring Boot сервис)
 ├── frontend/
 │   ├── admin/                              # Импорт shawarma-business-web
 │   └── client/                             # Импорт shawarma-client-web
