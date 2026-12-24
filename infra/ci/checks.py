@@ -123,7 +123,7 @@ def check_database_recovery(compose, base, app_id):
 
 
 # --- ПОРЯДОК ЗАПУСКА ГРУПП И ОБРАБОТКА ОШИБОК ---
-def check(runtime_only=False, migration_base=None):
+def check(runtime_only=False, migration_base=None, app_image=None):
     # Локальная make ci выполняет всё; workflow проверяет историю и Java отдельными шагами.
     if not runtime_only:
         subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "infra/ci", "-p", "test_*.py"],
@@ -132,9 +132,12 @@ def check(runtime_only=False, migration_base=None):
         check_java_tests()
 
     # При выходе из with стенд удаляется, даже если одна из проверок упала.
-    with temporary_compose() as compose:
-        print("Building the runtime image...", flush=True)
-        compose("build", "app", timeout=600, show=True)
+    with temporary_compose(app_image=app_image) as compose:
+        if app_image:
+            print(f"Using pre-built runtime image: {app_image}", flush=True)
+        else:
+            print("Building the runtime image...", flush=True)
+            compose("build", "app", timeout=600, show=True)
         print("Starting a fresh database...", flush=True)
         compose("up", "-d", "--wait", "--wait-timeout", "120", "db", timeout=150)
         check_empty_database(compose)
@@ -159,12 +162,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Java tests and isolated runtime checks")
     parser.add_argument("--runtime-only", action="store_true", help="Java tests already ran on the CI runner")
     parser.add_argument("--migration-base", help="Local Git baseline for migration file checksums")
+    parser.add_argument("--app-image", help="Use an already built Docker image for app instead of compose build")
     args = parser.parse_args()
     # Регистрируем обработчик на будущее, а не отправляем сигнал.
     # interrupted без скобок: передаём функцию, чтобы Python вызвал её при SIGTERM.
     signal.signal(signal.SIGTERM, interrupted)
     try:
-        check(runtime_only=args.runtime_only, migration_base=args.migration_base)
+        check(runtime_only=args.runtime_only, migration_base=args.migration_base, app_image=args.app_image)
     except KeyboardInterrupt:
         # Прерывание — тоже неуспешный запуск; CI не должен показать зелёную проверку.
         raise SystemExit(130)

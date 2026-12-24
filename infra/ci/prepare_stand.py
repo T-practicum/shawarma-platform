@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @contextmanager
-def temporary_compose():
+def temporary_compose(app_image=None):
     project = "shawarma-ci-" + secrets.token_hex(6)
     password = secrets.token_urlsafe(24)
     env = dict(os.environ, DB_NAME="ci", DB_USER="ci", DB_PASSWORD=password, DB_PORT="0", APP_PORT="0",
@@ -37,6 +37,10 @@ def temporary_compose():
     # 0 просит Docker выбрать свободный порт; БД доступна только во внутренней сети.
     config["services"]["app"]["ports"] = [
         {"target": 8080, "published": "0", "host_ip": "127.0.0.1", "protocol": "tcp"}]
+    if app_image:
+        # В CI образ уже собран Buildx с GHA-кэшем и загружен в локальный Docker-демон.
+        config["services"]["app"]["image"] = app_image
+        config["services"]["app"].pop("build", None)
 
     with tempfile.TemporaryDirectory(prefix=project + "-") as directory:
         path = Path(directory) / "compose.json"

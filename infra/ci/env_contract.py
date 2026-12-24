@@ -17,6 +17,8 @@ ANSIBLE_WORKFLOW_PATH = Path(".github/workflows/ansible.yaml")
 OPTIONAL_COMPOSE_OVERRIDES = frozenset({
     "ALERTMANAGER_PORT",
     "GRAFANA_LOCAL_PORT",
+    "IMAGE_REGISTRY",
+    "IMAGE_TAG",
     "MEDIA_CLEANUP_ENABLED",
     "PROMETHEUS_PORT",
 })
