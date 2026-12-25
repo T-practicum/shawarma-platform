@@ -1,0 +1,25 @@
+{
+  "uid": "shawarma-cd-demo",
+  "title": "05 · Shawarma — CD Demo",
+  "tags": ["shawarma", "cd-demo"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "",
+  "time": { "from": "now-1h", "to": "now" },
+  "links": [
+    { "title": "Shawarma Dashboards", "type": "dashboards", "tags": ["shawarma"], "keepTime": true }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Статус CD",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "options": {
+        "mode": "markdown",
+        "content": "# CD работает!\n\nЭтот дашборд доставлен автоматически через **GitHub Actions → GHCR → Production**."
+      }
+    }
+  ]
+}
